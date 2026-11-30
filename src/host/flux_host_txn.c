@@ -10,6 +10,8 @@
 #include "controls/behavior/flux_host_menu.h"
 #include "motion/flux_motion_internal.h"
 
+#include <stdlib.h>
+
 static bool
 materialize(FluxHostState *R, XentNodeId node, XtkCtrlId type, XtkPropPatch const *props, uint32_t prop_count) {
 	if (( unsigned ) type >= XTK_CTRL_TYPE_COUNT) return false;

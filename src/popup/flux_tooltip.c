@@ -342,12 +342,21 @@ void flux_tooltip_setrtl(FluxTooltip *tt, bool rtl) {
 void flux_tooltip_showat(FluxTooltip *tt, char const *text, FluxRect anchor, FluxPlacement placement) {
 	if (!tt || !text || !tt->popup) return;
 	tooltip_kill_timer(tt);
+	bool open = tt->is_visible;
+	bool same = open && tooltip_str_eq(text, tt->tooltip_text);
 	flux_str_replace(&tt->tooltip_text, text);
 	tt->hovered_node  = XENT_NODE_INVALID;
 	tt->anchor_screen = anchor;
 	FluxSize size     = tooltip_measure_content(tt);
 	if (size.w < 1.0f || size.h < 1.0f) return;
 	flux_popup_setsize(tt->popup, size.w, size.h);
+	if (open) {
+		flux_popup_setanchor(tt->popup, anchor, placement);
+		if (same) return;
+		flux_uia_tip_update(tt->uia, flux_popup_hwnd(tt->popup), tt->tooltip_text);
+		InvalidateRect(flux_popup_hwnd(tt->popup), NULL, FALSE);
+		return;
+	}
 	flux_popup_show(tt->popup, anchor, placement);
 	tooltip_opened(tt);
 	flux_popup_reposition(tt->popup);

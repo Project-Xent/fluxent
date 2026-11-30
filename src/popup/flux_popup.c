@@ -859,6 +859,13 @@ void flux_popup_reposition(FluxPopup *popup) {
 	popup_position(popup);
 }
 
+void flux_popup_setanchor(FluxPopup *popup, FluxRect anchor, FluxPlacement placement) {
+	if (!popup) return;
+	popup->anchor    = anchor;
+	popup->placement = placement;
+	if (popup->is_visible) popup_position(popup);
+}
+
 bool                    flux_popup_visible(FluxPopup const *popup) { return popup ? popup->is_visible : false; }
 
 FluxPopupMenuTransition flux_popup_menutransition(FluxPopup const *popup, float opened_length) {

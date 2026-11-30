@@ -2,11 +2,27 @@
 #include "bridge/flux_internal.h"
 #include "controls/factory/flux_factory.h"
 #include "input/flux_input_internal.h"
+#include "render/flux_anim.h"
+#include "runtime/flux_anim_driver.h"
 #include "store/flux_node_data.h"
 #include "controls/factory/flux_init_container.h"
+#include "fluxent/flux_window.h"
 
 #include <math.h>
 #include <stdlib.h>
+#include <windows.h>
+
+static void split_anim_start(FluxSplitViewData *d, bool open);
+
+static void split_destroy(void *p) {
+	flux_anim_unregister(p);
+	free(p);
+}
+
+static void split_repaint(FluxSplitViewData const *d) {
+	HWND h = d->window ? flux_window_hwnd(d->window) : NULL;
+	if (h) InvalidateRect(h, NULL, FALSE);
+}
 
 static FluxSplitViewData *split_data(FluxStore *store, XentNodeId id) {
 	FluxNodeData *nd = flux_store_find(store, id);
@@ -31,7 +47,7 @@ static void split_restore_focus(FluxSplitViewData const *d) {
 static void split_light_dismiss(FluxStore *store, XentNodeId node) {
 	FluxSplitViewData *d = split_data(store, node);
 	if (!d || !d->pane_open || !flux_splitview_is_overlay(d->display_mode)) return;
-	d->pane_open = false;
+	split_anim_start(d, false);
 	split_restore_focus(d);
 	d = split_data(store, node);
 	if (!d || d->pane_open) return;
@@ -100,15 +116,17 @@ XentNodeId flux_splitview_init(FluxSplitViewDesc const *info) {
 
 	d->ctx             = info->ctx;
 	d->store           = info->store;
+	d->window          = info->window;
 	d->node            = node;
 	d->display_mode    = ( uint8_t ) info->display_mode;
 	d->placement       = ( uint8_t ) info->pane_placement;
 	d->pane_open       = info->pane_open;
+	d->anim_t          = info->pane_open ? 1.0f : 0.0f;
 	d->open_len        = info->open_pane_length > 0.0f ? info->open_pane_length : FLUX_SPLITVIEW_OPEN_LEN;
 	d->compact_len     = info->compact_pane_length > 0.0f ? info->compact_pane_length : FLUX_SPLITVIEW_COMPACT_LEN;
 
 	nd->component_data = d;
-	nd->destroy_component_data = free;
+	nd->destroy_component_data = split_destroy;
 	nd->clips_children         = true;
 
 	xent_setproto(info->ctx, node, XENT_PROTOCOL_ABSOLUTE);
@@ -126,11 +144,13 @@ typedef struct SplitGeometry {
 
 static SplitGeometry split_geometry(FluxSplitViewData const *d, float width) {
 	bool  compact = flux_splitview_is_compact(d->display_mode);
-	float closed  = compact ? d->compact_len : 0.0f;
-	float pane_w  = d->pane_open ? d->open_len : closed;
-	if (pane_w > width) pane_w = width;
 	bool  overlay = flux_splitview_is_overlay(d->display_mode);
-	float inset   = overlay ? closed : pane_w;
+	float closed  = compact ? d->compact_len : 0.0f;
+	float open_w  = fminf(d->open_len, width);
+	float pane_w  = compact && d->anim_active ? closed + d->anim_t * fmaxf(0.0f, open_w - closed)
+	                                          : ((d->pane_open || d->anim_active) ? open_w : closed);
+	float inset_w = compact && d->anim_active ? pane_w : (d->pane_open ? open_w : closed);
+	float inset   = overlay ? closed : inset_w;
 	if (d->placement == FLUX_SPLITVIEW_RIGHT)
 		return (SplitGeometry) {0.0f, fmaxf(0.0f, width - inset), width - pane_w, pane_w, overlay};
 	return (SplitGeometry) {inset, fmaxf(0.0f, width - inset), 0.0f, pane_w, overlay};
@@ -149,12 +169,19 @@ static FluxSplitPaneData *split_pane_data(FluxSplitViewData *d, XentNodeId pane)
 	return ( FluxSplitPaneData * ) nd->component_data;
 }
 
-static void
-split_layout_pane(XentCtx *ctx, FluxSplitViewData *d, XentNodeId pane, SplitGeometry const *g, float height) {
+static void split_layout_pane(
+  XentCtx *ctx, FluxSplitViewData *d, XentNodeId pane, SplitGeometry const *g, float width, float height
+) {
 	if (pane == XENT_NODE_INVALID) return;
 	xent_setpos(ctx, pane, (XentPoint) {g->pane_x, 0.0f});
 	xent_setsize(ctx, pane, (XentSize) {g->pane_w, height});
 	xent_setcollapsed(ctx, pane, g->pane_w <= 0.0f);
+	xent_setitems(ctx, pane, XENT_FLEX_ALIGN_START);
+	XentNodeId inner = xent_node_first(ctx, pane);
+	if (inner != XENT_NODE_INVALID) {
+		xent_setw(ctx, inner, fminf(d->open_len, width > 0.0f ? width : d->open_len));
+		xent_seth(ctx, inner, height);
+	}
 	FluxSplitPaneData *pd = split_pane_data(d, pane);
 	if (!pd) return;
 	pd->overlay      = g->overlay;
@@ -163,6 +190,62 @@ split_layout_pane(XentCtx *ctx, FluxSplitViewData *d, XentNodeId pane, SplitGeom
 	pd->divider      = g->pane_w > 0.5f;
 	FluxNodeData *nd = flux_store_find(d->store, pane);
 	nd->tab_cycle    = pd->overlay && pd->open;
+}
+
+static void split_set_tx(FluxSplitViewData const *d, XentNodeId node, float tx) {
+	FluxNodeData *nd = node != XENT_NODE_INVALID ? flux_store_find(d->store, node) : NULL;
+	if (nd) nd->render_translate_x = tx;
+}
+
+static void split_apply_anim(FluxSplitViewData const *d, XentNodeId content, XentNodeId pane, float width) {
+	bool compact = flux_splitview_is_compact(d->display_mode);
+	if (!d->anim_active || compact) {
+		split_set_tx(d, content, 0.0f);
+		split_set_tx(d, pane, 0.0f);
+		return;
+	}
+	bool  overlay = flux_splitview_is_overlay(d->display_mode);
+	bool  right   = d->placement == FLUX_SPLITVIEW_RIGHT;
+	float open_w  = fminf(d->open_len, width);
+	float dir     = right ? 1.0f : -1.0f;
+	split_set_tx(d, pane, dir * (1.0f - d->anim_t) * open_w);
+	if (overlay || right) {
+		split_set_tx(d, content, 0.0f);
+		return;
+	}
+	split_set_tx(d, content, d->anim_opening ? -(1.0f - d->anim_t) * open_w : d->anim_t * open_w);
+}
+
+static bool split_anim_step(void *ctx, unsigned long now) {
+	FluxSplitViewData *d       = ( FluxSplitViewData * ) ctx;
+	bool               overlay = flux_splitview_is_overlay(d->display_mode);
+	float              dur     = overlay ? (d->anim_opening ? 350.0f : 120.0f) : (d->anim_opening ? 200.0f : 100.0f);
+	float              elapsed = ( float ) (now - d->anim_start);
+	float              u       = elapsed / dur;
+	if (u < 0.0f) u = 0.0f;
+	if (u > 1.0f) u = 1.0f;
+	float e   = overlay ? flux_cubic_bezier(u, 0.1f, 0.9f, 0.2f, 1.0f) : flux_cubic_bezier(u, 0.0f, 0.35f, 0.15f, 1.0f);
+	d->anim_t = d->anim_opening ? e : (1.0f - e);
+	if (elapsed >= dur) {
+		d->anim_active = false;
+		d->anim_t      = d->anim_opening ? 1.0f : 0.0f;
+	}
+	FluxNodeData *nd = flux_store_find(d->store, d->node);
+	if (nd) flux_splitview_sync(d->ctx, d->node, nd);
+	split_repaint(d);
+	return d->anim_active;
+}
+
+static void split_anim_start(FluxSplitViewData *d, bool open) {
+	if (d->pane_open == open) return;
+	d->pane_open    = open;
+	d->anim_active  = true;
+	d->anim_opening = open;
+	d->anim_start   = flux_anim_now();
+	d->anim_t       = open ? 0.0f : 1.0f;
+	if (!open) split_clear_dismiss(d);
+	flux_anim_register(d, split_anim_step);
+	split_repaint(d);
 }
 
 void flux_splitview_sync(XentCtx *ctx, XentNodeId node, struct FluxNodeData *nd) {
@@ -179,15 +262,14 @@ void flux_splitview_sync(XentCtx *ctx, XentNodeId node, struct FluxNodeData *nd)
 	SplitGeometry g    = split_geometry(d, r.w);
 	xent_setpos(ctx, content, (XentPoint) {g.content_x, 0.0f});
 	xent_setsize(ctx, content, (XentSize) {g.content_w, r.h});
-	split_layout_pane(ctx, d, pane, &g, r.h);
+	split_layout_pane(ctx, d, pane, &g, r.w, r.h);
+	split_apply_anim(d, content, pane, r.w);
 	split_sync_dismiss(d, pane, g.overlay && d->pane_open && g.pane_w > 0.0f);
 }
 
 void flux_splitview_setopen(FluxStore *store, XentNodeId id, bool open) {
 	FluxSplitViewData *d = split_data(store, id);
-	if (!d) return;
-	d->pane_open = open;
-	if (!open) split_clear_dismiss(d);
+	if (d) split_anim_start(d, open);
 }
 
 void flux_splitview_configure(

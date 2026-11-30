@@ -219,7 +219,6 @@ typedef struct FluxNavSnapshot {
 	uint8_t     nav_depth;
 
 	bool        nav_ind_horizontal;
-	bool        nav_in_flyout;
 	bool        nav_has_children;
 	bool        nav_expanded;
 	bool        is_checked;

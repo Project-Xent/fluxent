@@ -120,7 +120,9 @@ static bool tab_rec_item_fill(
   FluxThemeColors const *t
 ) {
 	if (t->contrast.active) return tab_rec_item_contrast(b, box, state, &t->contrast, s);
-	if (s->is_checked) return flux_rec_fill_shape(b, FLUX_SHAPE_TAB_SELECTED_FRAME, box, t->solid_background_tertiary);
+	if (s->is_checked)
+		return flux_rec_fill_shape(b, FLUX_SHAPE_TAB_SELECTED_FRAME, box, t->solid_background_tertiary)
+		    && tab_rec_selected_outline(b, box, t->card_stroke_default);
 	if (state->enabled && state->pressed)
 		return flux_rec_filltop(b, box, FLUX_TAB_CORNER, t->layer_on_mica_alt_default);
 	if (state->enabled && state->hovered)

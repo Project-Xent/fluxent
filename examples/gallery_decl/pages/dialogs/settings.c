@@ -1,43 +1,40 @@
 #include "gallery.h"
 
-static char const *const kNavStyles [] = {"Left", "Top"};
+static XtkEl *section(XtkUi *ui, char const *title, char const *body, XtkEl *extra) {
+	return xtk_card(
+	  ui, (XtkStackDesc) {.gap = 4},
+	  xtk_kids(
+		xtk_text(ui, title, (XtkTextDesc) {.size = 16, .weight = FLUX_FONT_SEMI_BOLD}),
+		xtk_text(ui, body, (XtkTextDesc) {.size = 13}), extra
+	  )
+	);
+}
 
-XtkEl                   *page_settings(XtkUi *ui, Model const *m) {
-	bool dark = flux_theme_systemdark();
+static XtkEl *check(XtkUi *ui, char const *text, bool checked, int tag) {
+	return xtk_checkbox(ui, text, (XtkToggleDesc) {.checked = checked, .change = xtk_msg(tag)});
+}
+
+XtkEl *page_settings(XtkUi *ui, Model const *m) {
 	return xtk_column(
 	  ui, (XtkStackDesc) {.gap = 20, .align = XENT_FLEX_ALIGN_STRETCH},
 	  xtk_kids(
 		page_header(ui, "Settings", "About this gallery and its environment."),
-		xtk_card(
-		  ui, (XtkStackDesc) {0},
-		  xtk_kids(
-			xtk_text(ui, "App theme", (XtkTextDesc) {.size = 16, .weight = FLUX_FONT_SEMI_BOLD}),
-			xtk_text(
-			  ui, xtk_fmt(ui, "Following the system theme: %s (set at startup).", dark ? "Dark" : "Light"),
-			  (XtkTextDesc) {.size = 13}
-			)
-		  )
+		section(
+		  ui, "App theme",
+		  xtk_fmt(ui, "Following the system theme: %s (set at startup).", flux_theme_systemdark() ? "Dark" : "Light"),
+		  NULL
 		),
-		xtk_card(
-		  ui, (XtkStackDesc) {0},
-		  xtk_kids(
-			xtk_text(ui, "Navigation style", (XtkTextDesc) {.size = 16, .weight = FLUX_FONT_SEMI_BOLD}),
-			xtk_combo(
-			  ui, "Navigation style",
-			  (XtkComboDesc) {.items = kNavStyles, .nitem = 2, .sel = m->nav_style, .select = xtk_msg(MSG_NAV_STYLE)}
-			)
-		  )
+		section(
+		  ui, "Layout direction", "Mirrors the whole window, as an Arabic or Hebrew UI would.",
+		  check(ui, "Right to left", m->rtl, MSG_RTL)
 		),
-		xtk_card(
-		  ui, (XtkStackDesc) {0},
-		  xtk_kids(
-			xtk_text(ui, "About", (XtkTextDesc) {.size = 16, .weight = FLUX_FONT_SEMI_BOLD}),
-			xtk_text(
-			  ui, "FluXent Gallery — fluxent " GALLERY_VERSION ", declarative layer over retained controls.",
-			  (XtkTextDesc) {.size = 13}
-			),
-			xtk_link(ui, "Source code", (XtkHyperlinkDesc) {.url = "https://github.com/Project-Xent"})
-		  )
+		section(
+		  ui, "Navigation style", "Moves the navigation pane to the top of the window.",
+		  check(ui, "Top navigation", m->nav_style != 0, MSG_NAV_STYLE)
+		),
+		section(
+		  ui, "About", "FluXent Gallery — fluxent " GALLERY_VERSION ", declarative layer over retained controls.",
+		  xtk_link(ui, "Source code", (XtkHyperlinkDesc) {.url = "https://github.com/Project-Xent"})
 		)
 	  )
 	);

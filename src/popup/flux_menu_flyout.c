@@ -454,6 +454,8 @@ static bool menu_drop_incomplete_tree(FluxMenu *m) {
 }
 
 static bool menu_nodes_build(FluxMenu *m, FluxStore *store) {
+	flux_controls_use(&flux_ctrl_menupresenter);
+	flux_controls_use(&flux_ctrl_menurow);
 	m->store           = store;
 	m->ctx             = flux_store_ctx(store);
 	m->input           = flux_store_input(store);

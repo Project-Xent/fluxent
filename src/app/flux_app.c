@@ -23,6 +23,7 @@
 #include "app/flux_post.h"
 #include "input/flux_dmanip_sync.h"
 #include "controls/behavior/flux_control_cursor.h"
+#include "controls/behavior/flux_flyout_binding.h"
 #include "controls/factory/flux_factory.h"
 #include "compose/flux_compose_render.h"
 #include "a11y/flux_uia.h"
@@ -66,6 +67,7 @@ struct FluxApp {
 	int                      last_cursor;
 
 	FluxTooltip             *tooltip;
+	FluxTooltip             *auto_tooltip;
 	bool                     auto_tip_open;
 	bool                     motion_was_active;
 
@@ -322,10 +324,14 @@ static FluxColor app_clear_color(FluxApp const *app) {
 }
 
 static void app_sync_tooltip_theme(FluxApp *app, FluxRenderCtx const *rc) {
-	if (!app->tooltip) return;
-
-	flux_tooltip_settext(app->tooltip, app->text);
-	flux_tooltip_settheme(app->tooltip, rc->theme, rc->is_dark);
+	if (app->tooltip) {
+		flux_tooltip_settext(app->tooltip, app->text);
+		flux_tooltip_settheme(app->tooltip, rc->theme, rc->is_dark);
+	}
+	if (app->auto_tooltip) {
+		flux_tooltip_settext(app->auto_tooltip, app->text);
+		flux_tooltip_settheme(app->auto_tooltip, rc->theme, rc->is_dark);
+	}
 }
 
 static void app_sync_auto_tooltip(FluxApp *app) {
@@ -338,19 +344,18 @@ static void app_sync_auto_tooltip(FluxApp *app) {
 	                       && nd->behavior.auto_tooltip
 	                       && nd->behavior.auto_tooltip(nd->behavior.auto_tooltip_ctx, text, sizeof(text), &local, &placement);
 	if (!open) {
-		if (app->auto_tip_open) flux_tooltip_dismiss(app->tooltip);
+		if (app->auto_tip_open) flux_tooltip_dismiss(app->auto_tooltip);
 		app->auto_tip_open = false;
 		return;
 	}
-	XentRect r = {0};
-	xent_layout_rect(app_ctx(app), node, &r);
+	FluxRect r = flux_binding_window_rect(app_ctx(app), app_store(app), node);
 	if (xent_resolved_dir(app_ctx(app), node) == XENT_DIRECTION_RTL) local.x = r.w - local.x - local.w;
 	float scale = flux_window_dpi(app->window).dpi_x / FLUX_DPI_BASE;
 	POINT pt    = {( LONG ) ((r.x + local.x) * scale), ( LONG ) ((r.y + local.y) * scale)};
 	ClientToScreen(flux_window_hwnd(app->window), &pt);
 	FluxRect anchor = {( float ) pt.x, ( float ) pt.y, local.w * scale, local.h * scale};
-	flux_tooltip_setrtl(app->tooltip, xent_resolved_dir(app_ctx(app), node) == XENT_DIRECTION_RTL);
-	flux_tooltip_showat(app->tooltip, text, anchor, placement);
+	flux_tooltip_setrtl(app->auto_tooltip, xent_resolved_dir(app_ctx(app), node) == XENT_DIRECTION_RTL);
+	flux_tooltip_showat(app->auto_tooltip, text, anchor, placement);
 	app->auto_tip_open = true;
 }
 
@@ -377,7 +382,7 @@ static void app_render_composition(FluxApp *app, FluxGfx *gfx, FluxDpi dpi) {
 	double next_redraw      = 0.0;
 	rc.next_redraw          = &next_redraw;
 	app_sync_tooltip_theme(app, &rc);
-	if (app->tooltip) app_sync_auto_tooltip(app);
+	if (app->auto_tooltip) app_sync_auto_tooltip(app);
 
 	flux_compose_render_frame(app->compose, app_ctx(app), app_store(app), app_root(app), &rc, app_clear_color(app));
 
@@ -392,7 +397,8 @@ static uint64_t app_env_hash(FluxApp const *app, FluxDpi dpi, FluxRenderCtx cons
 	memcpy(b, f, sizeof(b));
 	uint32_t flags = (rc->is_dark ? 1u : 0u)
 	               | ((rc->theme && rc->theme->contrast.active) ? 2u : 0u)
-	               | (app->input && app->input->access_keys.visible ? 4u : 0u);
+	               | (app->input && app->input->access_keys.visible ? 4u : 0u)
+	               | (app->window && flux_window_backdrop(app->window) != FLUX_BACKDROP_NONE ? 8u : 0u);
 	for (int i = 0; i < 3; i++) h = (h ^ b [i]) * UINT64_C(0x100000001b3);
 	h = (h ^ flags) * UINT64_C(0x100000001b3);
 	return h ^ ( uint64_t ) ( uintptr_t ) rc->theme;
@@ -423,7 +429,7 @@ static void app_render_classic(FluxApp *app, FluxGfx *gfx, FluxDpi dpi) {
 	double next_redraw      = 0.0;
 	rc.next_redraw          = &next_redraw;
 	app_sync_tooltip_theme(app, &rc);
-	if (app->tooltip) app_sync_auto_tooltip(app);
+	if (app->auto_tooltip) app_sync_auto_tooltip(app);
 
 	FluxSize  dips     = app_client_dips(app, dpi);
 	float     scale    = app_dpi_scale(dpi);
@@ -800,6 +806,7 @@ static bool app_bind_scene_runtime(FluxApp *app) {
 	flux_store_ondel(store, app_on_node_removed, app);
 	flux_store_setmotion(store, flux_motion_system_create(store, ctx));
 	if (app->tooltip && app->text) flux_tooltip_settext(app->tooltip, app->text);
+	if (app->auto_tooltip && app->text) flux_tooltip_settext(app->auto_tooltip, app->text);
 
 	return app->engine && app->input;
 }
@@ -860,7 +867,8 @@ static void app_create_runtime_services(FluxApp *app, FluxThemeMode mode) {
 	app->cache = flux_render_cache_create(FLUX_APP_RENDER_CACHE_CAPACITY);
 	app->theme = flux_theme_create();
 	if (app->theme) flux_theme_setmode(app->theme, mode);
-	app->tooltip = flux_tooltip_create(app->window);
+	app->tooltip      = flux_tooltip_create(app->window);
+	app->auto_tooltip = flux_tooltip_create(app->window);
 	app_init_dmanip(app);
 }
 
@@ -918,6 +926,7 @@ static void app_destroy_render_state(FluxApp *app) {
 static void app_destroy_input_state(FluxApp *app) {
 	flux_dragdrop_destroy(app->dragdrop);
 	if (app->tooltip) flux_tooltip_destroy(app->tooltip);
+	if (app->auto_tooltip) flux_tooltip_destroy(app->auto_tooltip);
 	flux_uia_watch_destroy(app->uia_watch);
 	if (app->input) flux_input_destroy(app->input);
 }

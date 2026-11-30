@@ -18,56 +18,22 @@ void               gallery_decl_update(void *model, XtkMsg msg) {
 
 typedef XtkEl *(*GalleryPageFn)(XtkUi *ui, Model const *m);
 
-static XtkEl  *page_cat_basic(XtkUi *ui, Model const *m) {
-	( void ) m;
-	return page_category(ui, "Basic input", "Buttons, checkboxes, radios, combos, sliders, and switches.");
-}
-
-static XtkEl *page_cat_text(XtkUi *ui, Model const *m) {
-	( void ) m;
-	return page_category(ui, "Text", "Text entry and display: TextBox, NumberBox, Typography.");
-}
-
-static XtkEl *page_cat_status(XtkUi *ui, Model const *m) {
-	( void ) m;
-	return page_category(ui, "Status & info", "InfoBar, InfoBadge, progress, and tooltips.");
-}
-
-static XtkEl *page_cat_media(XtkUi *ui, Model const *m) {
-	( void ) m;
-	return page_category(ui, "Media", "Images decoded through WIC.");
-}
-
-static XtkEl *page_cat_menus(XtkUi *ui, Model const *m) {
-	( void ) m;
-	return page_category(ui, "Menus & layout", "Menus, tabs, links, and layout containers.");
-}
-
-static XtkEl *page_cat_dialogs(XtkUi *ui, Model const *m) {
-	( void ) m;
-	return page_category(ui, "Dialogs & flyouts", "Modal dialogs and popup surfaces.");
-}
-
-static XtkEl *page_cat_shell(XtkUi *ui, Model const *m) {
-	( void ) m;
-	return page_category(ui, "Layout & shell", "SplitView and window scaffolding.");
-}
-
-static XtkEl *page_cat_collections(XtkUi *ui, Model const *m) {
-	( void ) m;
-	return page_category(ui, "Collections", "ListView, GridView, ListBox, TreeView, ItemsView, and PullToRefresh.");
+static XtkEl  *page_cat(XtkUi *ui, Model const *m) {
+	return page_category(ui, kNavItems [m->page].label, kCategoryBlurbs [m->page]);
 }
 
 static GalleryPageFn const k_page_fn [PAGE_COUNT] = {
   [PAGE_HOME]            = page_home,
-  [PAGE_CAT_BASIC]       = page_cat_basic,
-  [PAGE_CAT_TEXT]        = page_cat_text,
-  [PAGE_CAT_STATUS]      = page_cat_status,
-  [PAGE_CAT_MEDIA]       = page_cat_media,
-  [PAGE_CAT_MENUS]       = page_cat_menus,
-  [PAGE_CAT_DIALOGS]     = page_cat_dialogs,
-  [PAGE_CAT_SHELL]       = page_cat_shell,
-  [PAGE_CAT_COLLECTIONS] = page_cat_collections,
+  [PAGE_CAT_BASIC]       = page_cat,
+  [PAGE_CAT_COLLECTIONS] = page_cat,
+  [PAGE_CAT_DATETIME]    = page_cat,
+  [PAGE_CAT_LAYOUT]      = page_cat,
+  [PAGE_CAT_MEDIA]       = page_cat,
+  [PAGE_CAT_MENUS]       = page_cat,
+  [PAGE_CAT_NAVIGATION]  = page_cat,
+  [PAGE_CAT_STATUS]      = page_cat,
+  [PAGE_CAT_TEXT]        = page_cat,
+  [PAGE_CAT_WINDOWING]   = page_cat,
   [PAGE_BUTTON]          = page_button,
   [PAGE_SPLIT]           = page_split,
   [PAGE_CHECKBOX]        = page_checkbox,
@@ -167,8 +133,8 @@ static XtkEl *gallery_control_search(XtkUi *ui, Model const *m) {
 }
 
 XtkEl *gallery_decl_view(XtkUi *ui, void *model) {
-	Model *m = ( Model * ) model;
-	return xtk_grow(
+	Model *m    = ( Model * ) model;
+	XtkEl *body = xtk_grow(
 	  xtk_nav(
 		ui,
 		(XtkNavDesc) {
@@ -185,6 +151,10 @@ XtkEl *gallery_decl_view(XtkUi *ui, void *model) {
 		xtk_kids(gallery_control_search(ui, m), gallery_decl_page_view(ui, model))
 	  ),
 	  1.0f
+	);
+	XentDirection flow = m->rtl ? XENT_DIRECTION_RTL : XENT_DIRECTION_LTR;
+	return xtk_grow(
+	  xtk_column(ui, (XtkStackDesc) {.align = XENT_FLEX_ALIGN_STRETCH, .flow = flow}, xtk_kids(body)), 1.0f
 	);
 }
 

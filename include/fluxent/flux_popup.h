@@ -66,6 +66,7 @@ FluxPopupMenuTransition flux_popup_menutransition(FluxPopup const *popup, float 
 void                    flux_popup_dismiss(FluxPopup *popup);
 
 void                    flux_popup_reposition(FluxPopup *popup);
+void                    flux_popup_setanchor(FluxPopup *popup, FluxRect anchor, FluxPlacement placement);
 
 bool                    flux_popup_visible(FluxPopup const *popup);
 

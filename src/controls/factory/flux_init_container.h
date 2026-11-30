@@ -43,14 +43,15 @@ XentNodeId flux_expander_init(FluxExpanderDesc const *info);
 XentNodeId flux_expbody_node(FluxStore *store, XentNodeId id);
 
 typedef struct FluxSplitViewDesc {
-	XentCtx   *ctx;
-	FluxStore *store;
-	XentNodeId parent;
-	int        display_mode;
-	int        pane_placement;
-	bool       pane_open;
-	float      open_pane_length;
-	float      compact_pane_length;
+	XentCtx           *ctx;
+	FluxStore         *store;
+	struct FluxWindow *window;
+	XentNodeId         parent;
+	int                display_mode;
+	int                pane_placement;
+	bool               pane_open;
+	float              open_pane_length;
+	float              compact_pane_length;
 } FluxSplitViewDesc;
 
 XentNodeId flux_splitview_init(FluxSplitViewDesc const *info);

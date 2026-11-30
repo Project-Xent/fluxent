@@ -88,6 +88,8 @@ static DWORD os_build(void) {
 
 static bool os_supports_backdrop(void) { return os_build() >= 22621; }
 
+static void window_apply_backdrop(FluxWindow *win, int backdrop_type);
+
 char const *flux_icon_font_family(void) { return os_build() >= 22000 ? "Segoe Fluent Icons" : "Segoe MDL2 Assets"; }
 
 static void setup_dwm_backdrop(FluxWindow *win) {
@@ -982,6 +984,20 @@ static bool window_handle_system(WindowMessage const *m, LRESULT *result) {
 	}
 }
 
+static bool window_handle_backdrop_timer(WindowMessage const *m, LRESULT *result) {
+	if (m->msg != WM_TIMER || m->wp != FLUX_WINDOW_BACKDROP_TIMER) return false;
+	KillTimer(m->hwnd, FLUX_WINDOW_BACKDROP_TIMER);
+	FluxWindow *win = m->win;
+	if (win->backdrop_pending) {
+		if (win->pending_backdrop != 0) win->config.backdrop = win->pending_backdrop;
+		else window_apply_backdrop(win, 0);
+		win->backdrop_pending = false;
+		win->render_requested = true;
+	}
+	*result = 0;
+	return true;
+}
+
 static bool window_handle_redraw_timer(WindowMessage const *m, LRESULT *result) {
 	if (m->msg != WM_TIMER || m->wp != FLUX_WINDOW_REDRAW_TIMER) return false;
 	KillTimer(m->hwnd, FLUX_WINDOW_REDRAW_TIMER);
@@ -1006,6 +1022,7 @@ static bool window_handle_shell_message(WindowMessage const *m) {
 static bool window_handle_message(WindowMessage const *m, LRESULT *result) {
 	if (window_handle_shell_message(m)) return (*result = 0, true);
 	if (window_handle_redraw_timer(m, result)) return true;
+	if (window_handle_backdrop_timer(m, result)) return true;
 	if (window_handle_lifecycle(m, result)) return true;
 	if (window_handle_layout(m, result)) return true;
 	if (window_handle_system_menu(m, result)) return true;
@@ -1145,9 +1162,7 @@ HRESULT flux_window_create(FluxWindowCfg const *cfg, FluxWindow **out) {
 	return S_OK;
 }
 
-void flux_window_setbackdrop(FluxWindow *win, int backdrop_type) {
-	if (!win || !win->hwnd) return;
-	if (backdrop_type != 0 && !os_supports_backdrop()) backdrop_type = 0;
+static void window_apply_backdrop(FluxWindow *win, int backdrop_type) {
 	bool  contrast = flux_theme_systemcontrast();
 	DWORD bd       = DWMSBT_NONE;
 	switch (contrast ? 0 : backdrop_type) {
@@ -1162,7 +1177,29 @@ void flux_window_setbackdrop(FluxWindow *win, int backdrop_type) {
 	BOOL host = material;
 	DwmSetWindowAttribute(win->hwnd, DWMWA_USE_HOSTBACKDROPBRUSH, &host, sizeof(host));
 	DwmSetWindowAttribute(win->hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &bd, sizeof(bd));
-	win->config.backdrop = backdrop_type;
+}
+
+/* A transparent surface without a DWM backdrop shows the windows behind it, so the two switch in opposite orders: a
+ * material is applied first and the surface turns transparent later, a removed material leaves the surface opaque
+ * first and is dropped from DWM later. */
+void flux_window_setbackdrop(FluxWindow *win, int backdrop_type) {
+	if (!win || !win->hwnd) return;
+	if (backdrop_type != 0 && !os_supports_backdrop()) backdrop_type = 0;
+	bool was = win->config.backdrop != 0;
+	bool now = backdrop_type != 0;
+	KillTimer(win->hwnd, FLUX_WINDOW_BACKDROP_TIMER);
+	win->backdrop_pending = false;
+	win->render_requested = true;
+	if (!win->shown || was == now) {
+		window_apply_backdrop(win, backdrop_type);
+		win->config.backdrop = backdrop_type;
+		return;
+	}
+	win->pending_backdrop = backdrop_type;
+	win->backdrop_pending = true;
+	if (now) window_apply_backdrop(win, backdrop_type);
+	else win->config.backdrop = backdrop_type;
+	SetTimer(win->hwnd, FLUX_WINDOW_BACKDROP_TIMER, FLUX_WINDOW_BACKDROP_DELAY_MS, NULL);
 }
 
 int  flux_window_backdrop(FluxWindow const *win) { return win ? win->config.backdrop : 0; }

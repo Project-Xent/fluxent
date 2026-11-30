@@ -660,7 +660,7 @@ static bool
 nav_rec_item_indicator(XentDlBuilder *b, FluxRect const *row, FluxNavSnapshot const *nav, FluxThemeColors const *t) {
 	float scale = nav->nav_ind_scale;
 	if (scale <= 0.0f || nav->nav_ind_opacity <= 0.0f) return true;
-	FluxRect  pill   = flux_nav_indicator_rect(*row, nav->nav_place, nav->nav_depth, nav->nav_in_flyout);
+	FluxRect  pill   = flux_nav_indicator_rect(*row, nav->nav_place, nav->nav_depth);
 	float     radius = nav->nav_place == FLUX_NAV_PLACE_OVERFLOW ? 0.0f : FLUX_NAV_INDICATOR_R;
 	FluxColor fill   = rec_scale_alpha(nav_indicator_color(t), nav->nav_ind_opacity);
 	if (scale == 1.0f && nav->nav_ind_offset == 0.0f) return flux_rec_fill_rounded(b, &pill, radius, fill);

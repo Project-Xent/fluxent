@@ -466,13 +466,13 @@ static void nav_bind_tab_group(FluxNavViewData *d, XentNodeId node) {
 	nd->behavior.tab_entry_ctx = d;
 }
 
-FluxRect flux_nav_indicator_rect(FluxRect row, uint8_t place, uint8_t depth, bool in_flyout) {
+FluxRect flux_nav_indicator_rect(FluxRect row, uint8_t place, uint8_t depth) {
 	if (place == FLUX_NAV_PLACE_TOP)
 		return (FluxRect) {
 		  row.x + (row.w - FLUX_NAV_TOP_IND_W) * 0.5f, row.y + row.h - 6.0f - FLUX_NAV_TOP_IND_H, FLUX_NAV_TOP_IND_W,
 		  FLUX_NAV_TOP_IND_H};
 	if (place == FLUX_NAV_PLACE_OVERFLOW) return (FluxRect) {row.x + 4.0f, row.y + (row.h - 24.0f) * 0.5f, 2.0f, 24.0f};
-	float x = row.x + ( float ) depth * 31.0f - (in_flyout ? 0.0f : 1.0f);
+	float x = row.x + ( float ) depth * 31.0f;
 	return (FluxRect) {x, row.y + (row.h - FLUX_NAV_INDICATOR_H) * 0.5f, FLUX_NAV_INDICATOR_W, FLUX_NAV_INDICATOR_H};
 }
 
@@ -484,7 +484,7 @@ static FluxNavIndicator nav_indicator_at(FluxNavViewData *d, int index) {
 
 	bool     fly  = flux_nav_fly_shows(d, it);
 	HWND     hwnd = fly ? flux_popup_hwnd(d->fly_popup) : flux_window_hwnd(d->window);
-	FluxRect pill = flux_nav_indicator_rect(row, it->place, flux_nav_draw_depth(d, it), fly);
+	FluxRect pill = flux_nav_indicator_rect(row, it->place, flux_nav_draw_depth(d, it));
 	if (xent_resolved_dir(d->ctx, it->node) == XENT_DIRECTION_RTL) pill.x = 2.0f * row.x + row.w - pill.x;
 	POINT origin = {0};
 	ClientToScreen(hwnd, &origin);
@@ -502,7 +502,7 @@ static bool nav_same_indicator(FluxNavIndicator a, FluxNavIndicator b) {
 static float nav_cross_ease(float t) { return flux_cubic_bezier(t, 0.41f, 0.52f, 0.0f, 0.94f); }
 
 static float nav_indicator_extent(FluxNavIndicator indicator, bool horizontal) {
-	FluxRect pill = flux_nav_indicator_rect((FluxRect) {0}, indicator.place, 0, indicator.in_flyout);
+	FluxRect pill = flux_nav_indicator_rect((FluxRect) {0}, indicator.place, 0);
 	return horizontal ? pill.w : pill.h;
 }
 

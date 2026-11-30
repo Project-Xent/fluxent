@@ -8,6 +8,8 @@ struct FluxText;
 #define FLUX_WINDOW_MAX_RESIZE_OBSERVERS 8
 
 #define FLUX_WINDOW_REDRAW_TIMER         0xf2
+#define FLUX_WINDOW_BACKDROP_TIMER       0xf3
+#define FLUX_WINDOW_BACKDROP_DELAY_MS    80
 
 #define FLUX_WM_APPLY_FRAME              (WM_APP + 0x51)
 
@@ -36,6 +38,8 @@ struct FluxWindow {
 	FluxGfx             *gfx;
 	struct FluxText     *text;
 	bool                 render_requested;
+	bool                 backdrop_pending;
+	int                  pending_backdrop;
 	ULONGLONG            redraw_due;
 	bool                 shown;
 	bool                 ole_initialized;

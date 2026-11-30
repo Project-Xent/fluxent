@@ -276,11 +276,14 @@ static float top_list_w(FluxNavViewData *d, TopList const *l) {
 }
 
 static void top_set_item_overflow(FluxNavViewItem *it, bool out, bool collapse) {
+	bool entering   = out && !it->in_overflow;
 	it->in_overflow = out;
-	if (collapse && it->has_children) {
+	if (!it->has_children) return;
+	if (collapse) {
 		it->expanded = false;
 		flux_nav_tween_snap(&it->expand_t, 0.0f);
 	}
+	else if (entering && it->expanded) flux_nav_tween_snap(&it->expand_t, 1.0f);
 }
 
 static void top_move(FluxNavViewData *d, TopList const *l, bool out) {

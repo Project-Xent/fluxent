@@ -166,24 +166,10 @@ XtkLocalId page_note(PageBuild *b, XtkNodeRef parent, char const *text) {
 	return ui_text(b->txn, parent, text, 13.0f, FLUX_FONT_REGULAR);
 }
 
-static struct {
-	char const *title;
-	char const *blurb;
-} const k_categories [PAGE_COUNT] = {
-  [PAGE_CAT_BASIC]       = {"Basic input",       "Buttons, checkboxes, radios, combos, sliders, and switches."         },
-  [PAGE_CAT_TEXT]        = {"Text",              "Text entry and display: TextBox, NumberBox, Typography."             },
-  [PAGE_CAT_STATUS]      = {"Status & info",     "InfoBar, InfoBadge, progress, and tooltips."                         },
-  [PAGE_CAT_MEDIA]       = {"Media",             "Images decoded through WIC."                                         },
-  [PAGE_CAT_MENUS]       = {"Menus & layout",    "Menus, tabs, links, and layout containers."                          },
-  [PAGE_CAT_DIALOGS]     = {"Dialogs & flyouts", "Modal dialogs and popup surfaces."                                   },
-  [PAGE_CAT_SHELL]       = {"Layout & shell",    "SplitView and window scaffolding."                                   },
-  [PAGE_CAT_COLLECTIONS] = {"Collections",       "ListView, GridView, ListBox, TreeView, ItemsView, and PullToRefresh."},
-};
-
 bool page_category_build(PageBuild *b) {
 	XtkNodeRef parent = xtk_ref_local(b->content);
 	int        page   = b->app->model.page;
-	page_header(b, parent, k_categories [page].title, k_categories [page].blurb);
+	page_header(b, parent, kNavItems [page].label, kCategoryBlurbs [page]);
 	page_note(b, parent, "Expand this group in the navigation pane to pick a control.");
 	return true;
 }

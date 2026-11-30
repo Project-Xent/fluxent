@@ -4,6 +4,7 @@
 #include "store/flux_node_data.h"
 #include "controls/factory/flux_init_textbox.h"
 #include "render/flux_engine.h"
+#include <float.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -237,7 +238,7 @@ static FluxNBExt *tb_create_number_ext(TbNumberBoxSpec const *spec) {
 	nb->maximum             = spec->maximum;
 	nb->small_change        = spec->step;
 	nb->large_change        = spec->step * 10.0;
-	nb->value               = spec->minimum;
+	nb->value               = NAN;
 	nb->spin_placement      = 2;
 	nb->on_value_change     = spec->on_value_change;
 	nb->on_value_change_ctx = spec->userdata;
@@ -285,7 +286,9 @@ XentNodeId flux_number_init(FluxNumberBoxDesc const *info) {
 	}
 
 	xent_sem_setrole(info->ctx, node, XENT_SEM_ROLE_CUSTOM);
-	xent_sem_setvalue(info->ctx, node, ( float ) info->min_value, ( float ) info->min_value, ( float ) info->max_value);
+	xent_sem_setvalue(
+	  info->ctx, node, 0.0f, ( float ) fmax(info->min_value, -FLT_MAX), ( float ) fmin(info->max_value, FLT_MAX)
+	);
 	xent_sem_setexpanded(info->ctx, node, true);
 	xent_set_focusable(info->ctx, node, true);
 

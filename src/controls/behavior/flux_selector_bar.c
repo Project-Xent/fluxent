@@ -108,17 +108,23 @@ static void sb_focus(FluxSelectorBarData *b, int index) {
 	if (b->input) flux_input_setfocus(b->input, b->items [index], false);
 }
 
+static int sb_enabled_from(FluxSelectorBarData const *b, int i, int dir) {
+	for (; i >= 0 && i < b->count; i += dir)
+		if (!b->item_data [i]->disabled) return i;
+	return -1;
+}
+
 static bool sb_item_key(void *ctx, FluxKey key, bool down) {
 	if (!down) return false;
 	FluxSelectorBarItemData *it = ( FluxSelectorBarItemData * ) ctx;
 	FluxSelectorBarData     *b  = it->bar;
 	switch (key) {
-	case FLUX_KEY_LEFT  : sb_focus(b, it->index - 1); return true;
-	case FLUX_KEY_RIGHT : sb_focus(b, it->index + 1); return true;
-	case FLUX_KEY_HOME  : sb_focus(b, 0); return true;
-	case FLUX_KEY_END   : sb_focus(b, b->count - 1); return true;
+	case FLUX_KEY_LEFT  : sb_focus(b, sb_enabled_from(b, it->index - 1, -1)); return true;
+	case FLUX_KEY_RIGHT : sb_focus(b, sb_enabled_from(b, it->index + 1, 1)); return true;
+	case FLUX_KEY_HOME  : sb_focus(b, sb_enabled_from(b, 0, 1)); return true;
+	case FLUX_KEY_END   : sb_focus(b, sb_enabled_from(b, b->count - 1, -1)); return true;
 	case FLUX_KEY_ENTER :
-	case FLUX_KEY_SPACE : sb_select(b, it->index, true); return true;
+	case FLUX_KEY_SPACE : sb_item_click(it); return true;
 	default             : return false;
 	}
 }
@@ -240,7 +246,8 @@ static bool sb_items_create(
 		}
 		wchar_t const *glyph = flux_icon_lookup(desc ? desc [i].icon : NULL);
 		sb_item_set(
-		  b, nodes [i], data [i], desc && desc [i].text ? desc [i].text : "", glyph ? ( uint32_t ) glyph [0] : 0u, false
+		  b, nodes [i], data [i], desc && desc [i].text ? desc [i].text : "", glyph ? ( uint32_t ) glyph [0] : 0u,
+		  desc && desc [i].disabled
 		);
 	}
 	*out_nodes = nodes;

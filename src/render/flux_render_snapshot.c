@@ -277,7 +277,6 @@ void flux_snap_nav_view_item(FluxSnapCtx const *ctx) {
 	s->nav_ind_opacity              = indicator.opacity;
 	s->nav_header_opacity           = it->place == FLUX_NAV_PLACE_LEFT ? d->header_opacity.current : 1.0f;
 	s->nav_ind_horizontal           = indicator.horizontal;
-	s->nav_in_flyout                = indicator.in_flyout;
 }
 
 static bool snapshot_tab_node_hot(FluxStore *store, XentNodeId node) {

@@ -50,6 +50,7 @@
 #include <xtk/xtk_catalog.h>
 
 #include <limits.h>
+#include <float.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -562,18 +563,18 @@ static XentNodeId seed_items_view(XentCtx *ctx, FluxStore *store, FluxControlMou
 }
 
 static XentNodeId seed_tree(XentCtx *ctx, FluxStore *store, FluxControlMount const *m) {
-	( void ) m;
-	return flux_tree_init(&(FluxTreeViewDesc) {.ctx = ctx, .store = store, .parent = SEED_NONE});
+	return flux_tree_init(&(FluxTreeViewDesc) {
+	  .ctx = ctx, .store = store, .parent = SEED_NONE, .window = m->env->window, .input = m->env->input});
 }
 
 static XentNodeId seed_radio_buttons(XentCtx *ctx, FluxStore *store, FluxControlMount const *m) {
-	( void ) m;
-	return flux_radiogroup_init(&(FluxRadioButtonsDesc) {.ctx = ctx, .store = store, .parent = SEED_NONE});
+	return flux_radiogroup_init(&(FluxRadioButtonsDesc) {
+	  .ctx = ctx, .store = store, .parent = SEED_NONE, .input = m->env->input});
 }
 
 static XentNodeId seed_selector(XentCtx *ctx, FluxStore *store, FluxControlMount const *m) {
-	( void ) m;
-	return flux_selector_init(&(FluxSelectorBarDesc) {.ctx = ctx, .store = store, .parent = SEED_NONE});
+	return flux_selector_init(&(FluxSelectorBarDesc) {
+	  .ctx = ctx, .store = store, .parent = SEED_NONE, .window = m->env->window, .input = m->env->input});
 }
 
 static XentNodeId seed_breadcrumb(XentCtx *ctx, FluxStore *store, FluxControlMount const *m) {
@@ -739,7 +740,7 @@ MOUNT_TOGGLE(mount_switch, flux_switch_init)
 
 static XentNodeId mount_slider(XentCtx *ctx, FluxStore *store, FluxControlMount const *m) {
 	return flux_slider_init(&(FluxSliderDesc) {
-	  ctx, store, SEED_NONE, mount_f32(m, XTK_PROP_MIN_F32, 0.0f), mount_f32(m, XTK_PROP_MAX_F32, 1.0f),
+	  ctx, store, SEED_NONE, mount_f32(m, XTK_PROP_MIN_F32, 0.0f), mount_f32(m, XTK_PROP_MAX_F32, 100.0f),
 	  mount_f32(m, XTK_PROP_VALUE_F32, 0.0f), NULL, NULL});
 }
 
@@ -893,8 +894,8 @@ static XentNodeId mount_password(XentCtx *ctx, FluxStore *store, FluxControlMoun
 }
 
 static XentNodeId mount_number(XentCtx *ctx, FluxStore *store, FluxControlMount const *m) {
-	double min  = mount_f64(m, XTK_PROP_MIN_F64, 0.0);
-	double max  = mount_f64(m, XTK_PROP_MAX_F64, 100.0);
+	double min  = mount_f64(m, XTK_PROP_MIN_F64, -DBL_MAX);
+	double max  = mount_f64(m, XTK_PROP_MAX_F64, DBL_MAX);
 	double step = mount_f64(m, XTK_PROP_STEP_F64, 1.0);
 	if (m->env->app)
 		return flux_app_create_number(&(FluxAppNumberBoxDesc) {m->env->app, SEED_NONE, min, max, step, NULL, NULL});
@@ -905,6 +906,7 @@ static XentNodeId mount_split_view(XentCtx *ctx, FluxStore *store, FluxControlMo
 	return flux_splitview_init(&(FluxSplitViewDesc) {
 	  .ctx                 = ctx,
 	  .store               = store,
+	  .window              = m->env ? m->env->window : NULL,
 	  .parent              = SEED_NONE,
 	  .display_mode        = ( int ) mount_enum(m, XTK_PROP_DISPLAY_MODE, 0u),
 	  .pane_placement      = ( int ) mount_enum(m, XTK_PROP_PANE_PLACEMENT, 0u),
@@ -1644,7 +1646,7 @@ DEPS(suggest, &flux_ctrl_textbox, &flux_ctrl_button, &flux_ctrl_scroll, &flux_ct
 DEPS(expander, &flux_ctrl_exphead, &flux_ctrl_expbody, &flux_ctrl_text);
 DEPS(dialog, &flux_ctrl_dialogbody, &flux_ctrl_card, &flux_ctrl_button, &flux_ctrl_text);
 DEPS(menubar, &flux_ctrl_menuitem);
-DEPS(nav, &flux_ctrl_navitem, &flux_ctrl_scroll, &flux_ctrl_titlebar);
+DEPS(nav, &flux_ctrl_navitem, &flux_ctrl_scroll, &flux_ctrl_titlebar, &flux_ctrl_flyout);
 DEPS(tabs, &flux_ctrl_tabitem, &flux_ctrl_scroll);
 DEPS(radiogroup, &flux_ctrl_radio, &flux_ctrl_text);
 DEPS(selector, &flux_ctrl_selectoritem, &flux_ctrl_scroll);
@@ -1656,7 +1658,8 @@ DEPS(pickerflyout, &flux_ctrl_looping, &flux_ctrl_button);
 DEPS(picker, &flux_ctrl_pickerflyout);
 DEPS(colheader, &flux_ctrl_colitem);
 DEPS(colitem, &flux_ctrl_colbutton);
-DEPS(commandbar, &flux_ctrl_cmdmore);
+DEPS(pager, &flux_ctrl_number, &flux_ctrl_combo);
+DEPS(commandbar, &flux_ctrl_cmdmore, &flux_ctrl_cmdovf, &flux_ctrl_cmdovfrow);
 DEPS(colorpicker, &flux_ctrl_combo, &flux_ctrl_slider, &flux_ctrl_textbox);
 
 MODULE(container)
@@ -2152,6 +2155,7 @@ MODULE(pager) = {
   .tree     = &tree_pager,
   .snapshot = flux_snap_pager,
   .props    = flux_props_pager,
+  .deps     = pager_deps,
   .seed     = mount_pager,
   .retarget = retarget_pager,
   .consumed = pager_consumed,

@@ -130,8 +130,8 @@ target("xent_dev")
     add_includedirs("src", { private = true })
     add_includedirs("dev/include", { public = true })
     if is_plat("mingw") then
-        add_ldflags("-Wl,--export-all-symbols", { force = true })
-        add_linkgroups("fluxent", "xtk", "xent_core", { whole = true })
+        add_shflags("-Wl,--export-all-symbols", "-Wl,--whole-archive", "-lfluxent", "-lxtk", "-lxent_core",
+            "-Wl,--no-whole-archive", { force = true })
     end
     if is_plat("windows") then
         add_defines("FLUX_IMPORT", { interface = true })

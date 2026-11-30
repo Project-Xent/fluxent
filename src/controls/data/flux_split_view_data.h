@@ -27,17 +27,22 @@ typedef enum FluxSplitViewPanePlacement
 #define FLUX_SPLITVIEW_COMPACT_LEN 48.0f
 
 typedef struct FluxSplitViewData {
-	XentCtx   *ctx;
-	FluxStore *store;
-	XentNodeId node;
-	XentNodeId dismiss_pane;
-	XentNodeId previous_focus;
+	XentCtx           *ctx;
+	FluxStore         *store;
+	struct FluxWindow *window;
+	XentNodeId         node;
+	XentNodeId         dismiss_pane;
+	XentNodeId         previous_focus;
 
-	uint8_t    display_mode;
-	uint8_t    placement;
-	bool       pane_open;
-	float      open_len;
-	float      compact_len;
+	uint8_t            display_mode;
+	uint8_t            placement;
+	bool               pane_open;
+	float              open_len;
+	float              compact_len;
+	unsigned long      anim_start;
+	float              anim_t;
+	bool               anim_active;
+	bool               anim_opening;
 } FluxSplitViewData;
 
 typedef struct FluxSplitPaneData {

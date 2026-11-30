@@ -434,8 +434,7 @@ static bool asb_list_build(FluxAsbRuntime *rt) {
 }
 
 static void asb_open_if_ready(FluxAsbRuntime *rt) {
-	char const *text = asb_box_text(rt);
-	if (!rt->focused || rt->count <= 0 || !text || !text [0]) {
+	if (!rt->focused || rt->count <= 0) {
 		asb_close(rt);
 		return;
 	}
@@ -521,6 +520,8 @@ static void asb_text_changed(void *ctx, char const *text) {
 	if (rt->ignore_text) return;
 	flux_str_replace(&rt->user_text, text);
 	rt->highlight = -1;
+	if (rt->open) asb_repaint(rt);
+	else asb_open_if_ready(rt);
 	asb_notify_text(rt, text);
 }
 
@@ -533,7 +534,8 @@ static void asb_query_click(void *ctx) {
 static void asb_focus(void *ctx) {
 	FluxAsbRuntime *rt = ( FluxAsbRuntime * ) ctx;
 	rt->focused        = true;
-	asb_open_if_ready(rt);
+	char const *text   = asb_box_text(rt);
+	if (text && text [0]) asb_open_if_ready(rt);
 }
 
 static void asb_blur(void *ctx) {

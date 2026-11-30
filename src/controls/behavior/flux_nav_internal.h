@@ -26,7 +26,7 @@ void                  flux_nav_apply_selection(FluxNavViewData *d, int index, bo
 void                  flux_nav_refresh_items(FluxNavViewData *d);
 uint8_t               flux_nav_draw_depth(FluxNavViewData const *d, FluxNavViewItem const *it);
 bool                  flux_nav_shows_label(FluxNavViewData const *d, FluxNavViewItem const *it);
-FluxRect              flux_nav_indicator_rect(FluxRect row, uint8_t place, uint8_t depth, bool in_flyout);
+FluxRect              flux_nav_indicator_rect(FluxRect row, uint8_t place, uint8_t depth);
 FluxNavIndicatorFrame flux_nav_indicator_frame(FluxNavViewItem const *it, bool rtl);
 
 bool                  flux_nav_fly_ensure(FluxNavViewData *d);

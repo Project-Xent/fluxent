@@ -1358,7 +1358,7 @@ FluxPropHandler const flux_props_navslot [] = {
   END,
 };
 
-SETTER(flip_vertical, flux_flip_set_vertical, v->u.u32 != 0u)
+SETTER(flip_vertical, flux_flip_set_vertical, v->u.u32 == XTK_STACK_COLUMN)
 SETTER(flip_select, flux_flip_select, v->u.i32)
 
 FluxPropHandler const flux_props_flip [] = {
@@ -1367,7 +1367,7 @@ FluxPropHandler const flux_props_flip [] = {
   END,
 };
 
-SETTER(pips_vertical, flux_pips_set_vertical, v->u.u32 != 0u)
+SETTER(pips_vertical, flux_pips_set_vertical, v->u.u32 == XTK_STACK_COLUMN)
 SETTER(pips_count, flux_pips_set_count, v->u.i32)
 SETTER(pips_selected, flux_pips_set_selected, v->u.i32)
 SETTER(pips_max_visible, flux_pips_set_max_visible, v->u.i32)

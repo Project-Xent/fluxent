@@ -303,6 +303,7 @@ static bool button_draw_icon_label(
 	FluxRect area      = button_content_area(bounds);
 	float    total_w   = icon_w + text_w + gap;
 	float    cur_x     = area.x + (area.w - total_w) * 0.5f;
+	if (cur_x < area.x) cur_x = area.x;
 	if (!xent_dl_pushcliprect(b, flux_rec_xrect(bounds))) return false;
 	FluxRect ir  = {cur_x, area.y, icon_w, area.h};
 	bool     ok  = !content.has_icon || button_draw_icon(b, &ir, content.icon_utf8, icon_size, text_color);

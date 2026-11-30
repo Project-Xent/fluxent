@@ -448,19 +448,30 @@ enum
 	TB_UIA_SUBTITLE,
 };
 
-static int tb_uia_parts(FluxTitleBarData const *d, int parts [4]) {
+enum
+{
+	TB_UIA_MAX_PARTS = 7,
+};
+
+static int tb_uia_parts(FluxTitleBarData const *d, int parts [TB_UIA_MAX_PARTS]) {
 	int n = 0;
 	if (d->show_back) parts [n++] = FLUX_TB_REGION_BACK;
 	if (d->show_pane_toggle) parts [n++] = FLUX_TB_REGION_PANE;
-	if (d->frame.compact_text) return n;
-	if (d->title && d->title [0]) parts [n++] = TB_UIA_TITLE;
-	if (d->subtitle && d->subtitle [0]) parts [n++] = TB_UIA_SUBTITLE;
+	if (!d->frame.compact_text) {
+		if (d->title && d->title [0]) parts [n++] = TB_UIA_TITLE;
+		if (d->subtitle && d->subtitle [0]) parts [n++] = TB_UIA_SUBTITLE;
+	}
+	if (d->frame.integrated && !d->frame.native_buttons) {
+		parts [n++] = FLUX_TB_REGION_MIN;
+		parts [n++] = FLUX_TB_REGION_MAX;
+		parts [n++] = FLUX_TB_REGION_CLOSE;
+	}
 	return n;
 }
 
 static int tb_uia_part(FluxStore *store, XentNodeId node, int sub, FluxTitleBarData **out) {
 	FluxTitleBarData *d = titlebar_data(store, node);
-	int               parts [4];
+	int               parts [TB_UIA_MAX_PARTS];
 	int               n = d ? tb_uia_parts(d, parts) : 0;
 	int               i = sub - FLUX_UIA_SUB_HEAD;
 	*out                = d;
@@ -469,7 +480,7 @@ static int tb_uia_part(FluxStore *store, XentNodeId node, int sub, FluxTitleBarD
 
 int flux_titlebar_uia_heads(FluxStore *store, XentNodeId node) {
 	FluxTitleBarData *d = titlebar_data(store, node);
-	int               parts [4];
+	int               parts [TB_UIA_MAX_PARTS];
 	return d ? tb_uia_parts(d, parts) : 0;
 }
 
@@ -490,8 +501,11 @@ bool flux_titlebar_uia_rect(FluxStore *store, XentNodeId node, int sub, XentRect
 	  = flux_titlebar_layout(&b, d->show_back, d->show_pane_toggle, d->icon_glyph [0] != '\0', &d->frame);
 	bool     subtitle = part == TB_UIA_SUBTITLE;
 	FluxRect p        = part == FLUX_TB_REGION_BACK ? l.back
-	                  : part == FLUX_TB_REGION_PANE
-	                    ? l.toggle
+	                  : part == FLUX_TB_REGION_PANE ? l.toggle
+	                  : part == FLUX_TB_REGION_MIN  ? l.min
+	                  : part == FLUX_TB_REGION_MAX  ? l.max
+	                  : part == FLUX_TB_REGION_CLOSE
+	                    ? l.close
 	                    : flux_titlebar_text_rect(
 							&l, rect->h, d->title_w, subtitle ? d->subtitle_w : d->title_w, d->title && d->title [0], subtitle
 						  );
@@ -502,11 +516,14 @@ bool flux_titlebar_uia_rect(FluxStore *store, XentNodeId node, int sub, XentRect
 void flux_titlebar_uia_subname(FluxStore *store, XentNodeId node, int sub, char *out, size_t size) {
 	FluxTitleBarData *d    = NULL;
 	int               part = tb_uia_part(store, node, sub, &d);
-	char const       *text = part == FLUX_TB_REGION_BACK ? "Back"
-	                       : part == FLUX_TB_REGION_PANE ? "Toggle Navigation"
-	                       : part == TB_UIA_TITLE        ? d->title
-	                       : part == TB_UIA_SUBTITLE     ? d->subtitle
-	                                                     : NULL;
+	char const       *text = part == FLUX_TB_REGION_BACK  ? "Back"
+	                       : part == FLUX_TB_REGION_PANE  ? "Toggle Navigation"
+	                       : part == FLUX_TB_REGION_MIN   ? "Minimize"
+	                       : part == FLUX_TB_REGION_MAX   ? (d->maximized ? "Restore" : "Maximize")
+	                       : part == FLUX_TB_REGION_CLOSE ? "Close"
+	                       : part == TB_UIA_TITLE         ? d->title
+	                       : part == TB_UIA_SUBTITLE      ? d->subtitle
+	                                                      : NULL;
 	if (text) snprintf(out, size, "%s", text);
 }
 
@@ -536,7 +553,7 @@ void flux_titlebar_uia_focus(FluxStore *store, XentNodeId node, int sub) {
 bool flux_titlebar_uia_invoke(FluxStore *store, XentNodeId node, int sub) {
 	FluxTitleBarData *d    = NULL;
 	int               part = tb_uia_part(store, node, sub, &d);
-	if (part != FLUX_TB_REGION_BACK && part != FLUX_TB_REGION_PANE) return false;
+	if (part == FLUX_TB_REGION_NONE || part > FLUX_TB_REGION_CLOSE) return false;
 	if (part == FLUX_TB_REGION_BACK && d->back_disabled) return false;
 	titlebar_invoke(d, part);
 	return true;

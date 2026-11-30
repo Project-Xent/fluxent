@@ -224,7 +224,6 @@ else
 end
 gui_binary("titlebar_demo", { "examples/titlebar_demo" })
 gui_binary("installer_wizard", { "examples/installer_wizard" })
-gui_binary("a11y_conformance", { "examples/a11y_conformance" })
 gui_binary("shell_demo", { "examples/shell_demo" })
 
 target("bench_fx_release")

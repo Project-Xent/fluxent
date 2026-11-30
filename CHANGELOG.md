@@ -2,6 +2,36 @@
 
 Entries start at 0.3.1; earlier releases are described by their tags.
 
+## 0.4.1
+
+- added implicit transitions, enter and exit animations, Frame page
+  navigation and connected animations (`flux_motion.h`); animations follow the
+  system setting for reduced motion;
+- added the `FontIcon` control and `font_family` support;
+- added hot reload for development builds (`dev/include/fluxent/flux_hot.h`,
+  not part of the release package): `flux_run_hot` swaps the view module of a
+  running declarative app, `flux_hot_page_open` does the same for an
+  imperative page, and `flux_hot_reload` reloads on demand. A changed model
+  layout or ABI is reported on the command line and the old module keeps
+  running. The two gallery apps build as a host and a view module with
+  `xmake f --hot=y`;
+- the app owns one Direct3D, Direct2D and DirectWrite device that popups and
+  tooltips share, text layouts and display lists are cached, and UI
+  Automation notifications are driven by changes instead of walking the
+  whole tree each frame; the pointer no longer redraws the window unless the
+  hovered node, the cursor or an interaction state changes;
+- fixed switching the window backdrop: a window repaints in full when the
+  material changes, and DWM and the app surface switch 80 ms apart, so the
+  window no longer turns transparent or flashes;
+- the minimize, maximize and close buttons that an integrated title bar draws
+  appear in UI Automation as Button children of the title bar
+  (Minimize, Maximize or Restore, Close) with Invoke;
+- NumberBox without a range is unbounded and starts empty, as in WinUI;
+- DWM backdrops work on chromeless windows that do not activate, popups paint
+  their opening frame before they show, and surfaces and 1 px hairlines snap
+  to whole pixels (from #14, #15, #16 and #17);
+- removed the `a11y_conformance` example.
+
 ## 0.4.0
 
 - PersonPicture defaults to 96 DIP and supports circular badge images.

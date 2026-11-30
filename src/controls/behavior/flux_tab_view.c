@@ -61,6 +61,21 @@ static void tv_route(FluxTabViewData *tv, XtkEventId event_id, int index) {
 	flux_host_route(host, &event);
 }
 
+static void tv_route_move(FluxTabViewData *tv, int from, int to) {
+	XtkHost *host = flux_store_host(tv->store);
+	if (!host || !tv_host_owned(tv)) return;
+	XtkEvent event = {
+	  .id             = XTK_EVENT_MOVE,
+	  .target         = ( XtkCtrl ) tv->root,
+	  .source         = ( XtkCtrl ) tv->root,
+	  .current_target = ( XtkCtrl ) tv->root,
+	  .phase          = XTK_EVENT_PHASE_TARGET,
+	  .cause          = XTK_EVENT_CAUSE_USER,
+	  .payload        = {.kind = XTK_EVENT_PAYLOAD_MOVE, .u.move = {.from = from, .to = to}},
+	};
+	flux_host_route(host, &event);
+}
+
 static bool tv_slot_open(FluxTabViewData const *tv, int slot) {
 	return !tv->tabs [slot].closed && tv->tabs [slot].kind == FLUX_TAB_KIND_TAB;
 }
@@ -502,7 +517,11 @@ static void tv_drag_note(FluxTabViewData *tv, bool cancel) {
 }
 
 static void tv_drag_end(FluxTabViewData *tv, bool cancel) {
-	if (tv->drag_slot >= 0 && tv->drag_active) tv_drag_note(tv, cancel);
+	if (tv->drag_slot >= 0 && tv->drag_active) {
+		tv_drag_note(tv, cancel);
+		int to = tv_model_index(tv, tv->drag_slot);
+		if (to >= 0 && to != tv->drag_from) tv_route_move(tv, tv->drag_from, to);
+	}
 	if (tv->drag_slot >= 0) {
 		FluxNodeData *nd = flux_store_find(tv->store, tv->tabs [tv->drag_slot].tab_node);
 		if (nd) nd->render_translate_x = 0.0f;
@@ -522,6 +541,7 @@ static void tv_item_move(void *ctx, float x, float y) {
 	if (!tv->drag_active) {
 		if (fabsf(dx) < ( float ) GetSystemMetrics(SM_CXDRAG)) return;
 		tv->drag_active = true;
+		tv->drag_from   = tv_model_index(tv, it->index);
 		flux_uia_note(tv->store, it->tab_node, -1, FLUX_UIA_EVT_DRAG_START);
 		flux_uia_note(tv->store, tv->root, -1, FLUX_UIA_EVT_DRAG_ENTER);
 	}

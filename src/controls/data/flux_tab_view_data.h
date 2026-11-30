@@ -100,6 +100,7 @@ struct FluxTabViewData {
 	XentNodeId              strip_footer;
 
 	int                     drag_slot;
+	int                     drag_from;
 	bool                    drag_active;
 	float                   drag_press_x;
 

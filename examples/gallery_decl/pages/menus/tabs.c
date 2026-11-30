@@ -42,6 +42,7 @@ XtkEl *page_tabview(XtkUi *ui, Model const *m) {
 				.sel    = sel,
 				.select = xtk_msg(MSG_TAB_SELECT),
 				.close  = xtk_msg(MSG_TAB_CLOSE),
+				.move   = xtk_msg(MSG_TAB_MOVE),
 				.add    = xtk_msg(MSG_TAB_ADD)},
 			  xtk_kids(tab_content(ui, m, sel))
 			),

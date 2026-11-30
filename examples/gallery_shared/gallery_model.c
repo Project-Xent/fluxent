@@ -256,6 +256,10 @@ void gallery_model_init(Model *m) {
 	m->slider_range_hi         = 70.0f;
 	m->combo_edit_sel          = -1;
 	m->prev_page               = PAGE_HOME;
+	m->split_open              = true;
+	m->split_open_len          = 256.0f;
+	m->split_compact_len       = 48.0f;
+	m->split_nav               = -1;
 	m->motion_imp_mask         = XTK_MOTION_ALL;
 	m->motion_theme_kind       = XTK_THEME_TRANSITION_ENTRANCE;
 	m->motion_item_ids [0]     = 1;
@@ -280,6 +284,23 @@ static void tab_close(Model *m, int index) {
 	memmove(&m->tab_ids [index], &m->tab_ids [index + 1], sizeof(int) * ( size_t ) (m->ntab - index - 1));
 	m->ntab--;
 	m->tab_sel = selection;
+	m->tab_gen++;
+}
+
+static int tab_selection_after_move(int sel, int from, int to) {
+	if (sel == from) return to;
+	if (from < sel && sel <= to) return sel - 1;
+	if (to <= sel && sel < from) return sel + 1;
+	return sel;
+}
+
+static void tab_move(Model *m, int from, int to) {
+	if (from < 0 || to < 0 || from >= m->ntab || to >= m->ntab || from == to) return;
+	int id = m->tab_ids [from];
+	if (from < to) memmove(&m->tab_ids [from], &m->tab_ids [from + 1], sizeof(int) * ( size_t ) (to - from));
+	else memmove(&m->tab_ids [to + 1], &m->tab_ids [to], sizeof(int) * ( size_t ) (from - to));
+	m->tab_ids [to] = id;
+	m->tab_sel      = tab_selection_after_move(m->tab_sel, from, to);
 	m->tab_gen++;
 }
 
@@ -405,6 +426,8 @@ static void msg_split_menu(Model *m, XtkMsg msg) { m->split_action = msg.i + 2; 
 static void msg_tab_select(Model *m, XtkMsg msg) { m->tab_sel = msg.i; }
 
 static void msg_tab_close(Model *m, XtkMsg msg) { tab_close(m, msg.i); }
+
+static void msg_tab_move(Model *m, XtkMsg msg) { tab_move(m, msg.i, ( int ) msg.d); }
 
 static void msg_tab_add(Model *m, XtkMsg msg) {
 	( void ) msg;
@@ -603,6 +626,12 @@ static void msg_split_open(Model *m, XtkMsg msg) { m->split_open = msg.b; }
 
 static void msg_split_place(Model *m, XtkMsg msg) { m->split_right = msg.b; }
 
+static void msg_split_openlen(Model *m, XtkMsg msg) { m->split_open_len = msg.f; }
+
+static void msg_split_compactlen(Model *m, XtkMsg msg) { m->split_compact_len = msg.f; }
+
+static void msg_split_nav(Model *m, XtkMsg msg) { m->split_nav = msg.i; }
+
 static void msg_tb_back(Model *m, XtkMsg msg) {
 	( void ) msg;
 	m->tb_back_clicks++;
@@ -757,6 +786,7 @@ static GalleryMsgFn const k_msg_fn [] = {
   [MSG_SPLIT_MENU]           = msg_split_menu,
   [MSG_TAB_SELECT]           = msg_tab_select,
   [MSG_TAB_CLOSE]            = msg_tab_close,
+  [MSG_TAB_MOVE]             = msg_tab_move,
   [MSG_TAB_ADD]              = msg_tab_add,
   [MSG_DIALOG_OPEN]          = msg_dialog_open,
   [MSG_DIALOG_RESULT]        = msg_dialog_result,
@@ -800,6 +830,9 @@ static GalleryMsgFn const k_msg_fn [] = {
   [MSG_SPLIT_OPEN]           = msg_split_open,
   [MSG_SPLIT_MODE]           = msg_split_mode,
   [MSG_SPLIT_PLACE]          = msg_split_place,
+  [MSG_SPLIT_OPENLEN]        = msg_split_openlen,
+  [MSG_SPLIT_COMPACTLEN]     = msg_split_compactlen,
+  [MSG_SPLIT_NAV]            = msg_split_nav,
   [MSG_TB_BACK]              = msg_tb_back,
   [MSG_TB_PANE]              = msg_tb_pane,
   [MSG_CHECK_TRI]            = msg_check_tri,

@@ -33,6 +33,16 @@ Entries start at 0.3.1; earlier releases are described by their tags.
 - controls drawn from a display list are placed on whole physical pixels: the
   translation that positions a node is rounded to the pixel grid, so a 1 DIP
   border no longer straddles three rows of pixels at 200% scaling;
+- TabView reports a drag that changed the tab order with `XTK_EVENT_MOVE`
+  (payload `from`, `to`). The app moves the item in its own list, as WinUI does
+  with `TabItems`; until it does, selection and close events carry the visual
+  position;
+- SplitView follows WinUI's template for `PanePlacement = Right` (its own set
+  of visual states, not a mirror): Inline content slides with the pane, a
+  compact pane laid out for the open length shows its trailing strip, and the
+  compact modes switch layout at once and animate with a transform. Slide
+  directions flip under right-to-left;
+- added the `Globe` and `Message` icons;
 - removed the `a11y_conformance` example.
 
 ## 0.4.0

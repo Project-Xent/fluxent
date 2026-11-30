@@ -63,6 +63,7 @@ bool page_tabview_build(PageBuild *b) {
 	);
 	xtk_tabs_onselect(b->txn, ref, page_post, page_bind(b, MSG_TAB_SELECT));
 	page_on(b, tabs, XTK_EVENT_CLOSE, MSG_TAB_CLOSE, 0);
+	page_on(b, tabs, XTK_EVENT_MOVE, MSG_TAB_MOVE, 0);
 	xtk_tabs_oninvoke(b->txn, ref, page_post, page_bind(b, MSG_TAB_ADD));
 	page_keep(b, MSG_TAB_SELECT, tabs);
 	page_keepx(b, 0, tab_content(b->app, b->txn, ref));

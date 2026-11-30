@@ -149,7 +149,7 @@ static SplitGeometry split_geometry(FluxSplitViewData const *d, float width) {
 	float open_w  = fminf(d->open_len, width);
 	float pane_w  = compact && d->anim_active ? closed + d->anim_t * fmaxf(0.0f, open_w - closed)
 	                                          : ((d->pane_open || d->anim_active) ? open_w : closed);
-	float inset_w = compact && d->anim_active ? pane_w : (d->pane_open ? open_w : closed);
+	float inset_w = d->pane_open ? open_w : closed;
 	float inset   = overlay ? closed : inset_w;
 	if (d->placement == FLUX_SPLITVIEW_RIGHT)
 		return (SplitGeometry) {0.0f, fmaxf(0.0f, width - inset), width - pane_w, pane_w, overlay};
@@ -176,7 +176,7 @@ static void split_layout_pane(
 	xent_setpos(ctx, pane, (XentPoint) {g->pane_x, 0.0f});
 	xent_setsize(ctx, pane, (XentSize) {g->pane_w, height});
 	xent_setcollapsed(ctx, pane, g->pane_w <= 0.0f);
-	xent_setitems(ctx, pane, XENT_FLEX_ALIGN_START);
+	xent_setitems(ctx, pane, d->placement == FLUX_SPLITVIEW_RIGHT ? XENT_FLEX_ALIGN_END : XENT_FLEX_ALIGN_START);
 	XentNodeId inner = xent_node_first(ctx, pane);
 	if (inner != XENT_NODE_INVALID) {
 		xent_setw(ctx, inner, fminf(d->open_len, width > 0.0f ? width : d->open_len));
@@ -197,23 +197,30 @@ static void split_set_tx(FluxSplitViewData const *d, XentNodeId node, float tx) 
 	if (nd) nd->render_translate_x = tx;
 }
 
+static float split_content_shift(FluxSplitViewData const *d, float span) {
+	float t = d->anim_t;
+	return (d->anim_opening ? -(1.0f - t) : t) * span;
+}
+
 static void split_apply_anim(FluxSplitViewData const *d, XentNodeId content, XentNodeId pane, float width) {
-	bool compact = flux_splitview_is_compact(d->display_mode);
-	if (!d->anim_active || compact) {
+	if (!d->anim_active) {
 		split_set_tx(d, content, 0.0f);
 		split_set_tx(d, pane, 0.0f);
 		return;
 	}
+	bool  compact = flux_splitview_is_compact(d->display_mode);
 	bool  overlay = flux_splitview_is_overlay(d->display_mode);
 	bool  right   = d->placement == FLUX_SPLITVIEW_RIGHT;
+	float flip    = xent_resolved_dir(d->ctx, d->node) == XENT_DIRECTION_RTL ? -1.0f : 1.0f;
 	float open_w  = fminf(d->open_len, width);
-	float dir     = right ? 1.0f : -1.0f;
-	split_set_tx(d, pane, dir * (1.0f - d->anim_t) * open_w);
-	if (overlay || right) {
+	float span    = open_w - (compact ? d->compact_len : 0.0f);
+	float side    = right ? 1.0f : -1.0f;
+	split_set_tx(d, pane, compact ? 0.0f : flip * side * (1.0f - d->anim_t) * open_w);
+	if (overlay || (compact && right)) {
 		split_set_tx(d, content, 0.0f);
 		return;
 	}
-	split_set_tx(d, content, d->anim_opening ? -(1.0f - d->anim_t) * open_w : d->anim_t * open_w);
+	split_set_tx(d, content, flip * -side * split_content_shift(d, fmaxf(0.0f, span)));
 }
 
 static bool split_anim_step(void *ctx, unsigned long now) {

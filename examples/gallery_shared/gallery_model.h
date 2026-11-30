@@ -135,6 +135,7 @@ enum
 	MSG_SPLIT_MENU,
 	MSG_TAB_SELECT,
 	MSG_TAB_CLOSE,
+	MSG_TAB_MOVE,
 	MSG_TAB_ADD,
 	MSG_DIALOG_OPEN,
 	MSG_DIALOG_RESULT,
@@ -170,6 +171,9 @@ enum
 	MSG_SPLIT_OPEN,
 	MSG_SPLIT_MODE,
 	MSG_SPLIT_PLACE,
+	MSG_SPLIT_OPENLEN,
+	MSG_SPLIT_COMPACTLEN,
+	MSG_SPLIT_NAV,
 	MSG_TB_BACK,
 	MSG_TB_PANE,
 	MSG_CHECK_TRI,
@@ -297,6 +301,9 @@ typedef struct Model {
 	bool     split_open;
 	int      split_mode;
 	bool     split_right;
+	float    split_open_len;
+	float    split_compact_len;
+	int      split_nav;
 	int      tb_back_clicks;
 	int      tb_pane_clicks;
 	int      check_state;

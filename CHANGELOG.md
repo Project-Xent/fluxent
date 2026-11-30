@@ -30,6 +30,9 @@ Entries start at 0.3.1; earlier releases are described by their tags.
 - DWM backdrops work on chromeless windows that do not activate, popups paint
   their opening frame before they show, and surfaces and 1 px hairlines snap
   to whole pixels (from #14, #15, #16 and #17);
+- controls drawn from a display list are placed on whole physical pixels: the
+  translation that positions a node is rounded to the pixel grid, so a 1 DIP
+  border no longer straddles three rows of pixels at 200% scaling;
 - removed the `a11y_conformance` example.
 
 ## 0.4.0

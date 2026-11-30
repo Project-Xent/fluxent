@@ -1,5 +1,6 @@
 #include "flux_display_paint.h"
 #include "render/flux_dl_replay.h"
+#include "render/flux_fluent.h"
 #include "render/flux_render_cache.h"
 #include "render/flux_render_internal.h"
 #include "controls/flux_module.h"
@@ -17,6 +18,17 @@ static D2D1_MATRIX_3X2_F paint_mul(D2D1_MATRIX_3X2_F const *a, D2D1_MATRIX_3X2_F
 	return m;
 }
 
+static float paint_snap(float v, float dpi) {
+	float scale = dpi > 0.0f ? dpi / FLUX_DPI_BASE : 1.0f;
+	return floorf(v * scale + FLUX_PIXEL_SNAP) / scale;
+}
+
+static void paint_snap_translation(D2D1_MATRIX_3X2_F *m, FluxDpi dpi) {
+	if (m->_11 != 1.0f || m->_22 != 1.0f || m->_12 != 0.0f || m->_21 != 0.0f) return;
+	m->_31 = paint_snap(m->_31, dpi.dpi_x);
+	m->_32 = paint_snap(m->_32, dpi.dpi_y);
+}
+
 static void
 paint_replay_translated(XtkBackend *backend, FluxRenderCtx const *rc, XentDl const *list, FluxRect const *at) {
 	D2D1_MATRIX_3X2_F saved;
@@ -24,6 +36,7 @@ paint_replay_translated(XtkBackend *backend, FluxRenderCtx const *rc, XentDl con
 
 	D2D1_MATRIX_3X2_F translate = {._11 = 1.0f, ._22 = 1.0f, ._31 = at->x, ._32 = at->y};
 	D2D1_MATRIX_3X2_F combined  = paint_mul(&translate, &saved);
+	paint_snap_translation(&combined, rc->dpi);
 	ID2D1RenderTarget_SetTransform(FLUX_RT(rc), &combined);
 
 	if (backend && backend->vt && backend->vt->replay_display_list) {

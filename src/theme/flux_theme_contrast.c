@@ -1,11 +1,19 @@
 #include "theme/flux_theme_contrast.h"
 
+#include <stdlib.h>
 #include <windows.h>
 
-bool flux_theme_systemcontrast(void) {
+static bool os_high_contrast(void) {
 	HIGHCONTRASTW hc = {.cbSize = sizeof(hc)};
 	return SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0) && (hc.dwFlags & HCF_HIGHCONTRASTON);
 }
+
+static bool force_contrast_env(void) {
+	char const *v = getenv("FLUX_HIGH_CONTRAST");
+	return v && v [0] == '1';
+}
+
+bool             flux_theme_systemcontrast(void) { return os_high_contrast() || force_contrast_env(); }
 
 static FluxColor system_color(int index) {
 	COLORREF rgb = GetSysColor(index);
@@ -13,6 +21,19 @@ static FluxColor system_color(int index) {
 }
 
 FluxContrastColors flux_theme_contrast_colors(void) {
+	if (!os_high_contrast()) {
+		return (FluxContrastColors) {
+		  .active         = true,
+		  .window         = flux_color_rgb(32, 32, 32),
+		  .window_text    = flux_color_rgb(255, 255, 255),
+		  .button_face    = flux_color_rgb(32, 32, 32),
+		  .button_text    = flux_color_rgb(255, 255, 255),
+		  .gray_text      = flux_color_rgb(166, 166, 166),
+		  .highlight      = flux_color_rgb(142, 227, 240),
+		  .highlight_text = flux_color_rgb(38, 59, 80),
+		  .hotlight       = flux_color_rgb(117, 233, 252),
+		};
+	}
 	return (FluxContrastColors) {
 	  .active         = true,
 	  .window         = system_color(COLOR_WINDOW),

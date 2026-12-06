@@ -4,23 +4,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef enum TbWordClass
-{
-	TB_WC_WORD  = 0,
-	TB_WC_SPACE = 1,
-	TB_WC_PUNCT = 2,
-} TbWordClass;
-
-static TbWordClass tb_word_class(uint8_t c) {
-	if (c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == 0x0b || c == 0x0c) return TB_WC_SPACE;
-	if (c >= 'a' && c <= 'z') return TB_WC_WORD;
-	if (c >= 'A' && c <= 'Z') return TB_WC_WORD;
-	if (c >= '0' && c <= '9') return TB_WC_WORD;
-	if (c == '_') return TB_WC_WORD;
-	if (c >= 0x80) return TB_WC_WORD;
-	return TB_WC_PUNCT;
-}
-
 static uint32_t tb_gap_size(FluxTextBoxInputData const *tb) {
 	return tb->gap_end > tb->gap_start ? tb->gap_end - tb->gap_start : 0;
 }
@@ -223,37 +206,4 @@ void tb_delete_selection(FluxTextBoxInputData *tb) {
 	tb->base.selection_end   = s;
 }
 
-bool     tb_has_selection(FluxTextBoxInputData const *tb) { return tb->base.selection_start != tb->base.selection_end; }
-
-uint32_t tb_buffer_word_start(FluxTextBoxInputData const *tb, uint32_t pos) {
-	if (!tb || !tb->buffer || pos == 0) return 0;
-	if (pos > tb->buf_len) pos = tb->buf_len;
-
-	uint32_t p = pos;
-	while (p > 0) {
-		uint32_t pp = tb_buffer_utf8_prev(tb, p);
-		if (tb_word_class(tb_buffer_byte_at(tb, pp)) != TB_WC_SPACE) break;
-		p = pp;
-	}
-	if (p == 0) return 0;
-
-	uint32_t    pp_first = tb_buffer_utf8_prev(tb, p);
-	TbWordClass target   = tb_word_class(tb_buffer_byte_at(tb, pp_first));
-	while (p > 0) {
-		uint32_t pp = tb_buffer_utf8_prev(tb, p);
-		if (tb_word_class(tb_buffer_byte_at(tb, pp)) != target) break;
-		p = pp;
-	}
-	return p;
-}
-
-uint32_t tb_buffer_word_end(FluxTextBoxInputData const *tb, uint32_t pos) {
-	if (!tb || !tb->buffer || pos >= tb->buf_len) return tb ? tb->buf_len : 0;
-
-	TbWordClass target = tb_word_class(tb_buffer_byte_at(tb, pos));
-	uint32_t    p      = pos;
-	while (p < tb->buf_len && tb_word_class(tb_buffer_byte_at(tb, p)) == target) p = tb_buffer_utf8_next(tb, p);
-	if (target == TB_WC_SPACE) return p;
-	while (p < tb->buf_len && tb_word_class(tb_buffer_byte_at(tb, p)) == TB_WC_SPACE) p = tb_buffer_utf8_next(tb, p);
-	return p;
-}
+bool tb_has_selection(FluxTextBoxInputData const *tb) { return tb->base.selection_start != tb->base.selection_end; }

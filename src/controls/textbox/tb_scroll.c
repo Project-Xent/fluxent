@@ -4,6 +4,7 @@
 #include "controls/factory/flux_init_textbox.h"
 #include "store/flux_node_data.h"
 #include "render/flux_fluent.h"
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -38,6 +39,7 @@ typedef struct TbDisplayText {
 
 static bool tb_textbox_show_delete(FluxTextBoxInputData const *tb, FluxControlType ct, FluxNodeData const *nd) {
 	if (ct != FLUX_CONTROL_TEXT_INPUT && ct != FLUX_CONTROL_NUMBER_BOX) return false;
+	if (ct == FLUX_CONTROL_TEXT_INPUT && tb->base.multiline) return false;
 	return tb->buf_len > 0 && nd && nd->state.focused && !tb->base.readonly && tb->base.enabled;
 }
 
@@ -252,10 +254,11 @@ FluxTextStyle tb_make_style(FluxTextBoxInputData const *tb) {
 	FluxTextStyle ts;
 	memset(&ts, 0, sizeof(ts));
 	ts.font_family = tb->base.font_family;
+	ts.locale      = tb->ctx ? xent_resolved_lang(tb->ctx, tb->node) : NULL;
 	ts.font_size   = tb->base.font_size > 0.0f ? tb->base.font_size : 14.0f;
 	ts.font_weight = FLUX_FONT_REGULAR;
 	ts.text_align  = FLUX_TEXT_LEFT;
-	ts.vert_align  = tb->base.multiline ? FLUX_TEXT_TOP : FLUX_TEXT_VCENTER;
+	ts.vert_align  = FLUX_TEXT_TOP;
 	ts.word_wrap   = tb->base.multiline;
 	ts.rtl         = tb_rtl(tb);
 	return ts;
@@ -268,6 +271,38 @@ float tb_visible_text_height(FluxTextBoxInputData const *tb, XentRect const *rec
 
 float tb_layout_width(FluxTextBoxInputData const *tb, float visible_w) {
 	return tb->base.multiline ? visible_w : visible_w + tb->base.scroll_offset_x;
+}
+
+static float tb_measure_content_height(FluxTextBoxInputData *tb, float inner_w) {
+	FluxText *tr = tb->app ? flux_app_text(tb->app) : NULL;
+	if (!tr) return 0.0f;
+	FluxTextStyle ts      = tb_make_style(tb);
+	char const   *content = tb_sync_content(tb);
+	char const   *text    = (content && content [0]) ? content : (tb->base.placeholder ? tb->base.placeholder : " ");
+	return flux_text_measure(tr, text, &ts, inner_w > 1.0f ? inner_w : 1.0f).h;
+}
+
+bool flux_textbox_ext_measure(void *userdata, XentExtMeasureReq const *request, XentSize *out_size) {
+	FluxTextBoxInputData *tb = ( FluxTextBoxInputData * ) userdata;
+	if (!tb || !request || !out_size) return false;
+	float w = isfinite(request->available_w) && request->available_w > 64.0f ? request->available_w : 64.0f;
+	if (!tb->base.multiline) {
+		*out_size = (XentSize) {w, 32.0f};
+		return true;
+	}
+	float inner_w = w - FLUX_TEXTBOX_PAD_L - FLUX_TEXTBOX_PAD_R - tb->base.query_reserve;
+	float h       = tb_measure_content_height(tb, inner_w) + FLUX_TEXTBOX_PAD_T + FLUX_TEXTBOX_PAD_B;
+	*out_size     = (XentSize) {w, h > 32.0f ? h : 32.0f};
+	return true;
+}
+
+void flux_textbox_sync_height(FluxTextBoxInputData *tb) {
+	if (!tb || !tb->ctx || tb->node == XENT_NODE_INVALID || tb->base.explicit_height) return;
+	if (tb->base.multiline) {
+		xent_seth(tb->ctx, tb->node, NAN);
+		xent_node_setmeasure(tb->ctx, tb->node, flux_textbox_ext_measure, tb);
+	}
+	else { xent_seth(tb->ctx, tb->node, 32.0f); }
 }
 
 static float tb_measure_active_text_height(FluxTextBoxInputData *tb, FluxText *tr, FluxTextStyle const *ts, float w) {
@@ -352,6 +387,7 @@ float flux_textbox_wheel(FluxStore *store, XentNodeId node, float delta) {
 
 void tb_notify_change(FluxTextBoxInputData *tb) {
 	if (!tb->last_op_was_typing) tb_commit_pending_undo(tb);
+	flux_textbox_sync_height(tb);
 	char const *content                         = tb_sync_content(tb);
 	void        (*notify)(void *, char const *) = tb->base.on_change;
 	void       *notify_ctx                      = tb->base.on_change_ctx;

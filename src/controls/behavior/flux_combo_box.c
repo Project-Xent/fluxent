@@ -1263,6 +1263,11 @@ XentNodeId flux_combo_init(FluxComboBoxDesc const *info) {
 	return node;
 }
 
+XentNodeId flux_combo_focus_editor(FluxStore *store, XentNodeId id) {
+	FluxComboRuntime *rt = combo_runtime(store, id);
+	return rt ? rt->editor : XENT_NODE_INVALID;
+}
+
 bool flux_combo_handle_wheel(FluxStore *store, XentNodeId id, float delta) {
 	FluxComboRuntime *rt      = combo_runtime(store, id);
 	FluxNodeData     *nd      = flux_store_find(store, id);

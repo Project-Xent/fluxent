@@ -107,7 +107,10 @@ void flux_display_paint_main(
 	if (module && module->record) paint_record_main(store, module, rc, snap, bounds, state);
 
 	XentDl const *list = flux_node_dl(store, ( XentNodeId ) snap->id);
-	if (list) paint_replay_translated(backend, rc, list, bounds);
+	if (!list) return;
+	FluxRenderCtx node_rc = *rc;
+	node_rc.node_locale   = snap->locale;
+	paint_replay_translated(backend, &node_rc, list, bounds);
 }
 
 void flux_display_paint_overlay(
@@ -122,6 +125,10 @@ void flux_display_paint_overlay(
 	FluxRect local = {0.0f, 0.0f, bounds->w, bounds->h};
 	XentDl  *list  = module->overlay(rc, snap, &local, state);
 	if (snap->rtl) xent_dl_mirror(list, bounds->w);
-	if (list) paint_replay_translated(backend, rc, list, bounds);
-	if (list) xent_dl_free(list);
+	if (list) {
+		FluxRenderCtx node_rc = *rc;
+		node_rc.node_locale   = snap->locale;
+		paint_replay_translated(backend, &node_rc, list, bounds);
+		xent_dl_free(list);
+	}
 }

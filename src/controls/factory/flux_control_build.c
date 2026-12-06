@@ -137,13 +137,19 @@ static void transfer(XentCtx *ctx, FluxStore *store, XentNodeId dst, XentNodeId 
 	adopt_children(ctx, dst, src);
 	reown_parts(ctx, store, dst, src, dst);
 	if (d->component_data && d->destroy_component_data) d->destroy_component_data(d->component_data);
-	d->component_data         = s->component_data;
-	d->destroy_component_data = s->destroy_component_data;
-	d->behavior               = s->behavior;
-	d->clips_children         = s->clips_children;
-	d->tab_reverse_children   = s->tab_reverse_children;
-	d->tab_inert              = s->tab_inert;
-	d->tab_cycle              = s->tab_cycle;
+	d->component_data            = s->component_data;
+	d->destroy_component_data    = s->destroy_component_data;
+	d->behavior                  = s->behavior;
+	d->clips_children            = s->clips_children;
+	d->tab_reverse_children      = s->tab_reverse_children;
+	d->tab_inert                 = s->tab_inert;
+	d->tab_cycle                 = s->tab_cycle;
+	d->tab_stop                  = s->tab_stop;
+	d->tab_nav                   = s->tab_nav;
+	d->has_tab_index             = s->has_tab_index;
+	d->native_focusable_recorded = s->native_focusable_recorded;
+	d->native_focusable          = s->native_focusable;
+	xent_set_tabindex(ctx, dst, xent_get_tabindex(ctx, src));
 	s->component_data         = NULL;
 	s->destroy_component_data = NULL;
 	memset(&s->behavior, 0, sizeof(s->behavior));
@@ -238,9 +244,18 @@ static void retarget_rating(XentCtx *ctx, FluxStore *store, XentNodeId dst) {
 	flux_rating_retarget(store, dst);
 }
 
+static void retarget_toggle_data(XentCtx *ctx, FluxNodeData *d, XentNodeId dst) {
+	FluxCheckboxData *cd = ( FluxCheckboxData * ) d->component_data;
+	if (!cd) return;
+	cd->ctx  = ctx;
+	cd->node = dst;
+	flux_checkbox_setstate(cd, cd->state);
+}
+
 static void retarget_checkbox(XentCtx *ctx, FluxStore *store, XentNodeId dst) {
 	FluxNodeData *d = flux_store_find(store, dst);
 	if (!d) return;
+	retarget_toggle_data(ctx, d, dst);
 	flux_toggle_applymetrics(ctx, dst, FLUX_CONTROL_CHECKBOX, toggle_label(d));
 	xent_set_focusable(ctx, dst, true);
 }
@@ -248,6 +263,7 @@ static void retarget_checkbox(XentCtx *ctx, FluxStore *store, XentNodeId dst) {
 static void retarget_radio(XentCtx *ctx, FluxStore *store, XentNodeId dst) {
 	FluxNodeData *d = flux_store_find(store, dst);
 	if (!d) return;
+	retarget_toggle_data(ctx, d, dst);
 	flux_toggle_applymetrics(ctx, dst, FLUX_CONTROL_RADIO, toggle_label(d));
 	xent_set_focusable(ctx, dst, true);
 }
@@ -255,6 +271,7 @@ static void retarget_radio(XentCtx *ctx, FluxStore *store, XentNodeId dst) {
 static void retarget_switch(XentCtx *ctx, FluxStore *store, XentNodeId dst) {
 	FluxNodeData *d = flux_store_find(store, dst);
 	if (!d) return;
+	retarget_toggle_data(ctx, d, dst);
 	flux_leaf_default_metrics(&(FluxLeafMetrics) {
 	  ctx, dst, NULL, {0},
          {0.0f, 32.0f},

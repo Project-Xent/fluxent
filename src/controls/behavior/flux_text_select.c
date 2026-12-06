@@ -18,6 +18,7 @@ static FluxTextStyle text_select_style(FluxTextData const *td) {
 	ts.vert_align  = td->vertical_alignment;
 	ts.word_wrap   = td->wrap;
 	ts.rtl         = td->ctx && xent_resolved_dir(td->ctx, td->node) == XENT_DIRECTION_RTL;
+	ts.locale      = td->ctx ? xent_resolved_lang(td->ctx, td->node) : NULL;
 	ts.trim        = td->trim;
 	ts.max_lines   = td->max_lines;
 	return ts;

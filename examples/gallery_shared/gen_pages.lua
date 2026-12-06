@@ -143,10 +143,48 @@ local function haskell(pages, aliases)
   return table.concat(out, "\n") .. "\n"
 end
 
-local emitters = {zig = zig, python = python, rust = rust, haskell = haskell}
+local function go(pages, aliases)
+  local out = {
+    "package common",
+    "",
+    "import \"github.com/Project-Xent/xent-go\"",
+    "",
+    "type Page int",
+    "",
+    "const (",
+  }
+  for i, p in ipairs(pages) do
+    local line = "\tPage" .. camel(p.name)
+    if i == 1 then line = line .. " Page = iota" end
+    out[#out + 1] = line
+  end
+  out[#out + 1] = ")"
+  out[#out + 1] = ""
+  out[#out + 1] = "type Entry struct {\n\tPage  Page\n\tKind  xent.NavKind\n\tIcon  string\n\tLabel string\n\tBlurb string\n}"
+  out[#out + 1] = ""
+  out[#out + 1] = "var Entries = []Entry{"
+  for _, p in ipairs(pages) do
+    out[#out + 1] = string.format(
+      "\t{Page: Page%s, Kind: xent.NavKind%s, Icon: %s, Label: %s, Blurb: %s},",
+      camel(p.name), camel(p.kind), quote(p.icon or ""), quote(p.label or ""), quote(p.blurb or "")
+    )
+  end
+  out[#out + 1] = "}"
+  out[#out + 1] = ""
+  out[#out + 1] = "type Alias struct {\n\tPage  Page\n\tLabel string\n}"
+  out[#out + 1] = ""
+  out[#out + 1] = "var Aliases = []Alias{"
+  for _, a in ipairs(aliases) do
+    out[#out + 1] = string.format("\t{Page: Page%s, Label: %s},", camel(a.page), quote(a.label))
+  end
+  out[#out + 1] = "}"
+  return table.concat(out, "\n") .. "\n"
+end
+
+local emitters = {zig = zig, python = python, rust = rust, haskell = haskell, go = go}
 
 function main(lang, target)
-  local emit = assert(emitters[lang], "usage: xmake l gen_pages.lua <zig|python|rust|haskell> <out>")
+  local emit = assert(emitters[lang], "usage: xmake l gen_pages.lua <zig|python|rust|haskell|go> <out>")
   local pages, aliases = load()
   io.writefile(target, emit(pages, aliases))
   print(("generated %s gallery pages (%d entries): %s"):format(lang, #pages, target))

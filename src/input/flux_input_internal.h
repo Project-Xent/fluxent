@@ -91,6 +91,7 @@ bool flux_input_dispatch_dirty(FluxInput *input, XentNodeId root, FluxPointerEve
 void flux_input_setwindow(FluxInput *input, struct FluxWindow *window);
 void flux_input_setmodal_enter(FluxInput *input, bool (*on_enter)(void *ctx));
 bool flux_input_modal_enter(FluxInput *input);
+void flux_input_cancel_keypress(FluxInput *input);
 void flux_input_ondragstart(FluxInput *input, void (*fn)(void *ctx, XentNodeId source), void *ctx);
 void flux_input_set_dismiss_layer(FluxInput *input, XentNodeId owner, XentNodeId target);
 bool flux_input_set_dismiss_action(

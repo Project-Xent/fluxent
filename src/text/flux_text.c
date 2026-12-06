@@ -142,7 +142,7 @@ int flux_text_hittest(FluxTextHitTestQuery const *query) {
 	DWRITE_HIT_TEST_METRICS htm;
 	int                     pos = 0;
 	if (SUCCEEDED(IDWriteTextLayout_HitTestPoint(layout, query->x, query->y, &is_trailing, &is_inside, &htm)))
-		pos = is_trailing ? ( int ) htm.textPosition + 1 : ( int ) htm.textPosition;
+		pos = is_trailing ? ( int ) (htm.textPosition + htm.length) : ( int ) htm.textPosition;
 	return pos;
 }
 

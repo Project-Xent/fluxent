@@ -2,6 +2,57 @@
 
 Entries start at 0.3.1; earlier releases are described by their tags.
 
+## 0.4.2
+
+- added multilingual text layout, word breaking, and accessibility culture:
+  `XTK_PROP_LANG` (`FluxTextStyle.locale`) inherits through the tree,
+  attached popups and overlays into DirectWrite `CreateTextFormat` and the
+  format/layout caches (selecting regional CJK glyph variants and line breaking
+  for `zh-Hans`, `zh-Hant`, `ja`, `ko`, etc.); `XentTextMeasureReq.direction`
+  passes RTL reading direction through text measurement;
+- `TextBox` word navigation, selection, and word deletion now use WinRT's
+  `Windows.Data.Text.SelectableWordsSegmenter` keyed by `xent_resolved_lang`
+  for unspaced scripts (Chinese, Japanese, Thai, etc.) with combining marks
+  and supplementary codepoints, falling back to character classification on
+  failure; `flux_text_hittest` advances by `htm.length` on trailing hits so
+  surrogate pairs are not split;
+- UI Automation exposes `xent_resolved_lang` via `LocaleNameToLCID` as the
+  `Culture` property when `FLUX_A11Y_CULTURE` is not set; added the
+  `multilang_inbox` example and multilingual sections in Gallery Typography
+  and TextBox;
+- extended `FluxKey` to cover `A`–`Z`, `D0`–`D9`, numpad keys, `F1`–`F12`,
+  `Meta`, `CapsLock`, `Insert`, and common punctuation keys matching
+  `XtkKeyCode`. Key presses and releases route `XTK_EVENT_KEY_DOWN` /
+  `XTK_EVENT_KEY_UP` (with `Shift` / `Ctrl` / `Alt` / `Meta` / `Repeat`
+  modifiers) to the focused node (or modal/window root) before default control
+  handling; consuming `KEY_DOWN` suppresses the matching `WM_CHAR`, and
+  consuming `KEY_UP` cancels any active key press state;
+- added `XTK_PROP_TAB_STOP`, `XTK_PROP_TAB_INDEX`, and `XTK_PROP_TAB_NAV`
+  (`Local`, `Cycle`, `Once`), supporting scoped `tab_index` chunk ordering,
+  `Cycle` wrapping, `Once` groups, forwarding focus attributes to composite
+  inner editors (`ComboBox`, `AutoSuggestBox`, `Expander`), and dropping stale
+  focus when a node becomes non-focusable or sets `tab_stop = false`;
+- multiline `TextBox` controls without an explicit height now measure height
+  from their text content (minimum 32 DIP), hide the single-line clear button,
+  align text and caret from the top edge uniformly across single- and
+  multiline modes, and ignore `'\t'` in `WM_CHAR`;
+- fixed `CheckBox`, `RadioButton`, and `ToggleSwitch` reparenting (`retarget`)
+  to refresh internal `ctx` / `node` pointers and preserve `tab_stop` /
+  `tab_index` / `tab_nav` during node transfer; expanded partial-repaint dirty
+  padding to 6 DIP for outer focus visuals, inset `SelectorBarItem` focus
+  rectangles inside item bounds, and added `FLUX_HIGH_CONTRAST=1` to force the
+  dark high-contrast palette for testing;
+- `release.yml` now builds and attaches the `x86_64` and `arm64` SDK archives
+  (`xmake dist`) alongside the 4 Gallery executables using the `CHANGELOG.md`
+  section as release notes, and drops `installer_wizard`.
+
+### Breaking changes
+
+| Change | Migration |
+| --- | --- |
+| `FluxTextStyle` includes `locale` | Rebuild callers that pass or embed `FluxTextStyle` and zero-initialize unused fields |
+| `FluxKey` inserts keys across the enum (`META`, `CAPS_LOCK`, `INSERT`, `D0`–`D9`, `B`–`Z`, numpad, `F1`–`F12`, punctuation) | Recompile consumers and avoid storing numeric `FluxKey` values |
+
 ## 0.4.1
 
 - added implicit transitions, enter and exit animations, Frame page

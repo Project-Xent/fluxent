@@ -124,6 +124,7 @@ static FluxTextStyle tb_hit_style(FluxRenderSnap const *snap) {
 	FluxTextStyle hit;
 	memset(&hit, 0, sizeof(hit));
 	hit.font_family = snap->u.textbox.font_family;
+	hit.locale      = snap->locale;
 	hit.font_size   = snap->font_size > 0.0f ? snap->font_size : FLUX_FONT_SIZE_DEFAULT;
 	hit.vert_align  = FLUX_TEXT_TOP;
 	hit.word_wrap   = snap->u.textbox.edit.multiline;
@@ -317,9 +318,10 @@ static XentTextStyle tb_content_style(FluxRenderSnap const *snap) {
 	  .font_size   = size,
 	  .font_weight = 400u,
 	  .h_align     = 0u,
-	  .v_align     = multiline ? 0u : 1u,
+	  .v_align     = 0u,
 	  .flags       = multiline ? XENT_DL_TEXT_WRAP : 0u,
 	  .font_family = snap->u.textbox.font_family,
+	  .locale      = snap->locale,
 	};
 }
 
@@ -391,11 +393,9 @@ static bool tb_draw_caret(
 	int caret_u16 = tb_caret_index(snap, content);
 	if (!tb_caret_visible(rc, snap, caret_u16)) return true;
 
-	FluxRect caret   = tb_measure_caret(rc, snap, text_area, content, caret_u16);
-	float    caret_h = caret.h;
-	float    caret_y = text_area->y + caret.y - snap->u.textbox.edit.scroll_offset_y;
-	if (!snap->u.textbox.edit.multiline)
-		caret_y += (text_area->h + snap->u.textbox.edit.scroll_offset_y - caret_h) * 0.5f;
+	FluxRect               caret   = tb_measure_caret(rc, snap, text_area, content, caret_u16);
+	float                  caret_h = caret.h;
+	float                  caret_y = text_area->y + caret.y - snap->u.textbox.edit.scroll_offset_y;
 	float                  caret_x = tb_clamp_caret_x(text_area, snap_text_x(snap, text_area, caret.x, 1.0f));
 	FluxThemeColors const *t       = flux_rec_theme(rc);
 	FluxRect               caret_r = {caret_x, caret_y, 1.0f, caret_h};
@@ -527,7 +527,8 @@ static bool tb_combo_bare(FluxRenderSnap const *snap, FluxRect const *bounds, Fl
 }
 
 static bool tb_show_delete(FluxRenderSnap const *snap, FluxControlState const *state, bool has_text) {
-	if (snap->type != FLUX_CONTROL_TEXT_INPUT || snap->u.textbox.combo_editor) return false;
+	if (snap->type != FLUX_CONTROL_TEXT_INPUT || snap->u.textbox.combo_editor || snap->u.textbox.edit.multiline)
+		return false;
 	return has_text && state->focused && state->enabled && !snap->u.textbox.edit.readonly;
 }
 

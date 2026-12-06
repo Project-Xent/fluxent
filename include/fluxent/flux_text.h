@@ -42,6 +42,7 @@ static uint16_t inline flux_font_weightnum(FluxFontWeight weight) {
 
 typedef struct FluxTextStyle {
 	char const        *font_family;
+	char const        *locale;
 	float              font_size;
 	FluxFontWeight     font_weight;
 	FluxTextAlign      text_align;

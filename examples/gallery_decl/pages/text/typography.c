@@ -53,6 +53,32 @@ XtkEl *page_typography(XtkUi *ui, Model const *m) {
 			  )
 			))
 		  )
+		),
+		example(
+		  ui, "Multiline wrapping, truncation, and text selection.",
+		  xtk_card(
+			ui, (XtkStackDesc) {.gap = 12, .align = XENT_FLEX_ALIGN_STRETCH},
+			xtk_kids(
+			  xtk_text(
+				ui,
+				"Project Xent shapes DirectWrite paragraphs across scripts, wrapping cleanly inside responsive "
+				"containers while preserving line metrics and baseline rhythm.",
+				(XtkTextDesc) {.size = 14}
+			  ),
+			  xtk_text(
+				ui,
+				"When vertical space is limited, setting max_lines to 2 with word_ellipsis truncates overflowing prose "
+				"neatly at a word boundary without clipping stacked glyphs or descenders.",
+				(XtkTextDesc) {.size = 14, .max_lines = 2, .trim = XTK_TRIM_WORD_ELLIPSIS}
+			  ),
+			  xtk_text(
+				ui,
+				"Selectable paragraph:\nDrag with the mouse or use Shift+Arrow keys and Ctrl+C to copy across multiple "
+				"lines.",
+				(XtkTextDesc) {.size = 14, .selectable = true}
+			  )
+			)
+		  )
 		)
 	  )
 	);

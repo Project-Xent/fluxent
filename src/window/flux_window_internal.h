@@ -20,6 +20,7 @@ void             flux_window_redraw_after(FluxWindow *win, double seconds);
 void             flux_window_settext(FluxWindow *win, struct FluxText *text);
 struct FluxText *flux_window_text(FluxWindow const *win);
 void             flux_window_applyframe(FluxWindow *win, bool deferred);
+void             flux_window_suppress_char(FluxWindow *win);
 bool             flux_window_is_chromeless(HWND hwnd);
 void             flux_window_apply_margins(FluxWindow const *win, bool backdrop_active);
 bool             flux_taskbar_message(FluxWindow *win, UINT msg, WPARAM wp);
@@ -78,6 +79,7 @@ struct FluxWindow {
 	FluxKeyFn            on_key;
 	void                *key_ctx;
 	bool                 key_repeated;
+	bool                 suppress_char;
 	FluxCharFn           on_char;
 	void                *char_ctx;
 	bool                 (*on_syschar)(void *ctx, wchar_t ch);

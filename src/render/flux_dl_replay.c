@@ -151,6 +151,9 @@ static void xtk_draw_text(FluxBackendXtkState *S, XentDl const *list, XentDlCmd 
 	if (cmd->u.text.font_len > 0u)
 		style.font_family = xent_dl_text(list, cmd->u.text.font_offset, cmd->u.text.font_len);
 	else if (cmd->u.text.flags & XENT_DL_TEXT_ICON) style.font_family = flux_icon_font_family();
+	if (cmd->u.text.locale_len > 0u)
+		style.locale = xent_dl_text(list, cmd->u.text.locale_offset, cmd->u.text.locale_len);
+	else style.locale = S->rc->node_locale;
 	if (!(cmd->u.text.flags & XENT_DL_TEXT_FLIP)) {
 		flux_text_draw(S->rc->text, FLUX_RT(S->rc), text, &bounds, &style);
 		return;

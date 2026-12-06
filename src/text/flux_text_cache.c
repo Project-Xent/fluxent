@@ -55,9 +55,14 @@ static bool fmt_key_init_family(FluxFormatCacheKey *k, char const *fam, uint32_t
 static void
 make_format_spec(FluxTextStyle const *s, DWRITE_WORD_WRAPPING wrap, FluxFormatCacheKey *k, char const **out_fam) {
 	char const *fam = (s->font_family && s->font_family [0]) ? s->font_family : "";
+	char const *loc = (s->locale && s->locale [0]) ? s->locale : "";
 	uint32_t    len = ( uint32_t ) strlen(fam);
+	uint32_t    ll  = ( uint32_t ) strlen(loc);
+	if (ll >= sizeof(k->locale_inline)) ll = sizeof(k->locale_inline) - 1u;
 	memset(k, 0, sizeof(*k));
-	k->family_len  = len;
+	k->family_len = len;
+	k->locale_len = ll;
+	if (ll) memcpy(k->locale_inline, loc, ll);
 	k->size_bits   = float_to_bits(s->font_size > 0.0f ? s->font_size : 14.0f);
 	k->font_weight = s->font_weight > 0 ? s->font_weight : 400;
 	k->text_align  = ( int ) s->text_align;
@@ -65,6 +70,7 @@ make_format_spec(FluxTextStyle const *s, DWRITE_WORD_WRAPPING wrap, FluxFormatCa
 	k->wrapping    = wrap;
 	k->rtl         = s->rtl ? 1 : 0;
 	uint64_t h     = fnv1a_bytes(fam, len + 1u);
+	h              = fnv1a_from(h, k->locale_inline, ll + 1u);
 	h              = fnv1a_from(h, &k->size_bits, sizeof(k->size_bits));
 	h              = fnv1a_from(h, &k->font_weight, sizeof(k->font_weight));
 	h              = fnv1a_from(h, &k->text_align, sizeof(k->text_align));
@@ -76,10 +82,11 @@ make_format_spec(FluxTextStyle const *s, DWRITE_WORD_WRAPPING wrap, FluxFormatCa
 }
 
 static bool fmt_key_equal(FluxFormatCacheKey const *a, FluxFormatCacheKey const *b, char const *b_fam) {
-	if (a->hash != b->hash || a->family_len != b->family_len || a->size_bits != b->size_bits) return false;
-	if (a->font_weight != b->font_weight || a->text_align != b->text_align || a->vert_align != b->vert_align)
-		return false;
+	if (a->hash != b->hash || a->family_len != b->family_len || a->locale_len != b->locale_len) return false;
+	if (a->size_bits != b->size_bits || a->font_weight != b->font_weight) return false;
+	if (a->text_align != b->text_align || a->vert_align != b->vert_align) return false;
 	if (a->wrapping != b->wrapping || a->rtl != b->rtl) return false;
+	if (a->locale_len && memcmp(a->locale_inline, b->locale_inline, a->locale_len) != 0) return false;
 	return memcmp(fmt_family_ptr(a), b_fam, a->family_len) == 0;
 }
 
@@ -167,12 +174,15 @@ static IDWriteTextFormat *create_styled_format(FluxText *tr, FluxTextStyle const
 	wchar_t        fam_buf [FLUX_FAMILY_BUF];
 	if (s->font_family && s->font_family [0] && flux_utf8_to_wchar(s->font_family, fam_buf, FLUX_FAMILY_BUF) > 0)
 		family = fam_buf;
+	wchar_t        loc_buf [32] = L"";
+	wchar_t const *locale       = L"";
+	if (s->locale && s->locale [0] && flux_utf8_to_wchar(s->locale, loc_buf, 32) > 0) locale = loc_buf;
 	float              size   = s->font_size > 0.0f ? s->font_size : 14.0f;
 	DWRITE_FONT_WEIGHT weight = ( DWRITE_FONT_WEIGHT ) (s->font_weight > 0 ? s->font_weight : 400);
 
 	IDWriteTextFormat *fmt    = NULL;
 	HRESULT            hr     = IDWriteFactory_CreateTextFormat(
-	  tr->factory, family, NULL, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"", &fmt
+	  tr->factory, family, NULL, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, locale, &fmt
 	);
 	if (FAILED(hr)) return NULL;
 
@@ -326,24 +336,33 @@ static int16_t alloc_lay_slot(FluxTextCaches *c) {
 	return victim;
 }
 
-IDWriteTextLayout *
-get_or_create_layout_ex(FluxText *tr, TextLayoutRequest const *req, DWRITE_WORD_WRAPPING wrap, int *out_wlen) {
-	FluxLayoutCacheKey spec;
-	char const        *txt = NULL, *fam = NULL;
-	make_layout_spec(req, wrap, &spec, &txt, &fam);
-	FluxTextCaches *c = text_ensure_caches(tr);
-	uint32_t        b = ( uint32_t ) spec.hash & (FLUX_LAYOUT_HASH_CAP - 1u);
-	for (int16_t i = c ? c->layout_buckets [b] : -1; i >= 0; i = c->layout_pool [i].hash_next) {
-		if (!layout_key_equal(&c->layout_pool [i].key, &spec, txt, fam)) continue;
+static IDWriteTextLayout *lookup_layout_cache(
+  FluxTextCaches *c, FluxLayoutCacheKey const *spec, char const *txt, char const *fam, uint32_t bucket, int *out_wlen
+) {
+	if (!c) return NULL;
+	for (int16_t i = c->layout_buckets [bucket]; i >= 0; i = c->layout_pool [i].hash_next) {
+		if (!layout_key_equal(&c->layout_pool [i].key, spec, txt, fam)) continue;
 		lru_unlink_lay(c, i);
 		lru_push_front_lay(c, i);
 		if (out_wlen) *out_wlen = c->layout_pool [i].key.wlen;
 		return c->layout_pool [i].layout;
 	}
+	return NULL;
+}
+
+IDWriteTextLayout *
+get_or_create_layout_ex(FluxText *tr, TextLayoutRequest const *req, DWRITE_WORD_WRAPPING wrap, int *out_wlen) {
+	FluxLayoutCacheKey spec;
+	char const        *txt = NULL, *fam = NULL;
+	make_layout_spec(req, wrap, &spec, &txt, &fam);
+	FluxTextCaches    *c   = text_ensure_caches(tr);
+	uint32_t           b   = ( uint32_t ) spec.hash & (FLUX_LAYOUT_HASH_CAP - 1u);
+	IDWriteTextLayout *hit = lookup_layout_cache(c, &spec, txt, fam, b, out_wlen);
+	if (hit) return hit;
+
 	IDWriteTextFormat *fmt = get_or_create_format_ex(tr, req->style, wrap);
-	if (!fmt || !c) return NULL;
-	FluxWideBuffer wide;
-	if (!flux_wide_buffer_from_utf8(&wide, txt)) return NULL;
+	FluxWideBuffer     wide;
+	if (!fmt || !c || !flux_wide_buffer_from_utf8(&wide, txt)) return NULL;
 	IDWriteTextLayout *layout = NULL;
 	HRESULT            hr     = IDWriteFactory_CreateTextLayout(
 	  tr->factory, wide.text, ( UINT32 ) wide.len, fmt, req->max_w, req->max_h, &layout

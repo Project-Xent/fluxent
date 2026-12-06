@@ -365,6 +365,8 @@ static void input_focus_node(FluxInput *input, XentNodeId node) {
 }
 
 static bool input_focus_passive(FluxInput const *input, XentNodeId node) {
+	FluxNodeData const *target = flux_store_find(input->store, node);
+	if (target && target->tab_stop < 0) return true;
 	for (; node != XENT_NODE_INVALID; node = xent_node_parent(input->ctx, node)) {
 		FluxNodeData const *nd = flux_store_find(input->store, node);
 		if (nd && nd->focus_passive) return true;

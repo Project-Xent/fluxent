@@ -22,6 +22,7 @@
 #include "controls/behavior/flux_colheader.h"
 #include "controls/behavior/flux_cmdbar.h"
 #include "host/flux_prop_apply.h"
+#include "controls/textbox/tb_internal.h"
 #include "motion/flux_motion_internal.h"
 #include "render/flux_resource_intern.h"
 #include <controls/data/flux_list_view_data.h>
@@ -115,6 +116,15 @@ HANDLER(prop_width) {
 
 HANDLER(prop_height) {
 	( void ) control;
+	FluxNodeData *nd = flux_store_find(R->store, node);
+	if (nd && nd->component_type == FLUX_CONTROL_TEXT_INPUT && nd->component_data) {
+		FluxTextBoxInputData *tb = ( FluxTextBoxInputData * ) nd->component_data;
+		tb->base.explicit_height = !isnan(v->u.f32);
+		if (!tb->base.explicit_height) {
+			flux_textbox_sync_height(tb);
+			return true;
+		}
+	}
 	return xent_seth(R->ctx, node, v->u.f32);
 }
 
@@ -140,6 +150,80 @@ HANDLER(prop_flow) {
 	if (node == R->root && R->env.overlay != XENT_NODE_INVALID && !xent_setdir(R->ctx, R->env.overlay, dir))
 		return false;
 	return xent_setdir(R->ctx, node, dir);
+}
+
+static_assert(( int ) FLUX_KEY_GRAVE == ( int ) XTK_KEY_CODE_GRAVE, "FluxKey matches XtkKeyCode");
+
+static XentNodeId focus_primary_target(FluxHostState *R, XentNodeId node, XtkCtrlId type) {
+	XentNodeId sub = XENT_NODE_INVALID;
+	if (type == XTK_CTRL_SUGGEST) sub = flux_suggest_focus_textbox(R->store, node);
+	else if (type == XTK_CTRL_EXPANDER) sub = flux_expander_focus_header(R->store, node);
+	return sub != XENT_NODE_INVALID ? sub : node;
+}
+
+static void apply_tab_stop_node(FluxHostState *R, XentNodeId target, bool stop, bool def_stop) {
+	FluxNodeData *nd = flux_store_ensure(R->store, target);
+	if (!nd) return;
+	if (!nd->native_focusable_recorded) {
+		nd->native_focusable_recorded = true;
+		nd->native_focusable          = xent_get_focusable(R->ctx, target);
+	}
+	if (stop == def_stop) {
+		nd->tab_stop = 0;
+		xent_set_focusable(R->ctx, target, nd->native_focusable);
+		return;
+	}
+	nd->tab_stop = stop ? 1 : -1;
+	if (stop) xent_set_focusable(R->ctx, target, true);
+	else if (!nd->native_focusable) xent_set_focusable(R->ctx, target, false);
+}
+
+static void apply_tab_index_node(FluxHostState *R, XentNodeId target, int32_t index) {
+	FluxNodeData *nd = flux_store_ensure(R->store, target);
+	if (!nd) return;
+	nd->has_tab_index = index != INT32_MAX;
+	xent_set_tabindex(R->ctx, target, nd->has_tab_index ? index : 0);
+}
+
+HANDLER(prop_tab_stop) {
+	( void ) control;
+	XtkCtrlId  type     = flux_host_types_get(R, node);
+	bool       def_stop = xtk_catalog_tabstop(type);
+	XentNodeId target   = focus_primary_target(R, node, type);
+	apply_tab_stop_node(R, target, v->u.b, def_stop);
+	if (type == XTK_CTRL_COMBO) {
+		XentNodeId ed = flux_combo_focus_editor(R->store, node);
+		if (ed != XENT_NODE_INVALID) apply_tab_stop_node(R, ed, v->u.b, def_stop);
+	}
+	return true;
+}
+
+HANDLER(prop_tab_index) {
+	( void ) control;
+	XtkCtrlId  type   = flux_host_types_get(R, node);
+	XentNodeId target = focus_primary_target(R, node, type);
+	apply_tab_index_node(R, target, v->u.i32);
+	if (type == XTK_CTRL_COMBO) {
+		XentNodeId ed = flux_combo_focus_editor(R->store, node);
+		if (ed != XENT_NODE_INVALID) apply_tab_index_node(R, ed, v->u.i32);
+	}
+	return true;
+}
+
+HANDLER(prop_tab_nav) {
+	( void ) control;
+	FluxNodeData *nd = flux_store_ensure(R->store, node);
+	if (!nd) return false;
+	nd->tab_nav = ( uint8_t ) v->u.u32;
+	return true;
+}
+
+HANDLER(prop_lang) {
+	( void ) control;
+	char const *lang = v->u.string.data && v->u.string.len ? v->u.string.data : NULL;
+	if (node == R->root && R->env.overlay != XENT_NODE_INVALID && !xent_setlang(R->ctx, R->env.overlay, lang))
+		return false;
+	return xent_setlang(R->ctx, node, lang);
 }
 
 HANDLER(prop_margin) {
@@ -1938,6 +2022,10 @@ static FluxPropHandler const core_props [] = {
   ON(FRAME_PAGE_KEY, I32, prop_none),
   ON(FONT_FAMILY, STRING, prop_none),
   ON(MIRROR_RTL, BOOL, prop_none),
+  ON(LANG, STRING, prop_lang),
+  ON(TAB_STOP, BOOL, prop_tab_stop),
+  ON(TAB_INDEX, I32, prop_tab_index),
+  ON(TAB_NAV, ENUM, prop_tab_nav),
   END,
 };
 

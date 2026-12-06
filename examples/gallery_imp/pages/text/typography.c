@@ -140,5 +140,62 @@ bool page_typography_build(PageBuild *b) {
 	  &(XtkFontIconProps) {
 		.set = XTK_FONTICON_GLYPH_MASK | XTK_FONTICON_MIRRORRTL_MASK, .glyph = "Forward", .mirrorrtl = true}
 	);
+	XtkNodeRef ex         = page_example(b, parent, "Multiline wrapping, truncation, and text selection.");
+	XtkLocalId multi_card = xtk_card_create(
+	  b->txn, ex,
+	  &(XtkContainerProps) {
+		.set   = XTK_CONTAINER_DIR_MASK
+	           | XTK_CONTAINER_ITEMS_MASK
+	           | XTK_CONTAINER_GAP_MASK
+	           | XTK_CONTAINER_PL_MASK
+	           | XTK_CONTAINER_PT_MASK
+	           | XTK_CONTAINER_PR_MASK
+	           | XTK_CONTAINER_PB_MASK,
+		.dir   = XTK_STACK_COLUMN,
+		.items = XENT_FLEX_ALIGN_STRETCH,
+		.gap   = 12.0f,
+		.pl    = 16.0f,
+		.pt    = 16.0f,
+		.pr    = 16.0f,
+		.pb    = 16.0f,
+	  }
+	);
+	xtk_text_create(
+	  b->txn, xtk_ref_local(multi_card),
+	  &(XtkTextProps) {
+		.set      = XTK_TEXT_TEXT_MASK | XTK_TEXT_FONTSIZE_MASK | XTK_TEXT_TEXTWRAP_MASK,
+		.text     = "Project Xent shapes DirectWrite paragraphs across scripts, wrapping cleanly inside responsive "
+					"containers while preserving line metrics and baseline rhythm.",
+		.fontsize = 14.0f,
+		.textwrap = true,
+	  }
+	);
+	xtk_text_create(
+	  b->txn, xtk_ref_local(multi_card),
+	  &(XtkTextProps) {
+		.set  = XTK_TEXT_TEXT_MASK
+	          | XTK_TEXT_FONTSIZE_MASK
+	          | XTK_TEXT_TEXTWRAP_MASK
+	          | XTK_TEXT_MAXLINES_MASK
+	          | XTK_TEXT_TRIM_MASK,
+		.text = "When vertical space is limited, setting max_lines to 2 with word_ellipsis truncates overflowing prose "
+				"neatly at a word boundary without clipping stacked glyphs or descenders.",
+		.fontsize = 14.0f,
+		.textwrap = true,
+		.maxlines = 2,
+		.trim     = XTK_TRIM_WORD_ELLIPSIS,
+	  }
+	);
+	xtk_text_create(
+	  b->txn, xtk_ref_local(multi_card),
+	  &(XtkTextProps) {
+		.set  = XTK_TEXT_TEXT_MASK | XTK_TEXT_FONTSIZE_MASK | XTK_TEXT_TEXTWRAP_MASK | XTK_TEXT_SELECTABLE_MASK,
+		.text = "Selectable paragraph:\nDrag with the mouse or use Shift+Arrow keys and Ctrl+C to copy across multiple "
+				"lines.",
+		.fontsize   = 14.0f,
+		.textwrap   = true,
+		.selectable = true,
+	  }
+	);
 	return true;
 }

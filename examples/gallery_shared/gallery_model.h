@@ -122,6 +122,7 @@ enum
 	MSG_LIGHT,
 	MSG_NAME,
 	MSG_PASSWORD,
+	MSG_NOTES,
 	MSG_QUANTITY,
 	MSG_BAR_CLOSE,
 	MSG_BARS_RESET,
@@ -254,6 +255,9 @@ typedef struct Model {
 	char    *name;
 	char    *password;
 	int      pass_chars;
+	char    *notes;
+	int      note_chars;
+	int      note_lines;
 	double   quantity;
 	bool     bar_open [BAR_COUNT];
 	int      badge_value;

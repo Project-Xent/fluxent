@@ -9,9 +9,11 @@ static FluxTextStyle measure_style_from_request(XentTextMeasureReq const *reques
 	FluxTextStyle style;
 	memset(&style, 0, sizeof(style));
 	style.font_family = request->font_family;
+	style.locale      = request->locale;
 	style.font_size   = request->font_size;
 	style.font_weight = ( FluxFontWeight ) (request->font_weight ? request->font_weight : 400);
 	style.word_wrap   = wrap != DWRITE_WORD_WRAPPING_NO_WRAP;
+	style.rtl         = request->direction == XENT_DIRECTION_RTL;
 	style.runs        = request->runs;
 	style.run_count   = request->run_count;
 	style.trim        = constrained ? request->trim : XENT_TEXT_TRIM_NONE;

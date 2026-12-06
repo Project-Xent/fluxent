@@ -34,9 +34,10 @@ typedef struct SnapshotButtonFields {
 
 static void snapshot_base(FluxRenderSnap *snap, XentCtx const *ctx, XentNodeId node, FluxNodeData const *nd) {
 	memset(snap, 0, sizeof(*snap));
-	snap->id   = ( uint64_t ) node;
-	snap->type = nd ? nd->component_type : FLUX_CONTROL_CONTAINER;
-	snap->rtl  = xent_resolved_dir(ctx, node) == XENT_DIRECTION_RTL;
+	snap->id     = ( uint64_t ) node;
+	snap->type   = nd ? nd->component_type : FLUX_CONTROL_CONTAINER;
+	snap->rtl    = xent_resolved_dir(ctx, node) == XENT_DIRECTION_RTL;
+	snap->locale = xent_resolved_lang(ctx, node);
 	if (!nd) return;
 
 	snap->background     = nd->visuals.background;
@@ -761,5 +762,6 @@ uint64_t flux_snap_hash(
 		hash             = snap_fnv(hash, &rc->dpi.dpi_x, sizeof(rc->dpi.dpi_x));
 		hash             = snap_fnv(hash, &rc->theme, sizeof(rc->theme));
 	}
+	hash = snap_hash_str(hash, snap->locale);
 	return snap_hash_strings_at(hash, snap);
 }

@@ -25,6 +25,8 @@ typedef struct FluxFormatCacheKey {
 	char                 family_inline [48];
 	char                *family_heap;
 	uint32_t             family_len;
+	char                 locale_inline [32];
+	uint32_t             locale_len;
 	uint32_t             size_bits;
 	int                  font_weight;
 	int                  text_align;

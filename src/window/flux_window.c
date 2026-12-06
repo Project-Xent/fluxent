@@ -643,33 +643,101 @@ typedef struct WindowKey {
 } WindowKey;
 
 static WindowKey const window_keys [] = {
-  {VK_BACK,     FLUX_KEY_BACKSPACE},
-  {VK_TAB,      FLUX_KEY_TAB      },
-  {VK_RETURN,   FLUX_KEY_ENTER    },
-  {VK_SHIFT,    FLUX_KEY_SHIFT    },
-  {VK_CONTROL,  FLUX_KEY_CONTROL  },
-  {VK_MENU,     FLUX_KEY_ALT      },
-  {VK_ESCAPE,   FLUX_KEY_ESCAPE   },
-  {VK_SPACE,    FLUX_KEY_SPACE    },
-  {VK_PRIOR,    FLUX_KEY_PAGE_UP  },
-  {VK_NEXT,     FLUX_KEY_PAGE_DOWN},
-  {VK_END,      FLUX_KEY_END      },
-  {VK_HOME,     FLUX_KEY_HOME     },
-  {VK_LEFT,     FLUX_KEY_LEFT     },
-  {VK_UP,       FLUX_KEY_UP       },
-  {VK_RIGHT,    FLUX_KEY_RIGHT    },
-  {VK_DOWN,     FLUX_KEY_DOWN     },
-  {VK_DELETE,   FLUX_KEY_DELETE   },
-  {'A',         FLUX_KEY_A        },
-  {'C',         FLUX_KEY_C        },
-  {'V',         FLUX_KEY_V        },
-  {'X',         FLUX_KEY_X        },
-  {'Y',         FLUX_KEY_Y        },
-  {'Z',         FLUX_KEY_Z        },
-  {VK_F4,       FLUX_KEY_F4       },
-  {VK_F6,       FLUX_KEY_F6       },
-  {VK_ADD,      FLUX_KEY_ADD      },
-  {VK_SUBTRACT, FLUX_KEY_SUBTRACT },
+  {VK_BACK,       FLUX_KEY_BACKSPACE    },
+  {VK_TAB,        FLUX_KEY_TAB          },
+  {VK_RETURN,     FLUX_KEY_ENTER        },
+  {VK_SHIFT,      FLUX_KEY_SHIFT        },
+  {VK_CONTROL,    FLUX_KEY_CONTROL      },
+  {VK_MENU,       FLUX_KEY_ALT          },
+  {VK_LWIN,       FLUX_KEY_META         },
+  {VK_RWIN,       FLUX_KEY_META         },
+  {VK_CAPITAL,    FLUX_KEY_CAPS_LOCK    },
+  {VK_ESCAPE,     FLUX_KEY_ESCAPE       },
+  {VK_SPACE,      FLUX_KEY_SPACE        },
+  {VK_PRIOR,      FLUX_KEY_PAGE_UP      },
+  {VK_NEXT,       FLUX_KEY_PAGE_DOWN    },
+  {VK_END,        FLUX_KEY_END          },
+  {VK_HOME,       FLUX_KEY_HOME         },
+  {VK_LEFT,       FLUX_KEY_LEFT         },
+  {VK_UP,         FLUX_KEY_UP           },
+  {VK_RIGHT,      FLUX_KEY_RIGHT        },
+  {VK_DOWN,       FLUX_KEY_DOWN         },
+  {VK_INSERT,     FLUX_KEY_INSERT       },
+  {VK_DELETE,     FLUX_KEY_DELETE       },
+  {'0',           FLUX_KEY_D0           },
+  {'1',           FLUX_KEY_D1           },
+  {'2',           FLUX_KEY_D2           },
+  {'3',           FLUX_KEY_D3           },
+  {'4',           FLUX_KEY_D4           },
+  {'5',           FLUX_KEY_D5           },
+  {'6',           FLUX_KEY_D6           },
+  {'7',           FLUX_KEY_D7           },
+  {'8',           FLUX_KEY_D8           },
+  {'9',           FLUX_KEY_D9           },
+  {'A',           FLUX_KEY_A            },
+  {'B',           FLUX_KEY_B            },
+  {'C',           FLUX_KEY_C            },
+  {'D',           FLUX_KEY_D            },
+  {'E',           FLUX_KEY_E            },
+  {'F',           FLUX_KEY_F            },
+  {'G',           FLUX_KEY_G            },
+  {'H',           FLUX_KEY_H            },
+  {'I',           FLUX_KEY_I            },
+  {'J',           FLUX_KEY_J            },
+  {'K',           FLUX_KEY_K            },
+  {'L',           FLUX_KEY_L            },
+  {'M',           FLUX_KEY_M            },
+  {'N',           FLUX_KEY_N            },
+  {'O',           FLUX_KEY_O            },
+  {'P',           FLUX_KEY_P            },
+  {'Q',           FLUX_KEY_Q            },
+  {'R',           FLUX_KEY_R            },
+  {'S',           FLUX_KEY_S            },
+  {'T',           FLUX_KEY_T            },
+  {'U',           FLUX_KEY_U            },
+  {'V',           FLUX_KEY_V            },
+  {'W',           FLUX_KEY_W            },
+  {'X',           FLUX_KEY_X            },
+  {'Y',           FLUX_KEY_Y            },
+  {'Z',           FLUX_KEY_Z            },
+  {VK_NUMPAD0,    FLUX_KEY_NUMPAD0      },
+  {VK_NUMPAD1,    FLUX_KEY_NUMPAD1      },
+  {VK_NUMPAD2,    FLUX_KEY_NUMPAD2      },
+  {VK_NUMPAD3,    FLUX_KEY_NUMPAD3      },
+  {VK_NUMPAD4,    FLUX_KEY_NUMPAD4      },
+  {VK_NUMPAD5,    FLUX_KEY_NUMPAD5      },
+  {VK_NUMPAD6,    FLUX_KEY_NUMPAD6      },
+  {VK_NUMPAD7,    FLUX_KEY_NUMPAD7      },
+  {VK_NUMPAD8,    FLUX_KEY_NUMPAD8      },
+  {VK_NUMPAD9,    FLUX_KEY_NUMPAD9      },
+  {VK_MULTIPLY,   FLUX_KEY_MULTIPLY     },
+  {VK_ADD,        FLUX_KEY_ADD          },
+  {VK_SUBTRACT,   FLUX_KEY_SUBTRACT     },
+  {VK_DECIMAL,    FLUX_KEY_DECIMAL      },
+  {VK_DIVIDE,     FLUX_KEY_DIVIDE       },
+  {VK_F1,         FLUX_KEY_F1           },
+  {VK_F2,         FLUX_KEY_F2           },
+  {VK_F3,         FLUX_KEY_F3           },
+  {VK_F4,         FLUX_KEY_F4           },
+  {VK_F5,         FLUX_KEY_F5           },
+  {VK_F6,         FLUX_KEY_F6           },
+  {VK_F7,         FLUX_KEY_F7           },
+  {VK_F8,         FLUX_KEY_F8           },
+  {VK_F9,         FLUX_KEY_F9           },
+  {VK_F10,        FLUX_KEY_F10          },
+  {VK_F11,        FLUX_KEY_F11          },
+  {VK_F12,        FLUX_KEY_F12          },
+  {VK_OEM_MINUS,  FLUX_KEY_MINUS        },
+  {VK_OEM_PLUS,   FLUX_KEY_EQUAL        },
+  {VK_OEM_4,      FLUX_KEY_BRACKET_LEFT },
+  {VK_OEM_6,      FLUX_KEY_BRACKET_RIGHT},
+  {VK_OEM_5,      FLUX_KEY_BACKSLASH    },
+  {VK_OEM_1,      FLUX_KEY_SEMICOLON    },
+  {VK_OEM_7,      FLUX_KEY_QUOTE        },
+  {VK_OEM_COMMA,  FLUX_KEY_COMMA        },
+  {VK_OEM_PERIOD, FLUX_KEY_PERIOD       },
+  {VK_OEM_2,      FLUX_KEY_SLASH        },
+  {VK_OEM_3,      FLUX_KEY_GRAVE        },
 };
 
 static FluxKey window_key(WPARAM wp) {
@@ -685,13 +753,19 @@ static int window_vk(FluxKey key) {
 }
 
 bool flux_key_held(FluxKey key) {
+	if (key == FLUX_KEY_META) return ((GetKeyState(VK_LWIN) | GetKeyState(VK_RWIN)) & 0x8000) != 0;
 	int vk = window_vk(key);
 	return vk != 0 && (GetKeyState(vk) & 0x8000) != 0;
 }
 
+void flux_window_suppress_char(FluxWindow *win) {
+	if (win) win->suppress_char = true;
+}
+
 static LRESULT window_on_key_message(FluxWindow *win, WPARAM wp, bool down, bool repeated) {
-	FluxKey key       = window_key(wp);
-	win->key_repeated = repeated;
+	FluxKey key        = window_key(wp);
+	win->key_repeated  = repeated;
+	win->suppress_char = false;
 	if (key != FLUX_KEY_NONE && win->on_key) win->on_key(win->key_ctx, key, down);
 	else if (key == FLUX_KEY_NONE && down && win->active_menu) menu_cancel_activation(win->active_menu);
 	return 0;
@@ -961,7 +1035,7 @@ static bool window_handle_text_input(WindowMessage const *m, LRESULT *result) {
 		return true;
 	}
 	if (m->msg == WM_CHAR) {
-		if (m->win->on_char) m->win->on_char(m->win->char_ctx, ( wchar_t ) m->wp);
+		if (!m->win->suppress_char && m->win->on_char) m->win->on_char(m->win->char_ctx, ( wchar_t ) m->wp);
 		*result = 0;
 		return true;
 	}

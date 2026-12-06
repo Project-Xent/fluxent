@@ -502,6 +502,7 @@ static bool menu_row_make(FluxMenu *m, int i) {
 	nd->behavior.on_blur_ctx          = row;
 	xent_set_focusable(m->ctx, n, it->enabled);
 	xent_set_tabindex(m->ctx, n, -1);
+	nd->tab_stop = -1;
 	xent_sem_setlabel(m->ctx, n, it->label);
 	xent_sem_setenabled(m->ctx, n, it->enabled);
 	xent_sem_setchecked(m->ctx, n, it->checked ? 1u : 0u);

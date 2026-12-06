@@ -300,12 +300,16 @@ static void prop_text_input_enabled(FluxStore *store, XentNodeId id, FluxControl
 
 void flux_prop_textbox_content(FluxStore *store, XentNodeId id, char const *content) {
 	FluxTextBoxInputData *tb = text_input_data(store, id, FLUX_CONTROL_TEXT_INPUT);
-	if (tb) tb_replace_text(tb, content);
+	if (!tb) return;
+	tb_replace_text(tb, content);
+	flux_textbox_sync_height(tb);
 }
 
 void flux_prop_textbox_placeholder(FluxStore *store, XentNodeId id, char const *placeholder) {
 	FluxTextBoxInputData *tb = text_input_data(store, id, FLUX_CONTROL_TEXT_INPUT);
-	if (tb) flux_str_replace(&tb->base.placeholder, placeholder);
+	if (!tb) return;
+	flux_str_replace(&tb->base.placeholder, placeholder);
+	flux_textbox_sync_height(tb);
 }
 
 void flux_prop_textbox_enabled(FluxStore *store, XentNodeId id, bool enabled) {
@@ -318,6 +322,7 @@ void flux_prop_textbox_multiline(FluxStore *store, XentNodeId id, bool multiline
 	tb->base.multiline       = multiline;
 	tb->base.scroll_offset_x = 0.0f;
 	tb->base.scroll_offset_y = 0.0f;
+	flux_textbox_sync_height(tb);
 }
 
 void flux_prop_textbox_readonly(FluxStore *store, XentNodeId id, bool readonly) {

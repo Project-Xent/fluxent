@@ -52,6 +52,7 @@ target("fluxent")
                  "cwinrt-bindings-globalization",
                  "cwinrt-bindings-globalization-datetimeformatting",
                  "cwinrt-bindings-globalization-numberformatting",
+                 "cwinrt-bindings-data-text",
                  "cwinrt-bindings-ui-input")
     else
         add_packages("xent-core", "xent-kit", "cwinrt", { public = true })
@@ -225,6 +226,7 @@ end
 gui_binary("titlebar_demo", { "examples/titlebar_demo" })
 gui_binary("installer_wizard", { "examples/installer_wizard" })
 gui_binary("shell_demo", { "examples/shell_demo" })
+gui_binary("multilang_inbox", { "examples/multilang_inbox" })
 
 target("bench_fx_release")
     set_default(false)

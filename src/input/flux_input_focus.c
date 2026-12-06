@@ -14,6 +14,17 @@ static bool input_node_is_visible_focusable(XentCtx *ctx, XentNodeId node) {
 	return rect.w > 0.0f && rect.h > 0.0f;
 }
 
+static bool input_node_is_tab_stop(FluxInput const *input, XentNodeId node) {
+	FluxNodeData const *nd = flux_store_find(input->store, node);
+	if (nd && nd->tab_stop < 0) return false;
+	return input_node_is_visible_focusable(input->ctx, node);
+}
+
+static int32_t input_node_tab_index(FluxInput const *input, XentNodeId node) {
+	FluxNodeData const *nd = flux_store_find(input->store, node);
+	return (nd && nd->has_tab_index) ? xent_get_tabindex(input->ctx, node) : INT32_MAX;
+}
+
 typedef struct InputTabStop {
 	XentNodeId node;
 	int32_t    index;
@@ -26,7 +37,20 @@ typedef struct InputTabOrder {
 	uint32_t      capacity;
 } InputTabOrder;
 
-static bool input_append_tab(InputTabOrder *tabs, XentNodeId node, int32_t index) {
+typedef struct InputTabChunk {
+	InputTabStop *stops;
+	uint32_t      count;
+	int32_t       index;
+	uint32_t      order;
+} InputTabChunk;
+
+typedef struct InputTabChunkList {
+	InputTabChunk *items;
+	uint32_t       count;
+	uint32_t       capacity;
+} InputTabChunkList;
+
+static bool input_append_stop(InputTabOrder *tabs, InputTabStop stop) {
 	if (tabs->count == tabs->capacity) {
 		uint32_t cap = tabs->capacity ? tabs->capacity * 2u : 32u;
 		if (cap <= tabs->capacity) return false;
@@ -35,9 +59,32 @@ static bool input_append_tab(InputTabOrder *tabs, XentNodeId node, int32_t index
 		tabs->stops    = stops;
 		tabs->capacity = cap;
 	}
-	tabs->stops [tabs->count] = (InputTabStop) {node, index == 0 ? INT32_MAX : index, tabs->count};
-	tabs->count++;
+	tabs->stops [tabs->count++] = stop;
 	return true;
+}
+
+static bool input_append_chunk(InputTabChunkList *list, InputTabChunk chunk) {
+	if (list->count == list->capacity) {
+		uint32_t       cap   = list->capacity ? list->capacity * 2u : 16u;
+		InputTabChunk *items = realloc(list->items, cap * sizeof(*items));
+		if (!items) return false;
+		list->items    = items;
+		list->capacity = cap;
+	}
+	chunk.order                 = list->count;
+	list->items [list->count++] = chunk;
+	return true;
+}
+
+static void input_free_chunks(InputTabChunkList *list) {
+	for (uint32_t i = 0; i < list->count; i++) free(list->items [i].stops);
+	free(list->items);
+}
+
+static int compare_tab_chunk(void const *a, void const *b) {
+	InputTabChunk const *left = a, *right = b;
+	if (left->index != right->index) return left->index < right->index ? -1 : 1;
+	return (left->order > right->order) - (left->order < right->order);
 }
 
 static bool input_available(XentCtx const *ctx, XentNodeId node) {
@@ -51,34 +98,81 @@ bool input_focus_available(XentCtx const *ctx, XentNodeId node) {
 	return true;
 }
 
-static bool input_collect_tabstop(XentCtx *ctx, XentNodeId node, InputTabOrder *tabs) {
-	int32_t index = xent_get_tabindex(ctx, node);
-	return index < 0 || !input_node_is_visible_focusable(ctx, node) || input_append_tab(tabs, node, index);
-}
-
 static XentNodeId input_tab_child(XentCtx const *ctx, XentNodeId node, XentNodeId child, bool reverse) {
 	if (child == XENT_NODE_INVALID) return reverse ? xent_node_last(ctx, node) : xent_node_first(ctx, node);
 	return reverse ? xent_node_prev(ctx, child) : xent_node_next(ctx, child);
 }
 
-static bool input_collect_tabs(FluxInput *input, XentNodeId node, InputTabOrder *tabs) {
+static InputTabOrder input_sorted_tab_order(FluxInput *input, XentNodeId root);
+
+static bool          input_push_single_stop(FluxInput *input, XentNodeId node, InputTabChunkList *chunks) {
+	if (!input_node_is_tab_stop(input, node)) return true;
+	InputTabStop *single = malloc(sizeof(*single));
+	if (!single) return false;
+	*single = (InputTabStop) {node, input_node_tab_index(input, node), 0u};
+	if (input_append_chunk(chunks, (InputTabChunk) {single, 1u, single->index, 0u})) return true;
+	free(single);
+	return false;
+}
+
+static bool input_node_is_scoped(FluxNodeData const *nd) {
+	return nd && (nd->tab_nav != XTK_TAB_NAV_LOCAL || nd->tab_cycle);
+}
+
+static bool input_push_scoped_chunk(FluxInput *input, XentNodeId node, InputTabChunkList *chunks) {
+	InputTabOrder sub = input_sorted_tab_order(input, node);
+	if (!sub.count) {
+		free(sub.stops);
+		return true;
+	}
+	if (input_append_chunk(chunks, (InputTabChunk) {sub.stops, sub.count, input_node_tab_index(input, node), 0u}))
+		return true;
+	free(sub.stops);
+	return false;
+}
+
+static bool input_collect_chunks(FluxInput *input, XentNodeId node, bool is_root, InputTabChunkList *chunks) {
 	if (!input_available(input->ctx, node)) return true;
 	FluxNodeData const *nd = flux_store_find(input->store, node);
 	if (nd && nd->tab_inert) return true;
-	if (!input_collect_tabstop(input->ctx, node, tabs)) return false;
+	if (!is_root && input_node_is_scoped(nd)) return input_push_scoped_chunk(input, node, chunks);
+	if (!input_push_single_stop(input, node, chunks)) return false;
 	bool reverse = nd && nd->tab_reverse_children;
 	for (XentNodeId child = input_tab_child(input->ctx, node, XENT_NODE_INVALID, reverse); child != XENT_NODE_INVALID;
 	  child               = input_tab_child(input->ctx, node, child, reverse))
 	{
-		if (!input_collect_tabs(input, child, tabs)) return false;
+		if (!input_collect_chunks(input, child, false, chunks)) return false;
 	}
 	return true;
 }
 
-static int compare_tab_index(void const *a, void const *b) {
-	InputTabStop const *left = a, *right = b;
-	if (left->index != right->index) return left->index < right->index ? -1 : 1;
-	return (left->order > right->order) - (left->order < right->order);
+static bool input_append_chunk_stops(InputTabOrder *out, InputTabChunk const *chunk) {
+	for (uint32_t j = 0; j < chunk->count; j++)
+		if (!input_append_stop(out, chunk->stops [j])) return false;
+	return true;
+}
+
+static InputTabOrder input_flatten_chunks(InputTabChunkList const *chunks) {
+	InputTabOrder out = {0};
+	for (uint32_t i = 0; i < chunks->count; i++) {
+		if (!input_append_chunk_stops(&out, &chunks->items [i])) {
+			free(out.stops);
+			return (InputTabOrder) {0};
+		}
+	}
+	return out;
+}
+
+static InputTabOrder input_sorted_tab_order(FluxInput *input, XentNodeId root) {
+	InputTabChunkList chunks = {0};
+	if (!input_collect_chunks(input, root, true, &chunks)) {
+		input_free_chunks(&chunks);
+		return (InputTabOrder) {0};
+	}
+	if (chunks.count > 1) qsort(chunks.items, chunks.count, sizeof(*chunks.items), compare_tab_chunk);
+	InputTabOrder tabs = input_flatten_chunks(&chunks);
+	input_free_chunks(&chunks);
+	return tabs;
 }
 
 static int input_find_tab_index(InputTabStop const *stops, uint32_t count, XentNodeId target) {
@@ -140,26 +234,18 @@ static bool input_tab_hook(FluxInput *input, XentNodeId node, bool shift, bool e
 	return nd && nd->behavior.on_tab && nd->behavior.on_tab(nd->behavior.on_tab_ctx, shift, entering);
 }
 
-static InputTabOrder input_sorted_tab_order(FluxInput *input, XentNodeId root) {
-	InputTabOrder tabs = {0};
-	if (!input_collect_tabs(input, root, &tabs)) {
-		free(tabs.stops);
-		return (InputTabOrder) {0};
-	}
-	if (tabs.count > 1) qsort(tabs.stops, tabs.count, sizeof(*tabs.stops), compare_tab_index);
-	return tabs;
-}
-
 bool input_within(XentCtx const *ctx, XentNodeId node, XentNodeId ancestor) {
 	for (; node != XENT_NODE_INVALID; node = xent_node_parent(ctx, node))
 		if (node == ancestor) return true;
 	return false;
 }
 
-static XentNodeId input_tab_group(FluxInput *input, XentNodeId node) {
+static XentNodeId input_tab_group(FluxInput *input, XentNodeId root, XentNodeId node) {
 	for (; node != XENT_NODE_INVALID; node = xent_node_parent(input->ctx, node)) {
 		FluxNodeData const *nd = flux_store_find(input->store, node);
 		if (nd && nd->behavior.tab_entry) return node;
+		if (node != root && nd && nd->tab_nav == XTK_TAB_NAV_ONCE) return node;
+		if (node == root) break;
 	}
 	return XENT_NODE_INVALID;
 }
@@ -169,7 +255,7 @@ static XentNodeId input_tab_scope(FluxInput *input, XentNodeId root) {
 	if (!input_within(input->ctx, input->focused, root)) return root;
 	for (XentNodeId node = input->focused; node != root; node = xent_node_parent(input->ctx, node)) {
 		FluxNodeData const *nd = flux_store_find(input->store, node);
-		if (nd && nd->tab_cycle) return node;
+		if (nd && (nd->tab_cycle || nd->tab_nav == XTK_TAB_NAV_CYCLE)) return node;
 	}
 	return root;
 }
@@ -177,18 +263,21 @@ static XentNodeId input_tab_scope(FluxInput *input, XentNodeId root) {
 static XentNodeId
 input_tab_entry(FluxInput *input, XentNodeId group, XentNodeId candidate, InputTabStop const *stops, uint32_t count) {
 	if (group == XENT_NODE_INVALID) return candidate;
-	FluxNodeData const *nd        = flux_store_find(input->store, group);
-	XentNodeId          preferred = nd->behavior.tab_entry(nd->behavior.tab_entry_ctx, group);
+	FluxNodeData const *nd = flux_store_find(input->store, group);
+	if (!nd || !nd->behavior.tab_entry) return candidate;
+	XentNodeId preferred = nd->behavior.tab_entry(nd->behavior.tab_entry_ctx, group);
 	return input_find_tab_index(stops, count, preferred) >= 0 ? preferred : candidate;
 }
 
-static XentNodeId input_next_tab(FluxInput *input, InputTabStop const *stops, uint32_t count, bool shift) {
-	XentNodeId origin = input_tab_group(input, input->focused);
+static XentNodeId
+input_next_tab(FluxInput *input, XentNodeId root, InputTabStop const *stops, uint32_t count, bool shift) {
+	XentNodeId origin = input_tab_group(input, root, input->focused);
 	int        index  = input_find_tab_index(stops, count, input->focused);
 	for (uint32_t i = 0; i < count; i++) {
 		index                = input_next_tab_index(index, count, shift);
 		XentNodeId candidate = stops [index].node;
-		XentNodeId group     = input_tab_group(input, candidate);
+		if (shift && candidate == origin && input->focused != origin) return candidate;
+		XentNodeId group = input_tab_group(input, root, candidate);
 		if (origin == XENT_NODE_INVALID || group != origin)
 			return input_tab_entry(input, group, candidate, stops, count);
 	}
@@ -201,7 +290,7 @@ void flux_input_tab(FluxInput *input, XentNodeId root, bool shift) {
 	root = input_tab_scope(input, root);
 	if (root == XENT_NODE_INVALID) return;
 	InputTabOrder tabs = input_sorted_tab_order(input, root);
-	XentNodeId    next = input_next_tab(input, tabs.stops, tabs.count, shift);
+	XentNodeId    next = input_next_tab(input, root, tabs.stops, tabs.count, shift);
 	free(tabs.stops);
 	if (next == XENT_NODE_INVALID) return;
 	input_move_focus(input, next, false);
@@ -257,6 +346,11 @@ static void input_keypress_end(FluxInput *input) {
 	FluxNodeData *nd = flux_store_find(input->store, input->key_pressed);
 	if (nd) nd->state.pressed = 0;
 	input->key_pressed = XENT_NODE_INVALID;
+}
+
+void flux_input_cancel_keypress(FluxInput *input) {
+	if (!input || input->key_pressed == XENT_NODE_INVALID) return;
+	input_keypress_end(input);
 }
 
 static bool input_checkbox_numpad(FluxInput *input, FluxNodeData *nd, FluxKey key) {

@@ -811,6 +811,12 @@ bool flux_suggestitem_uia_selected(FluxStore *store, XentNodeId node) {
 	return it && it->index == it->rt->highlight;
 }
 
+XentNodeId flux_suggest_focus_textbox(FluxStore *store, XentNodeId id) {
+	FluxNodeData *nd = flux_store_find(store, id);
+	if (!nd || nd->component_type != FLUX_CONTROL_AUTO_SUGGEST || !nd->component_data) return XENT_NODE_INVALID;
+	return (( FluxAsbRuntime * ) nd->component_data)->textbox;
+}
+
 bool flux_suggestitem_uia_select(FluxStore *store, XentNodeId node, int op) {
 	FluxAsbItem const *it = asb_item_of(store, node);
 	if (!it || op == FLUX_UIA_SEL_REMOVE) return it && it->index != it->rt->highlight;

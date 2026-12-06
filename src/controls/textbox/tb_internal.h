@@ -107,8 +107,8 @@ void          tb_insert_utf8(FluxTextBoxInputData *tb, uint32_t pos, char const 
 bool          tb_replace_text(FluxTextBoxInputData *tb, char const *text);
 void          tb_delete_selection(FluxTextBoxInputData *tb);
 bool          tb_has_selection(FluxTextBoxInputData const *tb);
-uint32_t      tb_buffer_word_start(FluxTextBoxInputData const *tb, uint32_t pos);
-uint32_t      tb_buffer_word_end(FluxTextBoxInputData const *tb, uint32_t pos);
+uint32_t      tb_buffer_word_start(FluxTextBoxInputData *tb, uint32_t pos);
+uint32_t      tb_buffer_word_end(FluxTextBoxInputData *tb, uint32_t pos);
 
 void          tb_push_undo(FluxTextBoxInputData *tb);
 void          tb_commit_pending_undo(FluxTextBoxInputData *tb);
@@ -124,6 +124,8 @@ FluxTextStyle tb_make_style(FluxTextBoxInputData const *tb);
 float         tb_visible_text_height(FluxTextBoxInputData const *tb, XentRect const *rect);
 float         tb_layout_width(FluxTextBoxInputData const *tb, float visible_w);
 float         tb_text_max_w(FluxTextBoxInputData *tb, FluxControlType ct);
+bool          flux_textbox_ext_measure(void *userdata, XentExtMeasureReq const *request, XentSize *out_size);
+void          flux_textbox_sync_height(FluxTextBoxInputData *tb);
 void          tb_update_scroll(FluxTextBoxInputData *tb);
 void          tb_clamp_scroll(FluxTextBoxInputData *tb);
 void          tb_update_ime_position(FluxTextBoxInputData *tb);

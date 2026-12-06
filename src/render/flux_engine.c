@@ -42,6 +42,8 @@ struct FluxEngine {
 	FluxRect          prev_dirty;
 };
 
+#define FLUX_DIRTY_PAD 6.0f
+
 static bool render_close(float a, float b) { return fabsf(a - b) <= 0.001f; }
 
 static void engine_expand_dirty(FluxEngine *eng, FluxRect const *r, float pad) {
@@ -62,7 +64,7 @@ static void engine_expand_dirty(FluxEngine *eng, FluxRect const *r, float pad) {
 void flux_engine_note_removed(FluxEngine *eng, XentNodeId id) {
 	if (!eng || !eng->store || id == XENT_NODE_INVALID) return;
 	FluxNodeData const *nd = flux_store_find(eng->store, id);
-	if (nd && nd->has_prev_bounds) engine_expand_dirty(eng, &nd->prev_bounds, 4.0f);
+	if (nd && nd->has_prev_bounds) engine_expand_dirty(eng, &nd->prev_bounds, FLUX_DIRTY_PAD);
 }
 
 void flux_engine_invalidate_full(FluxEngine *eng) {
@@ -312,7 +314,7 @@ collect_track_scroll_dirty(FluxEngine *eng, CollectFrame const *frame, FluxNodeD
 	float sx = frame->scroll_off_x;
 	float sy = frame->scroll_off_y;
 	if (sx == nd->prev_scroll_x && sy == nd->prev_scroll_y) return;
-	engine_expand_dirty(eng, bounds, 4.0f);
+	engine_expand_dirty(eng, bounds, FLUX_DIRTY_PAD);
 	flux_uia_mark_dirty(eng->store, frame->node, FLUX_UIA_DIRTY_PATTERN);
 	nd->prev_scroll_x = sx;
 	nd->prev_scroll_y = sy;
@@ -333,8 +335,8 @@ static void collect_track_node_dirty(
 	bool     changed         = moved || nd->collect_hash != chash || dyn || nd->dl_dynamic || transform_moved;
 	if (changed && (has_transform || transform_moved || frame->under_transform)) eng->force_full = true;
 	if (changed) {
-		if (nd->has_prev_bounds) engine_expand_dirty(eng, &nd->prev_bounds, 4.0f);
-		engine_expand_dirty(eng, &bounds, 4.0f);
+		if (nd->has_prev_bounds) engine_expand_dirty(eng, &nd->prev_bounds, FLUX_DIRTY_PAD);
+		engine_expand_dirty(eng, &bounds, FLUX_DIRTY_PAD);
 		render_save_prev(nd);
 	}
 	nd->prev_bounds     = bounds;
@@ -403,7 +405,7 @@ static bool prev_render_transformed(FluxNodeData const *nd) {
 
 static void collect_forget_hidden_node(FluxEngine *eng, FluxNodeData *nd, bool under_transform) {
 	if (!nd || (!nd->has_prev_bounds && !nd->has_prev_render)) return;
-	if (nd->has_prev_bounds) engine_expand_dirty(eng, &nd->prev_bounds, 4.0f);
+	if (nd->has_prev_bounds) engine_expand_dirty(eng, &nd->prev_bounds, FLUX_DIRTY_PAD);
 	if (under_transform || prev_render_transformed(nd)) eng->force_full = true;
 	nd->has_prev_bounds = false;
 	nd->has_prev_render = false;
@@ -941,7 +943,7 @@ static void execute_unwind(FluxRenderCtx const *root, FluxTransformStack *stack)
 
 static bool cmd_intersects_clip(FluxRenderCommand const *cmd, FluxRect const *clip) {
 	if (!clip || clip->w <= 0.0f || clip->h <= 0.0f) return true;
-	float const pad = 4.0f;
+	float const pad = FLUX_DIRTY_PAD;
 	if (cmd->bounds.x + cmd->bounds.w + pad < clip->x) return false;
 	if (cmd->bounds.y + cmd->bounds.h + pad < clip->y) return false;
 	if (cmd->bounds.x - pad > clip->x + clip->w) return false;

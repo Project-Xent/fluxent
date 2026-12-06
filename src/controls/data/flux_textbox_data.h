@@ -24,6 +24,7 @@ typedef struct FluxTextBoxData {
 	bool           enabled;
 	bool           readonly;
 	bool           multiline;
+	bool           explicit_height;
 	bool           combo_editor;
 	bool           suggest_editor;
 	float          query_reserve;

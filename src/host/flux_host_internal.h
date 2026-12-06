@@ -174,6 +174,9 @@ uint32_t         flux_host_dispatch_at(FluxHostState *R, XtkEvent *event);
 
 bool             flux_host_types_set(FluxHostState *R, XentNodeId node, XtkCtrlId type);
 XtkCtrlId        flux_host_types_get(FluxHostState const *R, XentNodeId node);
+XentNodeId       flux_combo_focus_editor(FluxStore *store, XentNodeId id);
+XentNodeId       flux_suggest_focus_textbox(FluxStore *store, XentNodeId id);
+XentNodeId       flux_expander_focus_header(FluxStore *store, XentNodeId id);
 bool             flux_host_note_invalidate(FluxHostState *R, XtkCtrl control, uint32_t mask);
 bool             flux_host_stage_invalidate(Prepare *P, XtkCtrl control, uint32_t mask);
 bool             flux_host_stage_prop_invalidation(Prepare *P, XtkCtrl control, XtkPropertyId id);

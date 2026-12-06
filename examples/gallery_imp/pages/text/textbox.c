@@ -2,6 +2,14 @@
 
 #include <string.h>
 
+static char const kReadonlyLog []
+  = "Build log (read-only scrollable)\n"
+    "[1/4] Configure llvm-mingw C23 target\n"
+    "[2/4] Compile xent-core DirectWrite backend\n"
+    "[3/4] Verify WinUI TextBox top alignment\n"
+    "[4/4] Package 60fps composition assets\n"
+    "Done: 0 warnings, 0 errors.";
+
 static void page_textbox_sync(GalleryApp *g);
 
 bool        page_textbox_build(PageBuild *b) {
@@ -49,6 +57,59 @@ bool        page_textbox_build(PageBuild *b) {
 		);
 		page_keepout(b, MSG_PASSWORD, output);
 	}
+	{
+		XtkNodeRef ex    = page_example(b, parent, "A multiline TextBox.");
+		PageDemo   demo  = page_demo(b, ex);
+		XtkLocalId notes = xtk_textbox_create(
+		  b->txn, demo.items,
+		  &(XtkTextBoxProps) {
+			.set         = XTK_TEXTBOX_W_MASK
+		                 | XTK_TEXTBOX_H_MASK
+		                 | XTK_TEXTBOX_TEXT_MASK
+		                 | XTK_TEXTBOX_ENABLED_MASK
+		                 | XTK_TEXTBOX_PLACEHOLDER_MASK
+		                 | XTK_TEXTBOX_MULTILINE_MASK,
+			.w           = 380.0f,
+			.h           = 120.0f,
+			.text        = m->notes,
+			.enabled     = true,
+			.placeholder = "Enter notes (Enter inserts a newline)",
+			.multiline   = true,
+		  }
+		);
+		xtk_textbox_onchange(b->txn, xtk_ref_local(notes), page_post, page_bind(b, MSG_NOTES));
+		page_keep(b, MSG_NOTES, notes);
+		XtkLocalId output = page_output(
+		  b, demo.row,
+		  gallery_fmt(
+			b->app, "%d character%s, %d line%s", m->note_chars, m->note_chars == 1 ? "" : "s", m->note_lines,
+			m->note_lines == 1 ? "" : "s"
+		  )
+		);
+		page_keepout(b, MSG_NOTES, output);
+	}
+	{
+		XtkNodeRef ex   = page_example(b, parent, "A read-only multiline TextBox.");
+		PageDemo   demo = page_demo(b, ex);
+		xtk_textbox_create(
+		  b->txn, demo.items,
+		  &(XtkTextBoxProps) {
+			.set       = XTK_TEXTBOX_W_MASK
+		               | XTK_TEXTBOX_H_MASK
+		               | XTK_TEXTBOX_TEXT_MASK
+		               | XTK_TEXTBOX_ENABLED_MASK
+		               | XTK_TEXTBOX_MULTILINE_MASK
+		               | XTK_TEXTBOX_READONLY_MASK,
+			.w         = 380.0f,
+			.h         = 96.0f,
+			.text      = kReadonlyLog,
+			.enabled   = true,
+			.multiline = true,
+			.readonly  = true,
+		  }
+		);
+		page_output(b, demo.row, "Scrollable read-only log");
+	}
 	return true;
 }
 
@@ -62,5 +123,12 @@ static void page_textbox_sync(GalleryApp *g) {
 	xtk_text_settext(
 	  &g->scene, ( XtkCtrl ) g->live_output [MSG_PASSWORD], password, ( uint32_t ) strlen(password),
 	  (XtkChangeStamp) {0}
+	);
+	char const *notes = gallery_fmt(
+	  g, "%d character%s, %d line%s", g->model.note_chars, g->model.note_chars == 1 ? "" : "s", g->model.note_lines,
+	  g->model.note_lines == 1 ? "" : "s"
+	);
+	xtk_text_settext(
+	  &g->scene, ( XtkCtrl ) g->live_output [MSG_NOTES], notes, ( uint32_t ) strlen(notes), (XtkChangeStamp) {0}
 	);
 }

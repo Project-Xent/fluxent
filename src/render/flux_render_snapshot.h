@@ -428,6 +428,7 @@ typedef struct FluxRenderSnap {
 	float             opacity;
 	float             font_size;
 	bool              rtl;
+	char const       *locale;
 	FluxDialogSurface dialog_surface;
 
 	float             hover_local_x;

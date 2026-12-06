@@ -1342,6 +1342,7 @@ bool flux_popup_sethost(FluxPopup *popup, FluxInput *input, XentNodeId owner) {
 	root->popup       = popup;
 	root->uia_owner   = nd ? owner : XENT_NODE_INVALID;
 	if (nd) nd->uia_popup = popup->content_root;
+	if (nd) xent_setlang(popup->ctx, popup->content_root, xent_resolved_lang(popup->ctx, owner));
 	popup_mark_uia_dirty(popup, owner);
 	flux_popup_onmouse(popup, popup_host_mouse, NULL);
 	return true;
@@ -1359,6 +1360,7 @@ void flux_popup_rebind(FluxPopup *popup, XentNodeId owner) {
 	root->popup       = popup;
 	root->uia_owner   = owner;
 	nd->uia_popup     = popup->content_root;
+	xent_setlang(popup->ctx, popup->content_root, xent_resolved_lang(popup->ctx, owner));
 	popup_mark_uia_dirty(popup, prev_owner);
 	popup_mark_uia_dirty(popup, owner);
 }

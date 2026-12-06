@@ -858,7 +858,8 @@ bool flux_rec_selectoritem(
 	}
 	if (!selector_draw_pill(b, bounds, snap->u.selector.pill_t, t, state->enabled)) return false;
 	if (state->focused && state->enabled) {
-		FluxRect fr = {bounds->x - 2.0f, bounds->y - 2.0f, bounds->w + 4.0f, bounds->h + 4.0f};
+		float    inset = FLUX_FOCUS_OUTER_PAD - 1.0f;
+		FluxRect fr    = rec_inset(bounds, inset, inset);
 		if (!flux_rec_focus_rect(b, flux_rec_theme(rc), &fr, FLUX_CORNER_RADIUS)) return false;
 	}
 	return true;

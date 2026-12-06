@@ -381,10 +381,25 @@ static void msg_name(Model *m, XtkMsg msg) {
 	m->name = msg.ptr ? strdup(( char const * ) msg.ptr) : NULL;
 }
 
+static int count_lines(char const *text) {
+	if (!text || !text [0]) return 0;
+	int lines = 1;
+	for (char const *p = text; *p; p++)
+		if (*p == '\n') lines++;
+	return lines;
+}
+
 static void msg_password(Model *m, XtkMsg msg) {
 	free(m->password);
 	m->password   = msg.ptr ? strdup(( char const * ) msg.ptr) : NULL;
 	m->pass_chars = m->password ? ( int ) strlen(m->password) : 0;
+}
+
+static void msg_notes(Model *m, XtkMsg msg) {
+	free(m->notes);
+	m->notes      = msg.ptr ? strdup(( char const * ) msg.ptr) : NULL;
+	m->note_chars = m->notes ? ( int ) strlen(m->notes) : 0;
+	m->note_lines = count_lines(m->notes);
 }
 
 static void msg_quantity(Model *m, XtkMsg msg) { m->quantity = msg.d; }
@@ -773,6 +788,7 @@ static GalleryMsgFn const k_msg_fn [] = {
   [MSG_LIGHT]                = msg_light,
   [MSG_NAME]                 = msg_name,
   [MSG_PASSWORD]             = msg_password,
+  [MSG_NOTES]                = msg_notes,
   [MSG_QUANTITY]             = msg_quantity,
   [MSG_BAR_CLOSE]            = msg_bar_close,
   [MSG_BARS_RESET]           = msg_bars_reset,

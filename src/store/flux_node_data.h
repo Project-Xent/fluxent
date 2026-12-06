@@ -110,6 +110,11 @@ typedef struct FluxNodeData {
 	bool                       tab_reverse_children;
 	bool                       tab_inert;
 	bool                       tab_cycle;
+	int8_t                     tab_stop;
+	uint8_t                    tab_nav;
+	bool                       has_tab_index;
+	bool                       native_focusable_recorded;
+	bool                       native_focusable;
 	void                       (*destroy_component_data)(void *component_data);
 
 	float                      hover_local_x;

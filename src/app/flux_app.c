@@ -269,6 +269,16 @@ static void app_sync_layout_controls(FluxApp *app, XentCtx *ctx, FluxStore *stor
 	if (items != stack) free(items);
 }
 
+static XentNodeId app_drop_stale_focus(FluxInput *input, XentCtx *ctx, FluxStore *store) {
+	XentNodeId focus = flux_input_focus(input);
+	if (focus == XENT_NODE_INVALID) return XENT_NODE_INVALID;
+	FluxNodeData *fnd = flux_store_find(store, focus);
+	bool          ok  = xent_node_valid(ctx, focus) && xent_get_focusable(ctx, focus) && (!fnd || fnd->tab_stop >= 0);
+	if (ok) return focus;
+	flux_input_setfocus(input, XENT_NODE_INVALID, true);
+	return XENT_NODE_INVALID;
+}
+
 static void app_prepare_layout_tree(FluxApp *app, FluxDpi dpi) {
 	FluxSize   dips  = app_client_dips(app, dpi);
 	XentCtx   *ctx   = app_ctx(app);
@@ -295,7 +305,7 @@ static void app_prepare_layout_tree(FluxApp *app, FluxDpi dpi) {
 		app->focus_request = XTK_CTRL_INVALID;
 		( void ) flux_input_focuswithin(app->input, target, true);
 	}
-	XentNodeId           focus = flux_input_focus(app->input);
+	XentNodeId           focus = app_drop_stale_focus(app->input, ctx, store);
 	FluxTreeHooks const *t     = flux_module_tree(store, focus);
 	if (t && t->focus) t->focus(store, focus);
 }
@@ -707,15 +717,58 @@ static bool app_access_key_event(FluxApp *app, FluxKey key, bool down) {
 	return handled;
 }
 
+static uint32_t app_key_mods(FluxApp const *app, bool down) {
+	uint32_t mods = XTK_KEY_MOD_NONE;
+	if (flux_key_held(FLUX_KEY_SHIFT)) mods |= XTK_KEY_MOD_SHIFT;
+	if (flux_key_held(FLUX_KEY_CONTROL)) mods |= XTK_KEY_MOD_CTRL;
+	if (flux_key_held(FLUX_KEY_ALT)) mods |= XTK_KEY_MOD_ALT;
+	if (flux_key_held(FLUX_KEY_META)) mods |= XTK_KEY_MOD_META;
+	if (down && app->window && app->window->key_repeated) mods |= XTK_KEY_MOD_REPEAT;
+	return mods;
+}
+
+static bool app_node_live(XtkHost const *host, XentNodeId node) {
+	return node != XENT_NODE_INVALID && host && host->vt && host->vt->live && host->vt->live(host, ( XtkCtrl ) node);
+}
+
+static XentNodeId app_key_target(FluxApp *app, XtkHost *host) {
+	XentNodeId focused = flux_input_focus(app->input);
+	if (app_node_live(host, focused)) return focused;
+	if (app->input->modal_root != XENT_NODE_INVALID) return app->input->modal_root;
+	return app_root(app);
+}
+
+static bool app_route_key_event(FluxApp *app, FluxKey key, bool down) {
+	XtkHost *host = flux_store_host(app_store(app));
+	if (!host) return false;
+	XentNodeId target = app_key_target(app, host);
+	if (!app_node_live(host, target)) return false;
+	XtkEvent ev = {
+	  .id      = down ? XTK_EVENT_KEY_DOWN : XTK_EVENT_KEY_UP,
+	  .target  = ( XtkCtrl ) target,
+	  .cause   = XTK_EVENT_CAUSE_USER,
+	  .payload = {.kind = XTK_EVENT_PAYLOAD_KEY, .u.key = {.code = ( uint32_t ) key, .mods = app_key_mods(app, down)}},
+	};
+	return (flux_host_route(host, &ev) & XTK_EVENT_PREVENT_DEFAULT) != 0u;
+}
+
+static void app_dispatch_key(FluxApp *app, FluxKey key, bool down) {
+	if (menu_key_event(flux_app_menu(app), key, down)) return;
+	if (app_route_key_event(app, key, down)) {
+		if (down) flux_window_suppress_char(app->window);
+		else flux_input_cancel_keypress(app->input);
+		return;
+	}
+	if (down) app_handle_key_command(app, key);
+	else app_handle_key_up(app, key);
+}
+
 static void app_key(void *ctx, FluxKey key, bool down) {
 	FluxApp *app = ctx;
 	if (!app || !app->input) return;
 	if (down && app->tooltip) flux_tooltip_dismiss(app->tooltip);
 	if (app_access_key_event(app, key, down)) return;
-	if (!menu_key_event(flux_app_menu(app), key, down)) {
-		if (down) app_handle_key_command(app, key);
-		else app_handle_key_up(app, key);
-	}
+	app_dispatch_key(app, key, down);
 	flux_app_redraw(app);
 }
 

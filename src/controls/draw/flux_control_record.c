@@ -33,6 +33,7 @@ static FluxTextStyle text_hit_style(FluxRenderSnap const *snap) {
 	FluxTextStyle ts;
 	memset(&ts, 0, sizeof(ts));
 	ts.font_family = snap->u.text.font_family;
+	ts.locale      = snap->locale;
 	ts.font_size   = snap->font_size > 0.0f ? snap->font_size : 14.0f;
 	ts.font_weight = snap->u.text.font_weight > 0 ? snap->u.text.font_weight : FLUX_FONT_REGULAR;
 	ts.text_align  = snap->u.text.text_alignment;
@@ -101,6 +102,7 @@ static XentTextStyle text_record_style(FluxRenderSnap const *snap) {
 	  .max_lines   = snap->u.text.max_lines,
 	  .trim        = snap->u.text.trim,
 	  .font_family = snap->u.text.font_family,
+	  .locale      = snap->locale,
 	};
 }
 

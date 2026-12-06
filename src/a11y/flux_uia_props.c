@@ -389,8 +389,20 @@ static void prop_clickable_point(FluxUia *self, int role, VARIANT *out) {
 static void prop_culture(FluxUia *self, int role, VARIANT *out) {
 	( void ) role;
 	int32_t culture = 0;
-	if (prop_num(self, FLUX_A11Y_CULTURE, &culture) && culture != 0) put_i4(out, culture);
-	else put_i4(out, ( int ) MAKELCID(GetUserDefaultUILanguage(), SORT_DEFAULT));
+	if (prop_num(self, FLUX_A11Y_CULTURE, &culture) && culture != 0) {
+		put_i4(out, culture);
+		return;
+	}
+	char const *lang = self->info.ctx ? xent_resolved_lang(self->info.ctx, self->node) : NULL;
+	wchar_t     wlang [32];
+	if (lang && lang [0] && MultiByteToWideChar(CP_UTF8, 0, lang, -1, wlang, 32) > 0) {
+		LCID lcid = LocaleNameToLCID(wlang, LOCALE_ALLOW_NEUTRAL_NAMES);
+		if (lcid != 0 && lcid != LOCALE_CUSTOM_UNSPECIFIED) {
+			put_i4(out, ( int ) lcid);
+			return;
+		}
+	}
+	put_i4(out, ( int ) MAKELCID(GetUserDefaultUILanguage(), SORT_DEFAULT));
 }
 
 static bool prop_in_view(FluxUia const *self) {

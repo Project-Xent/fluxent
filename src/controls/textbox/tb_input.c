@@ -47,15 +47,18 @@ static bool tb_encode_utf8(wchar_t *high, wchar_t ch, char out [4], int *outlen)
 	return true;
 }
 
-static bool tb_show_trailing_button(FluxTextBoxInputData const *tb, FluxNodeData const *nd, bool allow_readonly) {
+static bool tb_show_trailing_button(
+  FluxTextBoxInputData const *tb, FluxControlType ct, FluxNodeData const *nd, bool allow_readonly
+) {
+	if (ct == FLUX_CONTROL_TEXT_INPUT && tb->base.multiline) return false;
 	if (tb->buf_len == 0 || !nd || !nd->state.focused) return false;
 	return allow_readonly || !tb->base.readonly;
 }
 
 static float tb_reserved_trailing_w(FluxTextBoxInputData const *tb, FluxControlType ct, FluxNodeData const *nd) {
 	if (tb->base.combo_editor) return FLUX_COMBO_EDITOR_RESERVE;
-	bool show_clear  = tb_show_trailing_button(tb, nd, false);
-	bool show_reveal = tb_show_trailing_button(tb, nd, true);
+	bool show_clear  = tb_show_trailing_button(tb, ct, nd, false);
+	bool show_reveal = tb_show_trailing_button(tb, ct, nd, true);
 
 	if (ct == FLUX_CONTROL_NUMBER_BOX)
 		return (tb->nb->spin_placement == 2 ? FLUX_NUMBER_BOX_SPIN_W : 0.0f)
@@ -336,6 +339,7 @@ static void tb_clear_text(FluxTextBoxInputData *tb) {
 
 static bool tb_handle_delete_button(FluxTextBoxInputData *tb, FluxControlType ct, float local_x) {
 	if (ct != FLUX_CONTROL_TEXT_INPUT && ct != FLUX_CONTROL_NUMBER_BOX) return false;
+	if (ct == FLUX_CONTROL_TEXT_INPUT && tb->base.multiline) return false;
 
 	float del_w
 	  = ct == FLUX_CONTROL_NUMBER_BOX ? FLUX_NUMBER_BOX_DELETE_BTN_W : tb_clear_button_width(tb->base.suggest_editor);
@@ -581,9 +585,7 @@ void tb_on_char(void *ctx, wchar_t ch) {
 	if (!tb->base.enabled || tb->base.readonly) return;
 
 	tb_leave_number_step(tb);
-	if (ch < 0x20 && ch != '\t') return;
-	if (ch == 0x7f) return;
-	if (ch == '\t' && !tb->base.multiline) return;
+	if (ch < 0x20 || ch == 0x7f) return;
 
 	char u8 [4];
 	int  u8len = 0;

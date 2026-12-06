@@ -41,6 +41,7 @@ struct FluxRenderCtx {
 	bool                   is_dark;
 	bool                   animations_enabled;
 	FluxFillSink          *fill_sink;
+	char const            *node_locale;
 };
 
 typedef struct FluxEllipseSpec {

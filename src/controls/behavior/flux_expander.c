@@ -27,6 +27,11 @@ static FluxExpanderData *expander_data(FluxStore *store, XentNodeId id) {
 	return ( FluxExpanderData * ) nd->component_data;
 }
 
+XentNodeId flux_expander_focus_header(FluxStore *store, XentNodeId id) {
+	FluxExpanderData *d = expander_data(store, id);
+	return d ? d->header : XENT_NODE_INVALID;
+}
+
 static void expander_repaint(FluxExpanderData *d) {
 	HWND h = flux_window_hwnd(d->window);
 	if (h) InvalidateRect(h, NULL, FALSE);

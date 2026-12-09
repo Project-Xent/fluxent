@@ -71,7 +71,7 @@ typedef struct WindowContactPointer {
 	FluxPointerEvent *ev;
 } WindowContactPointer;
 
-static DWORD os_build(void) {
+DWORD flux_window_osbuild(void) {
 	static DWORD build = 0;
 	if (build) return build;
 	OSVERSIONINFOW vi      = {0};
@@ -79,18 +79,20 @@ static DWORD os_build(void) {
 	HMODULE nt             = GetModuleHandleW(L"ntdll.dll");
 	if (nt) {
 		typedef LONG(WINAPI * rtl_get_version_t)(OSVERSIONINFOW *);
-		rtl_get_version_t p = ( rtl_get_version_t ) GetProcAddress(nt, "RtlGetVersion");
+		rtl_get_version_t p = ( rtl_get_version_t ) ( void * ) GetProcAddress(nt, "RtlGetVersion");
 		if (p) p(&vi);
 	}
 	build = vi.dwBuildNumber ? vi.dwBuildNumber : 1;
 	return build;
 }
 
-static bool os_supports_backdrop(void) { return os_build() >= 22621; }
+static bool os_supports_backdrop(void) { return flux_window_osbuild() >= 22621; }
 
 static void window_apply_backdrop(FluxWindow *win, int backdrop_type);
 
-char const *flux_icon_fontfamily(void) { return os_build() >= 22000 ? "Segoe Fluent Icons" : "Segoe MDL2 Assets"; }
+char const *flux_icon_fontfamily(void) {
+	return flux_window_osbuild() >= 22000 ? "Segoe Fluent Icons" : "Segoe MDL2 Assets";
+}
 
 static void setup_dwm_backdrop(FluxWindow *win) {
 	flux_window_setdark(win, win->config.dark_mode);

@@ -23,6 +23,7 @@ void             flux_window_applyframe(FluxWindow *win, bool deferred);
 void             flux_window_suppresschar(FluxWindow *win);
 bool             flux_window_chromeless(HWND hwnd);
 void             flux_window_applymargins(FluxWindow const *win, bool backdrop_active);
+DWORD            flux_window_osbuild(void);
 bool             flux_taskbar_message(FluxWindow *win, UINT msg, WPARAM wp);
 void             flux_taskbar_destroy(FluxWindow *win);
 bool             flux_tray_message(FluxWindow *win, UINT msg, WPARAM wp, LPARAM lp);

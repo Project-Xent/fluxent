@@ -118,9 +118,36 @@ void flux_window_onime(FluxWindow *win, FluxImeCompositionFn cb, void *ctx) {
 	win->ime_composition_ctx = ctx;
 }
 
+typedef int(WINAPI *flux_set_preferred_app_mode_fn)(int);
+typedef void(WINAPI *flux_flush_menu_themes_fn)(void);
+
+/* Configures Win32 native popup/system menu theming via uxtheme.dll ordinals
+ * SetPreferredAppMode (135) and FlushMenuThemes (136) on Windows 10 1903+.
+ * PreferredAppMode: 0 = Default, 2 = ForceDark, 3 = ForceLight. */
+static void window_apply_menu_theme(bool dark, bool high_contrast) {
+	if (flux_window_osbuild() < 18362) return;
+	static bool                           resolved    = false;
+	static flux_set_preferred_app_mode_fn set_mode    = NULL;
+	static flux_flush_menu_themes_fn      flush_menus = NULL;
+	if (!resolved) {
+		resolved   = true;
+		HMODULE ux = GetModuleHandleW(L"uxtheme.dll");
+		if (!ux) ux = LoadLibraryW(L"uxtheme.dll");
+		if (ux) {
+			set_mode    = ( flux_set_preferred_app_mode_fn ) ( void * ) GetProcAddress(ux, MAKEINTRESOURCEA(135));
+			flush_menus = ( flux_flush_menu_themes_fn ) ( void * ) GetProcAddress(ux, MAKEINTRESOURCEA(136));
+		}
+	}
+	int mode = high_contrast ? 0 : (dark ? 2 : 3);
+	if (set_mode) set_mode(mode);
+	if (flush_menus) flush_menus();
+}
+
 void flux_window_setdark(FluxWindow *win, bool enabled) {
 	if (!win || !win->hwnd) return;
-	BOOL dark = enabled && !flux_theme_systemcontrast();
+	bool contrast = flux_theme_systemcontrast();
+	window_apply_menu_theme(enabled, contrast);
+	BOOL dark = enabled && !contrast;
 	DwmSetWindowAttribute(win->hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
 	win->config.dark_mode = enabled;
 }

@@ -57,7 +57,7 @@ struct FluxWindowTarget {
 	WUC_CompositionRoundedRectangleGeometry *plate_geom;
 };
 
-WUC_Visual *flux_compose_as_visual(void *obj) {
+WUC_Visual *flux_compose_asvisual(void *obj) {
 	WUC_Visual *v = NULL;
 	if (obj) ( void ) cwinrt_query(obj, &CWINRT_IID_WUC_IVisual, ( void ** ) &v);
 	return v;
@@ -109,7 +109,7 @@ void flux_compositor_release(FluxCompositor *c) {
 
 WUC_Comp                      *flux_compositor_comp(FluxCompositor *c) { return c ? c->comp : NULL; }
 
-WUC_CompositionGraphicsDevice *flux_compositor_dev_create(FluxCompositor *c, IUnknown *d2d_device) {
+WUC_CompositionGraphicsDevice *flux_compositor_devcreate(FluxCompositor *c, IUnknown *d2d_device) {
 	if (!c || !c->comp || !d2d_device) return NULL;
 
 	FluxICompositorInterop *interop = NULL;
@@ -123,11 +123,11 @@ WUC_CompositionGraphicsDevice *flux_compositor_dev_create(FluxCompositor *c, IUn
 	return ( WUC_CompositionGraphicsDevice * ) device;
 }
 
-void flux_compositor_dev_destroy(WUC_CompositionGraphicsDevice *device) {
+void flux_compositor_devdestroy(WUC_CompositionGraphicsDevice *device) {
 	if (device) (( IUnknown * ) device)->lpVtbl->Release(( IUnknown * ) device);
 }
 
-FluxWindowTarget *flux_window_target_create(FluxCompositor *c, HWND hwnd) {
+FluxWindowTarget *flux_window_targetcreate(FluxCompositor *c, HWND hwnd) {
 	if (!c || !c->comp || !hwnd) return NULL;
 
 	FluxWindowTarget *t = ( FluxWindowTarget * ) calloc(1, sizeof(*t));
@@ -147,14 +147,14 @@ FluxWindowTarget *flux_window_target_create(FluxCompositor *c, HWND hwnd) {
 	if (FAILED(hr)) goto fail;
 
 	if (FAILED(wuc_comp_create_sprite_visual(c->comp, &t->root))) goto fail;
-	t->root_visual = flux_compose_as_visual(t->root);
+	t->root_visual = flux_compose_asvisual(t->root);
 	if (!t->root_visual) goto fail;
 	if (FAILED(wuc_composition_target_put__root(t->target, t->root_visual))) goto fail;
 
 	return t;
 
 fail:
-	flux_window_target_destroy(t);
+	flux_window_targetdestroy(t);
 	return NULL;
 }
 
@@ -162,7 +162,7 @@ static void compose_release(void *p) {
 	if (p) (( IUnknown * ) p)->lpVtbl->Release(( IUnknown * ) p);
 }
 
-void flux_window_target_destroy(FluxWindowTarget *t) {
+void flux_window_targetdestroy(FluxWindowTarget *t) {
 	if (!t) return;
 	compose_release(t->backdrop);
 	compose_release(t->plate_geom);
@@ -230,7 +230,7 @@ static void swapchain_attach_content_to_root(FluxWindowTarget *t) {
 static HRESULT swapchain_ensure_content(FluxWindowTarget *t) {
 	HRESULT hr = wuc_comp_create_sprite_visual(t->owner->comp, &t->content);
 	if (FAILED(hr)) return hr;
-	t->content_visual = flux_compose_as_visual(t->content);
+	t->content_visual = flux_compose_asvisual(t->content);
 	if (!t->content_visual) return E_NOINTERFACE;
 
 	WFN_Vector_2 fill = {1.0f, 1.0f};
@@ -275,7 +275,7 @@ static bool plate_ensure(FluxWindowTarget *t) {
 	if (t->plate) return true;
 	WUC_Comp *comp = t->owner->comp;
 	if (FAILED(wuc_comp_create_sprite_visual(comp, &t->plate))) return false;
-	t->plate_visual = flux_compose_as_visual(t->plate);
+	t->plate_visual = flux_compose_asvisual(t->plate);
 	if (!t->plate_visual || FAILED(wuc_comp_create_rounded_rectangle_geometry(comp, &t->plate_geom))) return false;
 	WUC_CompositionGeometry      *geom = NULL;
 	WUC_CompositionGeometricClip *gc   = NULL;
@@ -321,4 +321,4 @@ void flux_wintarget_setsize(FluxWindowTarget *t, float w, float h) {
 	( void ) wuc_visual_put__size(t->root_visual, size);
 }
 
-WUC_Visual *flux_window_target_root(FluxWindowTarget *t) { return t ? ( WUC_Visual * ) t->root : NULL; }
+WUC_Visual *flux_window_targetroot(FluxWindowTarget *t) { return t ? ( WUC_Visual * ) t->root : NULL; }

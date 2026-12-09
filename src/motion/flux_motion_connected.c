@@ -1,5 +1,5 @@
 #include "motion/flux_motion_internal.h"
-#include "controls/data/flux_scroll_data.h"
+#include "controls/state/flux_scroll_state.h"
 #include "render/flux_render_internal.h"
 #include "runtime/flux_str.h"
 
@@ -14,7 +14,7 @@ static float        clamp01(float v) { return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f
 static void         free_prepared_item(struct FluxMotionSystem *sys, FluxConnectedPrepared *p) {
 	free(p->key);
 	if (p->ghost_node != XENT_NODE_INVALID && xent_node_valid(sys->ctx, p->ghost_node)) {
-		if (!flux_motion_connected_has_ghost(sys, p->ghost_node)) flux_tree_drop(sys->store, p->ghost_node);
+		if (!flux_motion_connectedhasghost(sys, p->ghost_node)) flux_tree_drop(sys->store, p->ghost_node);
 	}
 	memset(p, 0, sizeof(*p));
 }
@@ -22,10 +22,10 @@ static void         free_prepared_item(struct FluxMotionSystem *sys, FluxConnect
 static void free_flight_item(struct FluxMotionSystem *sys, FluxConnectedFlight *f) {
 	free(f->key);
 	free(f->coords);
-	FluxNodeData *dnd = flux_store_find(sys->store, f->dest_node);
+	FluxNodeRec *dnd = flux_store_find(sys->store, f->dest_node);
 	if (dnd) dnd->connected_hidden = false;
 	for (uint32_t i = 0; i < f->coord_count; i++) {
-		FluxNodeData *cnd = f->coords ? flux_store_find(sys->store, f->coords [i].node) : NULL;
+		FluxNodeRec *cnd = f->coords ? flux_store_find(sys->store, f->coords [i].node) : NULL;
 		if (cnd) cnd->connected_hidden = false;
 	}
 	if (f->ghost_node != XENT_NODE_INVALID && xent_node_valid(sys->ctx, f->ghost_node))
@@ -33,7 +33,7 @@ static void free_flight_item(struct FluxMotionSystem *sys, FluxConnectedFlight *
 	memset(f, 0, sizeof(*f));
 }
 
-bool flux_motion_connected_has_ghost(struct FluxMotionSystem *sys, XentNodeId node) {
+bool flux_motion_connectedhasghost(struct FluxMotionSystem *sys, XentNodeId node) {
 	if (!sys || node == XENT_NODE_INVALID) return false;
 	for (uint32_t i = 0; i < sys->flight_count; i++)
 		if (sys->flights [i].ghost_node == node) return true;
@@ -99,7 +99,7 @@ static void remove_flight_at(struct FluxMotionSystem *sys, uint32_t idx) {
 	sys->flight_count--;
 }
 
-void flux_motion_connected_cancel(FluxStore *store, char const *key) {
+void flux_conn_cancel(FluxStore *store, char const *key) {
 	struct FluxMotionSystem *sys = flux_store_motion(store);
 	if (!sys || !key) return;
 	uint32_t idx = 0;
@@ -117,7 +117,7 @@ static bool drop_node_from_flight(FluxConnectedFlight *f, XentNodeId node) {
 	return false;
 }
 
-void flux_motion_connected_drop_node(struct FluxMotionSystem *sys, XentNodeId node) {
+void flux_motion_connecteddropnode(struct FluxMotionSystem *sys, XentNodeId node) {
 	if (!sys || node == XENT_NODE_INVALID) return;
 	for (uint32_t i = 0; i < sys->prepared_count; i++)
 		if (sys->prepared [i].ghost_node == node) sys->prepared [i].ghost_node = XENT_NODE_INVALID;
@@ -130,14 +130,14 @@ static void connected_ancestor_offset(FluxStore *store, XentCtx *ctx, XentNodeId
 	float dx = 0.0f;
 	float dy = 0.0f;
 	for (XentNodeId p = xent_node_parent(ctx, node); p != XENT_NODE_INVALID; p = xent_node_parent(ctx, p)) {
-		FluxNodeData const *nd = flux_store_find(store, p);
+		FluxNodeRec const *nd = flux_store_find(store, p);
 		if (!nd) continue;
 		dx += nd->render_translate_x + nd->motion_translate_x;
 		dy += nd->render_translate_y + nd->motion_translate_y;
 		if (nd->component_type == FLUX_CONTROL_SCROLL && nd->component_data) {
-			FluxScrollData const *sd  = ( FluxScrollData const * ) nd->component_data;
-			dx                       -= flux_scroll_off_x(sd);
-			dy                       -= flux_scroll_off_y(sd);
+			FluxScrollState const *sd  = ( FluxScrollState const * ) nd->component_data;
+			dx                        -= flux_scroll_offx(sd);
+			dy                        -= flux_scroll_offy(sd);
 		}
 	}
 	*ox = dx;
@@ -156,18 +156,18 @@ static bool connected_node_rects(FluxStore *store, XentCtx *ctx, XentNodeId node
 	return true;
 }
 
-bool flux_motion_connected_prepare(
+bool flux_conn_prepare(
   FluxStore *store, XentCtx *ctx, char const *key, XentNodeId source, FluxConnectedCfg const *cfg
 ) {
 	if (!store || !ctx || !key || !*key || !xent_node_valid(ctx, source)) return false;
-	struct FluxMotionSystem *sys = flux_motion_ensure_system(store, ctx);
+	struct FluxMotionSystem *sys = flux_motion_ensuresystem(store, ctx);
 	if (!sys) return false;
 
 	FluxRect raw = {0};
 	FluxRect vis = {0};
 	if (!connected_node_rects(store, ctx, source, &raw, &vis)) return false;
 
-	flux_motion_connected_cancel(store, key);
+	flux_conn_cancel(store, key);
 	if (sys->prepared_count == sys->prepared_cap) {
 		uint32_t               cap = sys->prepared_cap ? sys->prepared_cap * 2u : 4u;
 		FluxConnectedPrepared *next
@@ -176,7 +176,7 @@ bool flux_motion_connected_prepare(
 		sys->prepared     = next;
 		sys->prepared_cap = cap;
 	}
-	FluxNodeData    *snd = flux_store_find(store, source);
+	FluxNodeRec     *snd = flux_store_find(store, source);
 	FluxConnectedCfg resolved;
 	connected_cfg_resolve(cfg, &resolved);
 	double now                            = flux_motion_now(sys);
@@ -201,7 +201,7 @@ flight_add_coords(FluxStore *store, XentCtx *ctx, FluxConnectedFlight *f, XentNo
 	for (uint32_t i = 0; i < count; i++) {
 		XentNodeId cn = coords [i];
 		if (!xent_node_valid(ctx, cn)) continue;
-		FluxNodeData *cnd = flux_store_find(store, cn);
+		FluxNodeRec *cnd = flux_store_find(store, cn);
 		if (cnd) cnd->connected_hidden = true;
 		f->coords [kept++].node = cn;
 	}
@@ -238,10 +238,10 @@ static bool flights_reserve(struct FluxMotionSystem *sys) {
 	return true;
 }
 
-bool flux_motion_connected_start(
+bool flux_conn_start(
   FluxStore *store, XentCtx *ctx, char const *key, XentNodeId dest, XentNodeId const *coords, uint32_t coord_count
 ) {
-	struct FluxMotionSystem *sys  = store ? flux_motion_ensure_system(store, ctx) : NULL;
+	struct FluxMotionSystem *sys  = store ? flux_motion_ensuresystem(store, ctx) : NULL;
 	uint32_t                 pidx = 0;
 	FluxConnectedPrepared   *p
 	  = (sys && ctx && key && xent_node_valid(ctx, dest)) ? find_prepared(sys, key, &pidx) : NULL;
@@ -267,14 +267,14 @@ bool flux_motion_connected_start(
 	};
 	p->ghost_node = XENT_NODE_INVALID;
 	remove_prepared_at(sys, pidx);
-	FluxNodeData *dnd = flux_store_find(store, dest);
+	FluxNodeRec *dnd = flux_store_find(store, dest);
 	if (dnd) dnd->connected_hidden = true;
 	flight_add_coords(store, ctx, &f, coords, coord_count);
 	sys->flights [sys->flight_count++] = f;
 	return true;
 }
 
-bool flux_motion_tick_connected(struct FluxMotionSystem *sys, double now, bool animate) {
+bool flux_motion_tickconnected(struct FluxMotionSystem *sys, double now, bool animate) {
 	if (!sys) return false;
 	for (uint32_t i = 0; i < sys->prepared_count;)
 		if (now >= sys->prepared [i].expire_time) remove_prepared_at(sys, i);
@@ -315,9 +315,9 @@ collect_coords_for_flight(FluxStore *store, FluxEngine *eng, XentCtx *ctx, FluxC
 		  .pivot_x     = raw_cr.x,
 		  .pivot_y     = raw_cr.y,
 		};
-		flux_engine_push_transform(eng, &xf);
-		flux_engine_collect_subtree(eng, ctx, cn, 0.0f, 0.0f, true);
-		flux_engine_pop_transform(eng, xf.opacity < 0.9999f);
+		flux_engine_pushtransform(eng, &xf);
+		flux_engine_collectsubtree(eng, ctx, cn, 0.0f, 0.0f, true);
+		flux_engine_poptransform(eng, xf.opacity < 0.9999f);
 	}
 }
 
@@ -340,7 +340,7 @@ static void collect_one_flight(FluxStore *store, FluxEngine *eng, XentCtx *ctx, 
 	if (dip_z > 0.5f) {
 		float sh_x = cur_x - (cur_w - flux_motion_lerpf(f->src_rect.w, vis_dr.w, p)) * 0.5f;
 		float sh_y = cur_y - (cur_h - flux_motion_lerpf(f->src_rect.h, vis_dr.h, p)) * 0.5f;
-		flux_engine_push_shadow(eng, (FluxRect) {sh_x, sh_y, cur_w, cur_h}, dip_z, 1.0f, f->corner_radius);
+		flux_engine_pushshadow(eng, (FluxRect) {sh_x, sh_y, cur_w, cur_h}, dip_z, 1.0f, f->corner_radius);
 	}
 
 	if (f->ghost_node != XENT_NODE_INVALID
@@ -358,9 +358,9 @@ static void collect_one_flight(FluxStore *store, FluxEngine *eng, XentCtx *ctx, 
 		  .pivot_x     = f->src_raw_rect.x,
 		  .pivot_y     = f->src_raw_rect.y,
 		};
-		flux_engine_push_transform(eng, &src_xf);
-		flux_engine_collect_subtree(eng, ctx, f->ghost_node, 0.0f, 0.0f, true);
-		flux_engine_pop_transform(eng, src_xf.opacity < 0.9999f);
+		flux_engine_pushtransform(eng, &src_xf);
+		flux_engine_collectsubtree(eng, ctx, f->ghost_node, 0.0f, 0.0f, true);
+		flux_engine_poptransform(eng, src_xf.opacity < 0.9999f);
 	}
 
 	float             dst_op = (f->ghost_node != XENT_NODE_INVALID) ? p : 1.0f;
@@ -373,20 +373,20 @@ static void collect_one_flight(FluxStore *store, FluxEngine *eng, XentCtx *ctx, 
 	  .pivot_x     = raw_dr.x,
 	  .pivot_y     = raw_dr.y,
 	};
-	flux_engine_push_transform(eng, &dst_xf);
-	flux_engine_collect_subtree(eng, ctx, f->dest_node, 0.0f, 0.0f, true);
-	flux_engine_pop_transform(eng, dst_xf.opacity < 0.9999f);
+	flux_engine_pushtransform(eng, &dst_xf);
+	flux_engine_collectsubtree(eng, ctx, f->dest_node, 0.0f, 0.0f, true);
+	flux_engine_poptransform(eng, dst_xf.opacity < 0.9999f);
 	collect_coords_for_flight(store, eng, ctx, f, p);
 }
 
-void flux_motion_collect_connected(FluxStore *store, FluxEngine *eng, XentCtx *ctx, XentNodeId root) {
+void flux_motion_collectconnected(FluxStore *store, FluxEngine *eng, XentCtx *ctx, XentNodeId root) {
 	( void ) root;
 	struct FluxMotionSystem *sys = flux_store_motion(store);
 	if (!sys || sys->flight_count == 0u) return;
 	for (uint32_t i = 0; i < sys->flight_count; i++) collect_one_flight(store, eng, ctx, &sys->flights [i]);
 }
 
-void flux_motion_paint_shadow(FluxRenderCtx const *rc, FluxRenderCommand const *cmd) {
+void flux_motion_paintshadow(FluxRenderCtx const *rc, FluxRenderCommand const *cmd) {
 	if (!rc || !rc->d2d || !rc->brush || !cmd) return;
 	float z = cmd->scale_x;
 	float r = cmd->scale_y;
@@ -416,16 +416,16 @@ void flux_motion_paint_shadow(FluxRenderCtx const *rc, FluxRenderCommand const *
 	ID2D1RenderTarget_FillRoundedRectangle(FLUX_RT(rc), &amb_rr, ( ID2D1Brush * ) rc->brush);
 }
 
-void flux_motion_set_connected_key(FluxStore *store, XentNodeId node, char const *key, FluxConnectedCfg const *cfg) {
-	struct FluxMotionState *st = flux_motion_ensure_state(store, node);
+void flux_motion_setconnectedkey(FluxStore *store, XentNodeId node, char const *key, FluxConnectedCfg const *cfg) {
+	struct FluxMotionState *st = flux_motion_ensurestate(store, node);
 	if (!st) return;
 	free(st->connected_key);
 	st->connected_key = (key && *key) ? flux_str_dup(key) : NULL;
 	connected_cfg_resolve(cfg, &st->connected_cfg);
 }
 
-void flux_motion_set_connected_coord(FluxStore *store, XentNodeId node, char const *key) {
-	struct FluxMotionState *st = flux_motion_ensure_state(store, node);
+void flux_motion_setconnectedcoord(FluxStore *store, XentNodeId node, char const *key) {
+	struct FluxMotionState *st = flux_motion_ensurestate(store, node);
 	if (!st) return;
 	free(st->coord_key);
 	st->coord_key = (key && *key) ? flux_str_dup(key) : NULL;
@@ -437,7 +437,7 @@ static bool collect_coord_nodes(
 ) {
 	uint32_t n = 0;
 	for (uint32_t i = 0; i < count && n < max_out; i++) {
-		FluxNodeData *nd = flux_store_find(store, nodes [i]);
+		FluxNodeRec *nd = flux_store_find(store, nodes [i]);
 		if (nd
 		    && nd->motion
 		    && nd->motion->coord_key
@@ -449,22 +449,22 @@ static bool collect_coord_nodes(
 	return n > 0u;
 }
 
-void flux_motion_connected_on_destroy(FluxStore *store, XentCtx *ctx, XentNodeId node) {
-	FluxNodeData *nd = flux_store_find(store, node);
+void flux_motion_connectedondestroy(FluxStore *store, XentCtx *ctx, XentNodeId node) {
+	FluxNodeRec *nd = flux_store_find(store, node);
 	if (!nd || !nd->motion || !nd->motion->connected_key) return;
-	flux_motion_connected_prepare(store, ctx, nd->motion->connected_key, node, &nd->motion->connected_cfg);
+	flux_conn_prepare(store, ctx, nd->motion->connected_key, node, &nd->motion->connected_cfg);
 }
 
-bool flux_motion_connected_try_retire(FluxStore *store, XentCtx *ctx, XentNodeId node) {
+bool flux_motion_connectedtryretire(FluxStore *store, XentCtx *ctx, XentNodeId node) {
 	struct FluxMotionSystem *sys = flux_store_motion(store);
-	FluxNodeData            *nd  = flux_store_find(store, node);
+	FluxNodeRec             *nd  = flux_store_find(store, node);
 	if (!sys || !sys->anims_enabled || !nd || !nd->motion || !nd->motion->connected_key) return false;
 	FluxConnectedPrepared *p = find_prepared(sys, nd->motion->connected_key, NULL);
 	if (!p || p->ghost_node != XENT_NODE_INVALID) return false;
 	XentNodeId parent = xent_node_parent(ctx, node);
 	if (parent == XENT_NODE_INVALID || !xent_node_remove(ctx, parent, node)) return false;
 	p->ghost_node = node;
-	flux_motion_mark_subtree_retiring(store, ctx, node);
+	flux_motion_marksubtreeretiring(store, ctx, node);
 	return true;
 }
 
@@ -491,7 +491,7 @@ static bool subtree_push_children(
 	return true;
 }
 
-void flux_motion_connected_prepare_subtree(FluxStore *store, XentCtx *ctx, XentNodeId root) {
+void flux_motion_connectedpreparesubtree(FluxStore *store, XentCtx *ctx, XentNodeId root) {
 	if (!store || !ctx || root == XENT_NODE_INVALID || !xent_node_valid(ctx, root)) return;
 	XentNodeId  inline_buf [64];
 	XentNodeId *stack = inline_buf;
@@ -501,26 +501,24 @@ void flux_motion_connected_prepare_subtree(FluxStore *store, XentCtx *ctx, XentN
 	while (top > 0u) {
 		XentNodeId node = stack [--top];
 		( void ) subtree_push_children(ctx, &stack, &top, &cap, inline_buf, node);
-		FluxNodeData const *nd = flux_store_find(store, node);
+		FluxNodeRec const *nd = flux_store_find(store, node);
 		if (!nd || nd->retiring || !nd->motion || !nd->motion->connected_key) continue;
-		flux_motion_connected_on_destroy(store, ctx, node);
-		flux_motion_connected_try_retire(store, ctx, node);
+		flux_motion_connectedondestroy(store, ctx, node);
+		flux_motion_connectedtryretire(store, ctx, node);
 	}
 	if (stack != inline_buf) free(stack);
 }
 
-void flux_motion_connected_on_commit(
-  FluxStore *store, XentCtx *ctx, XentNodeId const *created, uint32_t created_count
-) {
+void flux_motion_connectedoncommit(FluxStore *store, XentCtx *ctx, XentNodeId const *created, uint32_t created_count) {
 	struct FluxMotionSystem *sys = flux_store_motion(store);
 	if (!sys || sys->prepared_count == 0u || !created || created_count == 0u) return;
 	for (uint32_t i = 0; i < created_count; i++) {
-		XentNodeId    node = created [i];
-		FluxNodeData *nd   = flux_store_find(store, node);
+		XentNodeId   node = created [i];
+		FluxNodeRec *nd   = flux_store_find(store, node);
 		if (!nd || !nd->motion || !nd->motion->connected_key) continue;
 		XentNodeId coords [16];
 		uint32_t   nc = 0;
 		collect_coord_nodes(store, ctx, created, created_count, nd->motion->connected_key, coords, 16u, &nc);
-		flux_motion_connected_start(store, ctx, nd->motion->connected_key, node, coords, nc);
+		flux_conn_start(store, ctx, nd->motion->connected_key, node, coords, nc);
 	}
 }

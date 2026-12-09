@@ -21,9 +21,9 @@ static bool flip_rec_button(
 		stroke = t->contrast.button_text;
 	}
 	float size = pressed ? 7.0f : 8.0f;
-	return flux_rec_fill_rounded(b, r, FLUX_CORNER_RADIUS, fill)
-	    && flux_rec_stroke_rounded(b, r, FLUX_CORNER_RADIUS - 0.5f, stroke, 1.0f)
-	    && flux_rec_arrow_wc(b, r, glyph, size, fg);
+	return flux_rec_fillrounded(b, r, FLUX_CORNER_RADIUS, fill)
+	    && flux_rec_strokerounded(b, r, FLUX_CORNER_RADIUS - 0.5f, stroke, 1.0f)
+	    && flux_rec_arrowwc(b, r, glyph, size, fg);
 }
 
 static bool flip_hit(FluxRenderSnap const *snap, FluxRect const *bounds, FluxRect const *r) {
@@ -53,14 +53,14 @@ static bool flip_rec_nav(
 	return flip_rec_button(b, t, &r, arrows [vertical][next], over, pressed);
 }
 
-XentDl *flux_flip_overlay_record(
+XentDl *flux_flip_overlayrecord(
   FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
 ) {
 	if (!state->enabled) return NULL;
 	FluxThemeColors const *t = flux_rec_theme(rc);
 	XentDlBuilder         *b = xent_dl_begin();
 	if (!b) return NULL;
-	bool ok       = !state->focused || flux_rec_focus_rect(b, t, bounds, FLUX_CORNER_RADIUS);
+	bool ok       = !state->focused || flux_rec_focusrect(b, t, bounds, FLUX_CORNER_RADIUS);
 	bool show_nav = snap->u.flip.buttons_alive || snap->hover_local_x >= 0.0f;
 	if (!show_nav) return flux_rec_finish(b, ok);
 	ok = ok && (!snap->u.flip.prev_enabled || flip_rec_nav(b, t, snap, bounds, false));

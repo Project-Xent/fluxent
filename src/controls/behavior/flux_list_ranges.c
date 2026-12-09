@@ -3,9 +3,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-void        flux_ranges_clear(FluxListViewData *ld) { ld->range_count = 0; }
+void        flux_ranges_clear(FluxListViewState *ld) { ld->range_count = 0; }
 
-static bool ranges_reserve(FluxListViewData *ld, int count) {
+static bool ranges_reserve(FluxListViewState *ld, int count) {
 	if (count <= ld->range_cap) return true;
 	int cap = ld->range_cap ? ld->range_cap * 2 : 8;
 	if (cap < count) cap = count;
@@ -16,13 +16,13 @@ static bool ranges_reserve(FluxListViewData *ld, int count) {
 	return true;
 }
 
-bool flux_ranges_contains(FluxListViewData const *ld, int index) {
+bool flux_ranges_contains(FluxListViewState const *ld, int index) {
 	for (int i = 0; i < ld->range_count; i++)
 		if (index >= ld->ranges [i].first && index <= ld->ranges [i].last) return true;
 	return false;
 }
 
-void flux_ranges_add(FluxListViewData *ld, int first, int last) {
+void flux_ranges_add(FluxListViewState *ld, int first, int last) {
 	if (!ranges_reserve(ld, ld->range_count + 1)) return;
 
 	int pos = 0;
@@ -43,7 +43,7 @@ void flux_ranges_add(FluxListViewData *ld, int first, int last) {
 	ld->range_count  += 1 - span;
 }
 
-static void ranges_split(FluxListViewData *ld, int i, int index) {
+static void ranges_split(FluxListViewState *ld, int i, int index) {
 	if (!ranges_reserve(ld, ld->range_count + 1)) return;
 	memmove(&ld->ranges [i + 1], &ld->ranges [i], sizeof(*ld->ranges) * ( size_t ) (ld->range_count - i));
 	ld->ranges [i].last      = index - 1;
@@ -51,7 +51,7 @@ static void ranges_split(FluxListViewData *ld, int i, int index) {
 	ld->range_count++;
 }
 
-void flux_ranges_remove(FluxListViewData *ld, int index) {
+void flux_ranges_remove(FluxListViewState *ld, int index) {
 	int i = 0;
 	while (i < ld->range_count && (index < ld->ranges [i].first || index > ld->ranges [i].last)) i++;
 	if (i == ld->range_count) return;
@@ -73,7 +73,7 @@ void flux_ranges_remove(FluxListViewData *ld, int index) {
 	ranges_split(ld, i, index);
 }
 
-void flux_ranges_cut(FluxListViewData *ld, int lo, int hi) {
+void flux_ranges_cut(FluxListViewState *ld, int lo, int hi) {
 	FluxListSelRange *r = ld->ranges;
 	int               n = ld->range_count, i = 0;
 	while (i < n && r [i].last < lo) i++;
@@ -90,7 +90,7 @@ void flux_ranges_cut(FluxListViewData *ld, int lo, int hi) {
 	ld->range_count -= j - i;
 }
 
-void flux_ranges_xor(FluxListViewData *ld, int lo, int hi) {
+void flux_ranges_xor(FluxListViewState *ld, int lo, int hi) {
 	int  at = lo, count = ld->range_count;
 	int *gaps = ( int * ) malloc(sizeof(int) * 2u * ( size_t ) (count + 1));
 	if (!gaps) return;

@@ -3,10 +3,10 @@
 #endif
 
 #include "compose/flux_visual_tree.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 #include "compose/flux_interop.h"
 
-#include "controls/data/flux_scroll_data.h"
+#include "controls/state/flux_scroll_state.h"
 #include "fluxent/flux_control_type.h"
 
 #include <cwinrt/cast.h>
@@ -43,7 +43,7 @@ struct FluxVisualTree {
 	FluxStore     *store;
 };
 
-FluxVisualTree *flux_visual_tree_create(FluxCompositor *c, WUC_Visual *root_parent) {
+FluxVisualTree *flux_visual_treecreate(FluxCompositor *c, WUC_Visual *root_parent) {
 	if (!c || !root_parent) return NULL;
 	WUC_Comp *comp = flux_compositor_comp(c);
 	if (!comp) return NULL;
@@ -129,11 +129,11 @@ static void tree_node_scroll(FluxVisualTree const *vt, XentNodeId node, float *s
 	*sx = 0.0f;
 	*sy = 0.0f;
 	if (!vt->store || flux_node_type(vt->store, node) != FLUX_CONTROL_SCROLL) return;
-	FluxNodeData   *nd = flux_store_find(vt->store, node);
-	FluxScrollData *sd = nd ? ( FluxScrollData * ) nd->component_data : NULL;
+	FluxNodeRec     *nd = flux_store_find(vt->store, node);
+	FluxScrollState *sd = nd ? ( FluxScrollState * ) nd->component_data : NULL;
 	if (!sd) return;
-	*sx = flux_scroll_off_x(sd);
-	*sy = flux_scroll_off_y(sd);
+	*sx = flux_scroll_offx(sd);
+	*sy = flux_scroll_offy(sd);
 }
 
 static void tree_clip_to_bounds(FluxVisualTree *vt, VisNode *vn) {
@@ -159,7 +159,7 @@ static WUC_Container *tree_child_parent(FluxVisualTree *vt, XentNodeId parent_no
 static void tree_make_holder(FluxVisualTree *vt, VisNode *vn) {
 	if (vn->holder) return;
 	if (FAILED(wuc_comp_create_container_visual(vt->c, &vn->holder))) return;
-	vn->holder_visual = flux_compose_as_visual(vn->holder);
+	vn->holder_visual = flux_compose_asvisual(vn->holder);
 	if (!vn->holder_visual) {
 		(( IUnknown * ) vn->holder)->lpVtbl->Release(( IUnknown * ) vn->holder);
 		vn->holder = NULL;
@@ -172,7 +172,7 @@ static bool tree_ensure_container(FluxVisualTree *vt, VisNode *vn, XentNodeId no
 	if (vn->in_use && vn->owner == node) return true;
 	if (vn->in_use) tree_evict(vt, vn);
 	if (FAILED(wuc_comp_create_container_visual(vt->c, &vn->container))) return false;
-	vn->visual = flux_compose_as_visual(vn->container);
+	vn->visual = flux_compose_asvisual(vn->container);
 	if (!vn->visual) {
 		(( IUnknown * ) vn->container)->lpVtbl->Release(( IUnknown * ) vn->container);
 		vn->container = NULL;
@@ -279,7 +279,7 @@ reconcile_push_children(ReconcileFrame **stack, uint32_t *top, uint32_t *cap, Xe
 	return true;
 }
 
-void flux_visual_tree_reconcile(FluxVisualTree *vt, XentCtx *ctx, FluxStore *store, XentNodeId root, float scale) {
+void flux_visual_treereconcile(FluxVisualTree *vt, XentCtx *ctx, FluxStore *store, XentNodeId root, float scale) {
 	if (!vt || !ctx || root == XENT_NODE_INVALID) return;
 	vt->ctx   = ctx;
 	vt->store = store;
@@ -343,7 +343,7 @@ static void tree_release_root(WUC_Container *root) {
 	(( IUnknown * ) root)->lpVtbl->Release(( IUnknown * ) root);
 }
 
-void flux_visual_tree_destroy(FluxVisualTree *vt) {
+void flux_visual_treedestroy(FluxVisualTree *vt) {
 	if (!vt) return;
 	for (uint32_t id = 0; id < vt->cap; id++) tree_release_node(&vt->nodes [id]);
 	if (vt->root) tree_release_root(vt->root);

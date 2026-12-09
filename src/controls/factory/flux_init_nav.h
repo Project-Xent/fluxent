@@ -2,8 +2,8 @@
 #define FLUX_INIT_NAV_H
 
 #include "fluxent/fluxent.h"
-#include "controls/data/flux_component_data.h"
-#include "store/flux_node_data.h"
+#include "controls/state/flux_component_state.h"
+#include "store/flux_node_rec.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -29,28 +29,28 @@ typedef struct FluxNavViewDesc {
 } FluxNavViewDesc;
 
 XentNodeId flux_nav_init(FluxNavViewDesc const *info);
-uint32_t   flux_nav_frame(XentCtx *ctx, FluxStore *store, XentNodeId node, FluxNodeData *nd);
+uint32_t   flux_nav_frame(XentCtx *ctx, FluxStore *store, XentNodeId node, FluxNodeRec *nd);
 
-bool       flux_nav_set_chrome(FluxStore *store, XentNodeId nav, uint32_t flags, char const *app_title);
+bool       flux_nav_setchrome(FluxStore *store, XentNodeId nav, uint32_t flags, char const *app_title);
 
-bool       flux_nav_reset_items(FluxStore *store, XentNodeId nav);
+bool       flux_nav_resetitems(FluxStore *store, XentNodeId nav);
 
-int        flux_nav_add_item(FluxStore *store, XentNodeId nav, char const *icon_name, char const *label);
+int        flux_nav_additem(FluxStore *store, XentNodeId nav, char const *icon_name, char const *label);
 
 int        flux_nav_addfooter(FluxStore *store, XentNodeId nav, char const *icon_name, char const *label);
 
 void       flux_nav_select(FluxStore *store, XentNodeId nav, int index);
 
-void       flux_nav_set_selected(FluxStore *store, XentNodeId nav, int index);
+void       flux_nav_setselected(FluxStore *store, XentNodeId nav, int index);
 
-void       flux_nav_set_pane_mode(FluxStore *store, XentNodeId nav, int pane_mode);
+void       flux_nav_setpanemode(FluxStore *store, XentNodeId nav, int pane_mode);
 
-XentNodeId flux_nav_content_node(FluxStore *store, XentNodeId nav);
+XentNodeId flux_nav_contentnode(FluxStore *store, XentNodeId nav);
 
-int        flux_nav_add_separator(FluxStore *store, XentNodeId nav);
+int        flux_nav_addseparator(FluxStore *store, XentNodeId nav);
 
-int        flux_nav_add_header(FluxStore *store, XentNodeId nav, char const *label);
-int        flux_nav_add_footer_header(FluxStore *store, XentNodeId nav, char const *label);
+int        flux_nav_addheader(FluxStore *store, XentNodeId nav, char const *label);
+int        flux_nav_addfooterheader(FluxStore *store, XentNodeId nav, char const *label);
 
 int flux_nav_addchild(FluxStore *store, XentNodeId nav, int parent_index, char const *icon_name, char const *label);
 
@@ -76,21 +76,21 @@ typedef struct FluxTabViewDesc {
 
 XentNodeId flux_tabs_init(FluxTabViewDesc const *info);
 
-int        flux_tabs_add_tab(
+int        flux_tabs_addtab(
   FluxStore *store, XentNodeId tabview, char const *icon_name, char const *label, XentNodeId *out_content
 );
 
-bool flux_tabs_set_items(
+bool flux_tabs_setitems(
   FluxStore *store, XentNodeId tabview, char const *const *icons, char const *const *labels, int count
 );
-bool flux_tabs_mount_items(
+bool flux_tabs_mountitems(
   FluxStore *store, XentNodeId tabview, char const *const *icons, char const *const *labels, int count, int selected,
   bool add_visible
 );
 
-XentNodeId flux_tabs_content_node(FluxStore *store, XentNodeId tabview);
+XentNodeId flux_tabs_contentnode(FluxStore *store, XentNodeId tabview);
 
-void       flux_tabs_sync_layout(FluxStore *store, XentNodeId tabview);
+void       flux_tabs_synclayout(FluxStore *store, XentNodeId tabview);
 
 void       flux_tabs_select(FluxStore *store, XentNodeId tabview, int index);
 
@@ -116,17 +116,17 @@ typedef struct FluxTitleBarDesc {
 
 XentNodeId flux_titlebar_init(FluxTitleBarDesc const *info);
 
-void       flux_titlebar_sync(XentCtx *ctx, XentNodeId node, struct FluxNodeData *nd);
-uint32_t   flux_titlebar_frame(XentCtx *ctx, FluxStore *store, XentNodeId node, struct FluxNodeData *nd);
+void       flux_titlebar_sync(XentCtx *ctx, XentNodeId node, struct FluxNodeRec *nd);
+uint32_t   flux_titlebar_frame(XentCtx *ctx, FluxStore *store, XentNodeId node, struct FluxNodeRec *nd);
 
-void       flux_titlebar_set_title(FluxStore *store, XentNodeId id, char const *title, char const *subtitle);
+void       flux_titlebar_settitle(FluxStore *store, XentNodeId id, char const *title, char const *subtitle);
 
-void       flux_titlebar_set_back(FluxStore *store, XentNodeId id, bool show, bool disabled);
+void       flux_titlebar_setback(FluxStore *store, XentNodeId id, bool show, bool disabled);
 
 void       flux_titlebar_settoggle(FluxStore *store, XentNodeId id, bool show);
 
-void       flux_titlebar_set_icon(FluxStore *store, XentNodeId id, char const *icon);
-void       flux_titlebar_set_window_integration(FluxStore *store, XentNodeId id, bool integrate);
+void       flux_titlebar_seticon(FluxStore *store, XentNodeId id, char const *icon);
+void       flux_titlebar_setwindowintegration(FluxStore *store, XentNodeId id, bool integrate);
 
 typedef struct FluxMenuBarDesc {
 	XentCtx    *ctx;
@@ -138,15 +138,13 @@ typedef struct FluxMenuBarDesc {
 } FluxMenuBarDesc;
 
 XentNodeId flux_menubar_init(FluxMenuBarDesc const *info);
-XentNodeId flux_menubar_content_node(FluxStore *store, XentNodeId bar);
+XentNodeId flux_menubar_contentnode(FluxStore *store, XentNodeId bar);
 
-FluxMenu  *flux_menubar_add_menu(FluxStore *store, XentNodeId bar, char const *title);
-void       flux_menubar_clear_menus(FluxStore *store, XentNodeId bar);
-bool       flux_menubar_add_menu_ref(
-  FluxStore *store, XentNodeId bar, char const *title, FluxMenu *flyout, XentNodeId source
-);
-char const *flux_menubar_item_access_key(FluxStore *store, XentNodeId node);
-XentNodeId  flux_cmdbar_access_source(FluxStore *store, XentNodeId node);
+FluxMenu  *flux_menubar_addmenu(FluxStore *store, XentNodeId bar, char const *title);
+void       flux_menubar_clearmenus(FluxStore *store, XentNodeId bar);
+bool flux_menubar_addmenuref(FluxStore *store, XentNodeId bar, char const *title, FluxMenu *flyout, XentNodeId source);
+char const *flux_menubar_itemaccesskey(FluxStore *store, XentNodeId node);
+XentNodeId  flux_cmdbar_accesssource(FluxStore *store, XentNodeId node);
 
 typedef struct FluxBreadcrumbBarDesc {
 	XentCtx           *ctx;
@@ -165,11 +163,11 @@ typedef struct FluxBreadcrumbBarDesc {
 
 XentNodeId flux_breadcrumb_init(FluxBreadcrumbBarDesc const *info);
 
-void       flux_breadcrumb_set_items(FluxStore *store, XentNodeId bar, char const *const *items, int count);
+void       flux_breadcrumb_setitems(FluxStore *store, XentNodeId bar, char const *const *items, int count);
 
-void       flux_breadcrumb_set_disabled(FluxStore *store, XentNodeId bar, bool disabled);
+void       flux_breadcrumb_setdisabled(FluxStore *store, XentNodeId bar, bool disabled);
 
-void       flux_breadcrumb_sync(XentCtx *ctx, XentNodeId bar, struct FluxNodeData *nd);
+void       flux_breadcrumb_sync(XentCtx *ctx, XentNodeId bar, struct FluxNodeRec *nd);
 
 typedef struct FluxSelectorBarDesc {
 	XentCtx    *ctx;
@@ -185,13 +183,13 @@ typedef struct FluxSelectorBarDesc {
 
 XentNodeId flux_selector_init(FluxSelectorBarDesc const *info);
 
-void       flux_selector_set_item(
+void       flux_selector_setitem(
   FluxStore *store, XentNodeId bar, int i, char const *text, uint32_t icon_glyph, bool disabled
 );
 
-void flux_selector_set_items(FluxStore *store, XentNodeId bar, XtkSelectorItem const *items, int count, int selected);
+void flux_selector_setitems(FluxStore *store, XentNodeId bar, XtkSelectorItem const *items, int count, int selected);
 
-void flux_selector_set_selected(FluxStore *store, XentNodeId bar, int index);
+void flux_selector_setselected(FluxStore *store, XentNodeId bar, int index);
 
 typedef struct FluxPagerDesc {
 	XentCtx                     *ctx;
@@ -213,13 +211,13 @@ typedef struct FluxPagerDesc {
 } FluxPagerDesc;
 
 XentNodeId flux_pager_init(FluxPagerDesc const *info);
-void       flux_pager_sync(XentNodeId node, struct FluxNodeData *nd);
-int        flux_pager_focus(struct FluxPagerData const *d, int *page);
+void       flux_pager_sync(XentNodeId node, struct FluxNodeRec *nd);
+int        flux_pager_focus(struct FluxPagerState const *d, int *page);
 
 void       flux_pager_configure(FluxStore *store, XentNodeId id, int count, int selected, int display_mode);
 void       flux_pager_setends(FluxStore *store, XentNodeId id, bool hide);
 
-void       flux_pager_set_selected(FluxStore *store, XentNodeId id, int index);
+void       flux_pager_setselected(FluxStore *store, XentNodeId id, int index);
 
 void       flux_pager_setbuttons(FluxStore *store, XentNodeId id, int first, int prev, int next, int last);
 void       flux_pager_settext(FluxStore *store, XentNodeId id, char const *prefix, char const *suffix);
@@ -236,10 +234,10 @@ typedef struct FluxPipsPagerDesc {
 XentNodeId flux_pips_init(FluxPipsPagerDesc const *info);
 
 void flux_pips_configure(FluxStore *store, XentNodeId pips, int count, int selected, int max_visible, int nav_vis);
-void flux_pips_set_vertical(FluxStore *store, XentNodeId pips, bool vertical);
-void flux_pips_set_count(FluxStore *store, XentNodeId pips, int count);
-void flux_pips_set_selected(FluxStore *store, XentNodeId pips, int selected);
-void flux_pips_set_max_visible(FluxStore *store, XentNodeId pips, int max_visible);
-void flux_pips_set_nav_visibility(FluxStore *store, XentNodeId pips, int nav_vis);
+void flux_pips_setvertical(FluxStore *store, XentNodeId pips, bool vertical);
+void flux_pips_setcount(FluxStore *store, XentNodeId pips, int count);
+void flux_pips_setselected(FluxStore *store, XentNodeId pips, int selected);
+void flux_pips_setmaxvisible(FluxStore *store, XentNodeId pips, int max_visible);
+void flux_pips_setnavvisibility(FluxStore *store, XentNodeId pips, int nav_vis);
 
 #endif

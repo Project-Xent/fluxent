@@ -271,7 +271,7 @@ static HRESULT dmanip_viewport_init(FluxDManipViewport *vp) {
 	return hr;
 }
 
-HRESULT flux_dmanip_viewport_create(FluxDManip *dm, FluxDManipViewport **out) {
+HRESULT flux_dmanip_viewportcreate(FluxDManip *dm, FluxDManipViewport **out) {
 	if (!out) return E_POINTER;
 	*out = NULL;
 	if (!dm || !dm->manager) return E_INVALIDARG;
@@ -281,7 +281,7 @@ HRESULT flux_dmanip_viewport_create(FluxDManip *dm, FluxDManipViewport **out) {
 
 	HRESULT hr = dmanip_viewport_init(vp);
 	if (FAILED(hr)) {
-		flux_dmanip_viewport_destroy(vp);
+		flux_dmanip_viewportdestroy(vp);
 		return hr;
 	}
 
@@ -307,7 +307,7 @@ static void dmanip_viewport_release_native(FluxDManipViewport *vp) {
 	if (vp->viewport) IDirectManipulationViewport_Release(vp->viewport);
 }
 
-void flux_dmanip_viewport_destroy(FluxDManipViewport *vp) {
+void flux_dmanip_viewportdestroy(FluxDManipViewport *vp) {
 	if (!vp) return;
 	dmanip_viewport_shutdown_native(vp);
 	dmanip_viewport_release_handler(vp);
@@ -316,7 +316,7 @@ void flux_dmanip_viewport_destroy(FluxDManipViewport *vp) {
 	free(vp);
 }
 
-void flux_dmanip_vp_setrect(FluxDManipViewport *vp, int x, int y, int w, int h) {
+void flux_dmanip_vpsetrect(FluxDManipViewport *vp, int x, int y, int w, int h) {
 	if (!vp || !vp->viewport || w <= 0 || h <= 0) return;
 	RECT    r  = {x, y, x + w, y + h};
 	HRESULT hr = IDirectManipulationViewport_SetViewportRect(vp->viewport, &r);
@@ -325,7 +325,7 @@ void flux_dmanip_vp_setrect(FluxDManipViewport *vp, int x, int y, int w, int h) 
 	}
 }
 
-void flux_dmanip_vp_setcontent(FluxDManipViewport *vp, int x, int w, int h) {
+void flux_dmanip_vpsetcontent(FluxDManipViewport *vp, int x, int w, int h) {
 	if (!vp || !vp->primary || w <= 0 || h <= 0) return;
 	if (x == vp->content_x && w == vp->content_w && h == vp->content_h) return;
 	RECT r = {x, 0, x + w, h};
@@ -336,13 +336,13 @@ void flux_dmanip_vp_setcontent(FluxDManipViewport *vp, int x, int w, int h) {
 	}
 }
 
-HRESULT flux_dmanip_vp_setcontact(FluxDManipViewport *vp, uint32_t pointer_id) {
+HRESULT flux_dmanip_vpsetcontact(FluxDManipViewport *vp, uint32_t pointer_id) {
 	if (!vp || !vp->viewport) return E_INVALIDARG;
 	if (!vp->enabled) return E_NOT_VALID_STATE;
 	return IDirectManipulationViewport_SetContact(vp->viewport, pointer_id);
 }
 
-void flux_dmanip_vp_setaxes(FluxDManipViewport *vp, bool x, bool y) {
+void flux_dmanip_vpsetaxes(FluxDManipViewport *vp, bool x, bool y) {
 	if (!vp || !vp->viewport || viewport_status_active(vp->status)) return;
 	DIRECTMANIPULATION_CONFIGURATION cfg
 	  = DIRECTMANIPULATION_CONFIGURATION_INTERACTION | DIRECTMANIPULATION_CONFIGURATION_TRANSLATION_INERTIA;
@@ -354,13 +354,13 @@ void flux_dmanip_vp_setaxes(FluxDManipViewport *vp, bool x, bool y) {
 	if (SUCCEEDED(IDirectManipulationViewport_ActivateConfiguration(vp->viewport, cfg))) vp->config = cfg;
 }
 
-void flux_dmanip_vp_onchange(FluxDManipViewport *vp, FluxDManipContentUpdatedFn cb, void *ctx) {
+void flux_dmanip_vponchange(FluxDManipViewport *vp, FluxDManipContentUpdatedFn cb, void *ctx) {
 	if (!vp) return;
 	vp->on_updated     = cb;
 	vp->on_updated_ctx = ctx;
 }
 
-void flux_dmanip_vp_sync(FluxDManipViewport *vp, float scroll_x, float scroll_y) {
+void flux_dmanip_vpsync(FluxDManipViewport *vp, float scroll_x, float scroll_y) {
 	if (!vp || !vp->primary) return;
 	if (vp->status == DIRECTMANIPULATION_RUNNING || vp->status == DIRECTMANIPULATION_INERTIA) return;
 	float s     = (vp->dpi_scale > 0.0f) ? vp->dpi_scale : 1.0f;
@@ -392,7 +392,7 @@ static void dmanip_apply_snap_y(FluxDManipViewport *vp, float interval) {
 	IDirectManipulationPrimaryContent_Release(pc);
 }
 
-void flux_dmanip_vp_setsnapy(FluxDManipViewport *vp, float interval) {
+void flux_dmanip_vpsetsnapy(FluxDManipViewport *vp, float interval) {
 	if (!vp || !vp->primary) return;
 	if (interval < 0.0f) interval = 0.0f;
 	if (interval == vp->snap_y) return;
@@ -400,7 +400,7 @@ void flux_dmanip_vp_setsnapy(FluxDManipViewport *vp, float interval) {
 	dmanip_apply_snap_y(vp, interval);
 }
 
-void flux_dmanip_vp_setdpi(FluxDManipViewport *vp, float scale) {
+void flux_dmanip_vpsetdpi(FluxDManipViewport *vp, float scale) {
 	if (!vp) return;
 	if (scale > 0.0f) vp->dpi_scale = scale;
 }

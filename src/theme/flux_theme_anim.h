@@ -44,7 +44,7 @@ FluxThemeTrack   flux_themeanim_track(int storyboard, int target, int transform,
 
 FluxThemeStagger flux_themeanim_stagger(int storyboard, int target, FluxThemeStagger fallback);
 
-double           flux_themeanim_stagger_delay(FluxThemeStagger const *s, uint32_t index);
+double           flux_themeanim_staggerdelay(FluxThemeStagger const *s, uint32_t index);
 
 float            flux_themeanim_progress(FluxThemeAnim const *a, double elapsed);
 

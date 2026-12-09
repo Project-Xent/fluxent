@@ -13,7 +13,7 @@ void               gallery_decl_update(void *model, XtkMsg msg) {
 	Model *m = ( Model * ) model;
 	gallery_model_update(m, msg);
 	if (msg.tag == MSG_BACKDROP) gallery_backdrop_apply(g_window, m->backdrop);
-	if (msg.tag == MSG_MOTION_REDUCED) flux_set_animations_override(m->motion_reduced_override);
+	if (msg.tag == MSG_MOTION_REDUCED) flux_anim_override(m->motion_reduced_override);
 }
 
 typedef XtkEl *(*GalleryPageFn)(XtkUi *ui, Model const *m);
@@ -59,6 +59,7 @@ static GalleryPageFn const k_page_fn [PAGE_COUNT] = {
   [PAGE_TOOLTIP]         = page_tooltip,
   [PAGE_IMAGE]           = page_image,
   [PAGE_PERSON_PICTURE]  = page_person_picture,
+  [PAGE_SHAPES]          = page_shapes,
   [PAGE_PAGER]           = page_pager,
   [PAGE_SPLIT_VIEW]      = page_split_view,
   [PAGE_NAVIGATION_VIEW] = page_navigation_view,
@@ -95,7 +96,7 @@ static XtkEl *page_view(XtkUi *ui, Model const *m) {
 XtkEl *gallery_decl_page_view(XtkUi *ui, void *model) {
 	Model               *m    = ( Model * ) model;
 	XtkNavPaneMode       mode = m->nav_style ? XTK_NAV_PANE_TOP : XTK_NAV_PANE_AUTO;
-	XtkNavTransitionKind tr   = xtk_nav_recommended_transition(m->prev_page, m->page, mode);
+	XtkNavTransitionKind tr   = xtk_nav_transition(m->prev_page, m->page, mode);
 	XtkEl               *page = xtk_keyed(
 	  ui, xtk_fmt(ui, "page-%d", m->page),
 	  xtk_scroll(

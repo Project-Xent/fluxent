@@ -5,9 +5,9 @@
 #include "controls/flux_module.h"
 #include "controls/factory/flux_init_nav.h"
 #include "popup/flux_menu_internal.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 
-#include "controls/data/flux_progress_data.h"
+#include "controls/state/flux_progress_state.h"
 
 #include <fluxent/flux_popup.h>
 
@@ -130,21 +130,21 @@ bool flux_uia_focusable(FluxUia const *self) {
 	if (!xent_sem_enabled(self->info.ctx, self->node)) return false;
 	if (s && s->focusable) return s->focusable(self->info.store, self->node, self->sub);
 	if (self->sub >= 0) return s && s->focused;
-	return xent_get_focusable(self->info.ctx, self->node);
+	return xent_focusable(self->info.ctx, self->node);
 }
 
-static XentNodeId uia_find_popup_focus(FluxUiaContext const *info, FluxNodeData const *nd) {
+static XentNodeId uia_find_popup_focus(FluxUiaContext const *info, FluxNodeRec const *nd) {
 	if (!nd || nd->uia_popup == XENT_NODE_INVALID) return XENT_NODE_INVALID;
-	FluxNodeData const *popup = flux_store_find(info->store, nd->uia_popup);
+	FluxNodeRec const *popup = flux_store_find(info->store, nd->uia_popup);
 	if (!popup || !popup->popup || !flux_popup_visible(popup->popup)) return XENT_NODE_INVALID;
-	return flux_uia_find_focused(info, nd->uia_popup);
+	return flux_uia_findfocused(info, nd->uia_popup);
 }
 
-XentNodeId flux_uia_find_focused(FluxUiaContext const *info, XentNodeId node) {
-	FluxNodeData *nd = info->store ? flux_store_find(info->store, node) : NULL;
+XentNodeId flux_uia_findfocused(FluxUiaContext const *info, XentNodeId node) {
+	FluxNodeRec *nd = info->store ? flux_store_find(info->store, node) : NULL;
 	if (nd && nd->state.focused) return node;
 	for (XentNodeId c = xent_node_first(info->ctx, node); c != XENT_NODE_INVALID; c = xent_node_next(info->ctx, c)) {
-		XentNodeId hit = flux_uia_find_focused(info, c);
+		XentNodeId hit = flux_uia_findfocused(info, c);
 		if (hit != XENT_NODE_INVALID) return hit;
 	}
 	return uia_find_popup_focus(info, nd);
@@ -168,8 +168,8 @@ static void prop_accelerator(FluxUia *self, int role, VARIANT *out) {
 
 static void prop_access_key(FluxUia *self, int role, VARIANT *out) {
 	( void ) role;
-	char const *key = self->sub < 0 ? flux_menubar_item_access_key(self->info.store, self->node) : NULL;
-	if (!key && self->sub < 0) key = flux_menu_row_access_key(self->info.store, self->node);
+	char const *key = self->sub < 0 ? flux_menubar_itemaccesskey(self->info.store, self->node) : NULL;
+	if (!key && self->sub < 0) key = flux_menu_rowaccesskey(self->info.store, self->node);
 	if (key) put_utf8(out, key);
 	else prop_app_text(self, FLUX_A11Y_ACCESS_KEY, out);
 }
@@ -263,7 +263,7 @@ static char const *prop_name_text(FluxUia *self, char *text, size_t size, UiaNam
 	return text;
 }
 
-char const *flux_uia_name_utf8(FluxUia *self, char *buf, size_t size) { return prop_name_text(self, buf, size, NULL); }
+char const *flux_uia_nameutf8(FluxUia *self, char *buf, size_t size) { return prop_name_text(self, buf, size, NULL); }
 
 static void prop_name(FluxUia *self, int role, VARIANT *out) {
 	( void ) role;
@@ -273,20 +273,20 @@ static void prop_name(FluxUia *self, int role, VARIANT *out) {
 }
 
 static XentNodeId prop_focus_owner(FluxUia const *self) {
-	FluxNodeData const *nd = flux_store_find(self->info.store, self->node);
-	XentNodeId          o  = nd && !nd->popup ? nd->uia_owner : XENT_NODE_INVALID;
+	FluxNodeRec const *nd = flux_store_find(self->info.store, self->node);
+	XentNodeId         o  = nd && !nd->popup ? nd->uia_owner : XENT_NODE_INVALID;
 	if (self->sub < 0 && o != XENT_NODE_INVALID && flux_uia_delegate(&self->info, o) == self->node) return o;
 	return self->node;
 }
 
 static void prop_has_focus(FluxUia *self, int role, VARIANT *out) {
 	( void ) role;
-	XentNodeId          at  = prop_focus_owner(self);
-	FluxNodeData const *nd  = flux_store_find(self->info.store, at);
-	FluxUiaSub const   *s   = self->sub >= 0 ? prop_sub(self) : NULL;
-	bool                on  = nd && nd->state.focused && GetFocus() == self->info.hwnd;
-	on                     &= flux_uia_delegate(&self->info, at) == self->node;
-	on                     &= self->sub >= 0 || flux_uia_focussub(&self->info, self->node) < 0;
+	XentNodeId         at  = prop_focus_owner(self);
+	FluxNodeRec const *nd  = flux_store_find(self->info.store, at);
+	FluxUiaSub const  *s   = self->sub >= 0 ? prop_sub(self) : NULL;
+	bool               on  = nd && nd->state.focused && GetFocus() == self->info.hwnd;
+	on                    &= flux_uia_delegate(&self->info, at) == self->node;
+	on                    &= self->sub >= 0 || flux_uia_focussub(&self->info, self->node) < 0;
 	put_bool(out, on && (self->sub < 0 || (s && s->focused && s->focused(self->info.store, self->node, self->sub))));
 }
 
@@ -304,11 +304,11 @@ static void prop_controller_for(FluxUia *self, int role, VARIANT *out) {
 	FluxUiaHooks const *h      = prop_hooks(self);
 	XentNodeId          target = self->sub < 0 && h && h->controls ? h->controls(self->info.store, self->node) : 0;
 	if (self->sub >= 0) return;
-	flux_uia_refs_prop(&self->info, self->node, FLUX_A11Y_CONTROLLED, target ? target : XENT_NODE_INVALID, out);
+	flux_uia_refsprop(&self->info, self->node, FLUX_A11Y_CONTROLLED, target ? target : XENT_NODE_INVALID, out);
 }
 
 static void prop_ref_list(FluxUia *self, int slot, VARIANT *out) {
-	if (self->sub < 0) flux_uia_refs_prop(&self->info, self->node, slot, XENT_NODE_INVALID, out);
+	if (self->sub < 0) flux_uia_refsprop(&self->info, self->node, slot, XENT_NODE_INVALID, out);
 }
 
 static void prop_described_by(FluxUia *self, int role, VARIANT *out) {
@@ -351,7 +351,7 @@ static void prop_localized_landmark(FluxUia *self, int role, VARIANT *out) {
 	else if (self->sub < 0 && h) put_wide(out, h->lmtype);
 }
 
-bool flux_uia_enabled_bool(FluxUia *self) {
+bool flux_uia_enabledbool(FluxUia *self) {
 	FluxUiaSub const *s  = self->sub >= 0 ? prop_sub(self) : NULL;
 	bool              on = xent_sem_enabled(self->info.ctx, self->node);
 	if (on && s && s->enabled) on = s->enabled(self->info.store, self->node, self->sub);
@@ -360,7 +360,7 @@ bool flux_uia_enabled_bool(FluxUia *self) {
 
 static void prop_enabled(FluxUia *self, int role, VARIANT *out) {
 	( void ) role;
-	put_bool(out, flux_uia_enabled_bool(self));
+	put_bool(out, flux_uia_enabledbool(self));
 }
 
 static void prop_automation_id(FluxUia *self, int role, VARIANT *out) {
@@ -406,9 +406,9 @@ static void prop_culture(FluxUia *self, int role, VARIANT *out) {
 }
 
 static bool prop_in_view(FluxUia const *self) {
-	FluxNodeData const *nd = flux_store_find(self->info.store, self->node);
+	FluxNodeRec const *nd = flux_store_find(self->info.store, self->node);
 	if (self->sub >= 0 || !nd || nd->component_type != FLUX_CONTROL_PROGRESS_RING) return true;
-	FluxProgressRingData const *ring = ( FluxProgressRingData const * ) nd->component_data;
+	FluxProgressRingState const *ring = ( FluxProgressRingState const * ) nd->component_data;
 	return !ring || !ring->inactive;
 }
 
@@ -561,8 +561,7 @@ static void prop_root(FluxUia *self, PROPERTYID id, VARIANT *out) {
 	POINT at     = {0, 0};
 	if (id == PROP_CONTROL_TYPE) put_i4(out, FLUX_UIA_WINDOW);
 	if (id == PROP_FRAMEWORK_ID) put_wide(out, FLUX_UIA_FRAMEWORK);
-	if (id == PROP_HAS_FOCUS && flux_uia_find_focused(&self->info, self->node) == XENT_NODE_INVALID)
-		put_bool(out, true);
+	if (id == PROP_HAS_FOCUS && flux_uia_findfocused(&self->info, self->node) == XENT_NODE_INVALID) put_bool(out, true);
 	if (id != PROP_CLICKABLE_POINT) return;
 	GetClientRect(self->info.hwnd, &client);
 	at = (POINT) {client.right / 2, client.bottom / 2};

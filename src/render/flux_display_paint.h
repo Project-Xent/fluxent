@@ -6,12 +6,12 @@
 
 typedef struct XtkBackend XtkBackend;
 
-void                      flux_display_paint_main(
+void                      flux_display_paintmain(
   FluxStore *store, XtkBackend *backend, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds,
   FluxControlState const *state
 );
 
-void flux_display_paint_overlay(
+void flux_display_paintoverlay(
   XtkBackend *backend, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds,
   FluxControlState const *state
 );

@@ -1,13 +1,13 @@
 #ifndef FLUX_CMDBAR_H
 #define FLUX_CMDBAR_H
 
-#include "controls/data/flux_cmdbar_data.h"
+#include "controls/state/flux_cmdbar_state.h"
 
 #include <stdbool.h>
 #include <stdint.h>
 
 typedef struct FluxControlEnv FluxControlEnv;
-typedef struct FluxNodeData   FluxNodeData;
+typedef struct FluxNodeRec    FluxNodeRec;
 
 XentNodeId                    flux_cmdbar_init(XentCtx *ctx, FluxStore *store, FluxControlEnv const *env);
 XentNodeId                    flux_appbar_init(XentCtx *ctx, FluxStore *store, FluxText *text, FluxAppBarKind kind);
@@ -15,7 +15,7 @@ void                          flux_cmdbar_retarget(XentCtx *ctx, FluxStore *stor
 void                          flux_appbar_retarget(XentCtx *ctx, FluxStore *store, XentNodeId node);
 XentNodeId                    flux_cmdbar_slot(FluxStore *store, XentNodeId bar, XentNodeId child);
 XentNodeId                    flux_cmdbar_content(FluxStore *store, XentNodeId bar);
-uint32_t                      flux_cmdbar_frame(XentCtx *ctx, FluxStore *store, XentNodeId node, FluxNodeData *nd);
+uint32_t                      flux_cmdbar_frame(XentCtx *ctx, FluxStore *store, XentNodeId node, FluxNodeRec *nd);
 bool                          flux_cmdovf_wheel(FluxStore *store, XentNodeId node, float delta, float *remaining);
 
 void                          flux_cmdbar_setopen(FluxStore *store, XentNodeId node, bool open);

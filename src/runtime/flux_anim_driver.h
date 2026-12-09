@@ -18,6 +18,6 @@ unsigned long flux_anim_now(void);
 
 void          flux_anim_presented(void);
 
-bool          flux_anim_take_presented(void);
+bool          flux_anim_takepresented(void);
 
 #endif

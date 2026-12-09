@@ -50,7 +50,7 @@ bool page_materials_build(PageBuild *b) {
 	page_header(
 	  b, parent, "Materials",
 	  "System backdrops (Mica, Mica Alt, Acrylic) applied to the real window. These are DWM "
-	  "materials: Fluxent asks for one, then keeps the client area transparent wherever nothing "
+	  "materials: FluXent asks for one, then keeps the client area transparent wherever nothing "
 	  "is painted."
 	);
 
@@ -70,7 +70,7 @@ bool page_materials_build(PageBuild *b) {
 	  b->txn, parent,
 	  "The backdrop belongs to the window, not to elements inside it: anything that paints an "
 	  "opaque background covers it. Requires Windows 11 22H2 (build 22621) or newer; below that "
-	  "Fluxent clamps the backdrop to None. Your choice is written to fluxent-gallery.ini under "
+	  "FluXent clamps the backdrop to None. Your choice is written to fluxent-gallery.ini under "
 	  "LOCALAPPDATA and restored on the next run.",
 	  12.0f, FLUX_FONT_REGULAR
 	);

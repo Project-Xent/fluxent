@@ -1,5 +1,5 @@
 #include "a11y/flux_uia_doc.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 
 #include <stdlib.h>
 
@@ -14,13 +14,13 @@ static ULONG STDMETHODCALLTYPE text_addref(ITextProvider2 *p) { return flux_uia_
 static ULONG STDMETHODCALLTYPE text_release(ITextProvider2 *p) { return flux_uia_release(text_self(p)); }
 
 static bool                    text_open(FluxUia *self, UiaDoc *doc) {
-	if (flux_uia_doc_open(&self->info, self->node, self->sub, doc)) return true;
-	flux_uia_doc_close(doc);
+	if (flux_uiadoc_open(&self->info, self->node, self->sub, doc)) return true;
+	flux_uiadoc_close(doc);
 	return false;
 }
 
 static ITextRangeProvider *text_range(FluxUia const *self, uint32_t start, uint32_t end) {
-	return flux_uia_range_new(&self->info, self->node, self->sub, start, end);
+	return flux_uia_rangenew(&self->info, self->node, self->sub, start, end);
 }
 
 static HRESULT text_one(FluxUia const *self, uint32_t start, uint32_t end, ITextRangeProvider **out) {
@@ -36,10 +36,10 @@ static HRESULT STDMETHODCALLTYPE text_selection(ITextProvider2 *p, SAFEARRAY **o
 	*out = NULL;
 	if (!text_open(self, &doc)) return UIA_E_ELEMENTNOTAVAILABLE;
 	ITextRangeProvider *one [1] = {NULL};
-	uint32_t            a = flux_uia_doc_to16(&doc, doc.view.sel_start), b = flux_uia_doc_to16(&doc, doc.view.sel_end);
+	uint32_t            a = flux_uiadoc_to16(&doc, doc.view.sel_start), b = flux_uiadoc_to16(&doc, doc.view.sel_end);
 	if (doc.view.selectable) one [0] = text_range(self, a, b);
-	flux_uia_doc_close(&doc);
-	*out = flux_uia_range_array(one, doc.view.selectable ? 1u : 0u);
+	flux_uiadoc_close(&doc);
+	*out = flux_uia_rangearray(one, doc.view.selectable ? 1u : 0u);
 	return *out ? S_OK : E_OUTOFMEMORY;
 }
 
@@ -52,10 +52,10 @@ static HRESULT STDMETHODCALLTYPE text_visible(ITextProvider2 *p, SAFEARRAY **out
 	ITextRangeProvider **all = ( ITextRangeProvider ** ) calloc(doc.nline, sizeof(*all));
 	uint32_t             n   = 0u;
 	for (uint32_t i = 0; all && i < doc.nline; i++)
-		if (flux_uia_doc_line_shown(&doc, i))
+		if (flux_uiadoc_lineshown(&doc, i))
 			all [n++] = text_range(self, doc.lines [i].start, doc.lines [i].start + doc.lines [i].length);
-	flux_uia_doc_close(&doc);
-	*out = flux_uia_range_array(all, n);
+	flux_uiadoc_close(&doc);
+	*out = flux_uia_rangearray(all, n);
 	free(all);
 	return *out ? S_OK : E_OUTOFMEMORY;
 }
@@ -76,8 +76,8 @@ static HRESULT STDMETHODCALLTYPE text_from_point(ITextProvider2 *p, struct UiaPo
 	if (!out) return E_POINTER;
 	*out = NULL;
 	if (!text_open(self, &doc)) return UIA_E_ELEMENTNOTAVAILABLE;
-	uint32_t at = flux_uia_doc_at(&doc, pt.x, pt.y);
-	flux_uia_doc_close(&doc);
+	uint32_t at = flux_uiadoc_at(&doc, pt.x, pt.y);
+	flux_uiadoc_close(&doc);
 	return text_one(self, at, at, out);
 }
 
@@ -88,7 +88,7 @@ static HRESULT STDMETHODCALLTYPE text_document(ITextProvider2 *p, ITextRangeProv
 	*out = NULL;
 	if (!text_open(self, &doc)) return UIA_E_ELEMENTNOTAVAILABLE;
 	uint32_t len = doc.len;
-	flux_uia_doc_close(&doc);
+	flux_uiadoc_close(&doc);
 	return text_one(self, 0u, len, out);
 }
 
@@ -99,7 +99,7 @@ static HRESULT STDMETHODCALLTYPE text_supported(ITextProvider2 *p, enum Supporte
 	*out = SupportedTextSelection_None;
 	if (!text_open(self, &doc)) return S_OK;
 	if (doc.view.selectable) *out = SupportedTextSelection_Single;
-	flux_uia_doc_close(&doc);
+	flux_uiadoc_close(&doc);
 	return S_OK;
 }
 
@@ -110,7 +110,7 @@ static HRESULT STDMETHODCALLTYPE text_from_annotation(
 }
 
 static bool text_focused(FluxUia const *self) {
-	FluxNodeData const *nd = flux_store_find(self->info.store, self->node);
+	FluxNodeRec const *nd = flux_store_find(self->info.store, self->node);
 	return nd && nd->state.focused && GetFocus() == self->info.hwnd;
 }
 
@@ -121,8 +121,8 @@ static HRESULT STDMETHODCALLTYPE text_caret(ITextProvider2 *p, BOOL *active, ITe
 	*out    = NULL;
 	*active = text_focused(self);
 	if (!text_open(self, &doc)) return UIA_E_ELEMENTNOTAVAILABLE;
-	uint32_t at = flux_uia_doc_to16(&doc, doc.view.sel_end);
-	flux_uia_doc_close(&doc);
+	uint32_t at = flux_uiadoc_to16(&doc, doc.view.sel_end);
+	flux_uiadoc_close(&doc);
 	return text_one(self, at, at, out);
 }
 

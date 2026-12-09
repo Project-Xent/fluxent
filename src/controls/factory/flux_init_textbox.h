@@ -2,7 +2,7 @@
 #define FLUX_INIT_TEXTBOX_H
 
 #include "fluxent/fluxent.h"
-#include "controls/data/flux_component_data.h"
+#include "controls/state/flux_component_state.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -49,15 +49,15 @@ XentNodeId flux_textbox_init(FluxTextBoxDesc const *info);
 
 void       flux_textbox_retarget(XentCtx *ctx, FluxStore *store, XentNodeId node);
 
-void       flux_textbox_sync_ime(FluxStore *store, XentNodeId node);
+void       flux_textbox_syncime(FluxStore *store, XentNodeId node);
 
 float      flux_textbox_wheel(FluxStore *store, XentNodeId node, float delta);
 
-XentNodeId flux_app_create_textbox(FluxAppTextBoxDesc const *info);
+XentNodeId flux_app_createtextbox(FluxAppTextBoxDesc const *info);
 
-XentNodeId flux_app_create_password(FluxAppTextBoxDesc const *info);
+XentNodeId flux_app_createpassword(FluxAppTextBoxDesc const *info);
 
-XentNodeId flux_app_create_number(FluxAppNumberBoxDesc const *info);
+XentNodeId flux_app_createnumber(FluxAppNumberBoxDesc const *info);
 
 XentNodeId flux_password_init(FluxTextBoxDesc const *info);
 

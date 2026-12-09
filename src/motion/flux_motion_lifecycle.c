@@ -25,7 +25,7 @@ typedef struct MotionSysInternals {
 	uint32_t                tracked_cap;
 } MotionSysInternals;
 
-struct FluxMotionSystem *flux_motion_system_create(FluxStore *store, XentCtx *ctx) {
+struct FluxMotionSystem *flux_motion_systemcreate(FluxStore *store, XentCtx *ctx) {
 	MotionSysInternals *sys = ( MotionSysInternals * ) calloc(1, sizeof(*sys));
 	if (!sys) return NULL;
 	sys->pub.store         = store;
@@ -35,14 +35,14 @@ struct FluxMotionSystem *flux_motion_system_create(FluxStore *store, XentCtx *ct
 	return &sys->pub;
 }
 
-struct FluxMotionSystem *flux_motion_ensure_system(FluxStore *store, XentCtx *ctx) {
+struct FluxMotionSystem *flux_motion_ensuresystem(FluxStore *store, XentCtx *ctx) {
 	if (!store) return NULL;
 	struct FluxMotionSystem *sys = flux_store_motion(store);
 	if (sys) {
 		if (ctx) sys->ctx = ctx;
 		return sys;
 	}
-	sys = flux_motion_system_create(store, ctx);
+	sys = flux_motion_systemcreate(store, ctx);
 	if (sys) flux_store_setmotion(store, sys);
 	return sys;
 }
@@ -64,7 +64,7 @@ static void drop_all_retiring(struct FluxMotionSystem *sys) {
 	sys->retiring_cap   = 0;
 }
 
-void flux_motion_system_destroy(struct FluxMotionSystem *sys) {
+void flux_motion_systemdestroy(struct FluxMotionSystem *sys) {
 	if (!sys) return;
 	MotionSysInternals *in = ( MotionSysInternals * ) sys;
 	drop_all_retiring(sys);
@@ -105,9 +105,9 @@ static bool track_node(struct FluxMotionSystem *sys, XentNodeId node) {
 	return true;
 }
 
-bool flux_motion_track_node(FluxStore *store, XentNodeId node) {
+bool flux_motion_tracknode(FluxStore *store, XentNodeId node) {
 	if (!store || node == XENT_NODE_INVALID) return false;
-	struct FluxMotionSystem *sys = flux_motion_ensure_system(store, flux_store_ctx(store));
+	struct FluxMotionSystem *sys = flux_motion_ensuresystem(store, flux_store_ctx(store));
 	return track_node(sys, node);
 }
 
@@ -131,11 +131,11 @@ static void remove_retiring_entry(struct FluxMotionSystem *sys, uint32_t i) {
 	sys->retiring_count--;
 }
 
-void flux_motion_on_node_removed(FluxStore *store, XentNodeId node) {
+void flux_motion_onnoderemoved(FluxStore *store, XentNodeId node) {
 	struct FluxMotionSystem *sys = flux_store_motion(store);
 	if (!sys || node == XENT_NODE_INVALID) return;
 	untrack_node(sys, node);
-	flux_motion_connected_drop_node(sys, node);
+	flux_motion_connecteddropnode(sys, node);
 	for (uint32_t i = 0; i < sys->retiring_count;) {
 		bool drop = sys->retiring [i].node == node || sys->retiring [i].parent == node;
 		if (drop) remove_retiring_entry(sys, i);
@@ -186,12 +186,12 @@ theme_resolve_timing(FluxThemeTransitionKind kind, bool is_exit, uint32_t idx, d
 	FluxThemeStagger sg   = flux_themeanim_stagger(
 	  sb, tgt, (FluxThemeStagger) {.valid = true, .delay_ms = 40.0, .maximum_ms = 240.0, .reduce = 0.85}
 	);
-	*delay = anim.delay + (is_exit ? 0.0 : flux_themeanim_stagger_delay(&sg, idx));
+	*delay = anim.delay + (is_exit ? 0.0 : flux_themeanim_staggerdelay(&sg, idx));
 	*dur   = anim.duration > 0.0 ? anim.duration : (is_exit ? 0.167 : 0.30);
 	*fy    = def_y;
 }
 
-static bool step_theme_enter(struct FluxMotionState *st, FluxNodeData *nd, double now, bool animate) {
+static bool step_theme_enter(struct FluxMotionState *st, FluxNodeRec *nd, double now, bool animate) {
 	FluxThemeEnterAnim *te = &st->theme_enter;
 	if (!te->active) return false;
 	double el      = now - te->start_time - te->delay;
@@ -261,9 +261,9 @@ static void check_reorder_delta(struct FluxMotionState *st, XentCtx *ctx, XentNo
 	};
 }
 
-void flux_motion_start_theme_enter(FluxStore *store, XentCtx *ctx, XentNodeId node, uint32_t sibling_index) {
-	struct FluxMotionSystem *sys = flux_motion_ensure_system(store, ctx);
-	FluxNodeData            *nd  = flux_store_find(store, node);
+void flux_motion_startthemeenter(FluxStore *store, XentCtx *ctx, XentNodeId node, uint32_t sibling_index) {
+	struct FluxMotionSystem *sys = flux_motion_ensuresystem(store, ctx);
+	FluxNodeRec             *nd  = flux_store_find(store, node);
 	if (!sys || !sys->anims_enabled || !nd || !nd->motion) return;
 	FluxThemeTransitionKind kind = nd->motion->enter_exit_kind;
 	if (kind == FLUX_THEME_TRANSITION_NONE || kind == FLUX_THEME_TRANSITION_REORDER) return;
@@ -286,8 +286,8 @@ void flux_motion_start_theme_enter(FluxStore *store, XentCtx *ctx, XentNodeId no
 	step_theme_enter(nd->motion, nd, now, true);
 }
 
-void flux_motion_set_theme_transition(FluxStore *store, XentNodeId node, FluxThemeTransitionKind kind) {
-	struct FluxMotionState *st = flux_motion_ensure_state(store, node);
+void flux_motion_setthemetransition(FluxStore *store, XentNodeId node, FluxThemeTransitionKind kind) {
+	struct FluxMotionState *st = flux_motion_ensurestate(store, node);
 	if (!st) return;
 	st->enter_exit_kind          = kind;
 	struct FluxMotionSystem *sys = flux_store_motion(store);
@@ -295,13 +295,13 @@ void flux_motion_set_theme_transition(FluxStore *store, XentNodeId node, FluxThe
 }
 
 static bool step_node_motion(struct FluxMotionSystem *sys, XentNodeId node, double now, bool animate) {
-	FluxNodeData *nd = flux_store_find(sys->store, node);
+	FluxNodeRec *nd = flux_store_find(sys->store, node);
 	if (!nd || !nd->motion) return false;
 	track_node(sys, node);
 	check_reorder_delta(nd->motion, sys->ctx, node, now, animate);
-	bool act  = flux_motion_step_implicit(nd->motion, nd, now, animate);
+	bool act  = flux_motion_stepimplicit(nd->motion, nd, now, animate);
 	act      |= step_theme_enter(nd->motion, nd, now, animate);
-	act      |= flux_motion_step_frame(nd->motion, nd, now, animate);
+	act      |= flux_motion_stepframe(nd->motion, nd, now, animate);
 	return act;
 }
 
@@ -339,18 +339,18 @@ static bool step_retiring_nodes(struct FluxMotionSystem *sys, double now, bool a
 }
 
 bool flux_motion_tick(FluxStore *store, XentCtx *ctx, double now_sec, bool animations_enabled) {
-	struct FluxMotionSystem *sys = flux_motion_ensure_system(store, ctx);
+	struct FluxMotionSystem *sys = flux_motion_ensuresystem(store, ctx);
 	if (!sys) return false;
 	sys->now            = now_sec;
 	sys->anims_enabled  = animations_enabled;
 
 	bool active         = step_tracked_nodes(sys, now_sec, animations_enabled);
 	active             |= step_retiring_nodes(sys, now_sec, animations_enabled);
-	active             |= flux_motion_tick_connected(sys, now_sec, animations_enabled);
+	active             |= flux_motion_tickconnected(sys, now_sec, animations_enabled);
 	return active;
 }
 
-bool flux_motion_retire_add(
+bool flux_motion_retireadd(
   struct FluxMotionSystem *sys, XentNodeId parent, XentNodeId node, bool below_live, double end_time
 ) {
 	if (!sys || node == XENT_NODE_INVALID) return false;
@@ -375,7 +375,7 @@ bool flux_motion_retire_add(
 	return true;
 }
 
-void flux_motion_retire_drop_parent(struct FluxMotionSystem *sys, XentNodeId parent) {
+void flux_motion_retiredropparent(struct FluxMotionSystem *sys, XentNodeId parent) {
 	if (!sys || parent == XENT_NODE_INVALID) return;
 	for (uint32_t i = 0; i < sys->retiring_count;) {
 		if (sys->retiring [i].parent != parent) {
@@ -393,27 +393,27 @@ static void push_subtree_children(XentCtx *ctx, XentNodeId n, XentNodeId stack [
 		stack [(*top)++] = c;
 }
 
-void flux_motion_mark_subtree_retiring(FluxStore *store, XentCtx *ctx, XentNodeId root) {
+void flux_motion_marksubtreeretiring(FluxStore *store, XentCtx *ctx, XentNodeId root) {
 	struct FluxInput *input = flux_store_input(store);
 	XentNodeId        stack [64];
 	uint32_t          top = 0;
 	if (root != XENT_NODE_INVALID) stack [top++] = root;
 	while (top > 0u) {
-		XentNodeId    n  = stack [--top];
-		FluxNodeData *nd = flux_store_find(store, n);
+		XentNodeId   n  = stack [--top];
+		FluxNodeRec *nd = flux_store_find(store, n);
 		if (nd) nd->retiring = true;
 		if (input) flux_input_dropnode(input, n);
 		push_subtree_children(ctx, n, stack, &top);
 	}
 }
 
-bool flux_motion_try_retire(FluxStore *store, XentCtx *ctx, XentNodeId node, XentNodeId parent) {
-	struct FluxMotionSystem *sys = flux_motion_ensure_system(store, ctx);
+bool flux_motion_tryretire(FluxStore *store, XentCtx *ctx, XentNodeId node, XentNodeId parent) {
+	struct FluxMotionSystem *sys = flux_motion_ensuresystem(store, ctx);
 	if (!sys || !sys->anims_enabled || node == XENT_NODE_INVALID || parent == XENT_NODE_INVALID) return false;
-	FluxNodeData *pnd = flux_store_find(store, parent);
-	FluxNodeData *nd  = flux_store_find(store, node);
+	FluxNodeRec *pnd = flux_store_find(store, parent);
+	FluxNodeRec *nd  = flux_store_find(store, node);
 	if (pnd && pnd->component_type == FLUX_CONTROL_FRAME && pnd->component_data) {
-		FluxFrameControlData *fd = ( FluxFrameControlData * ) pnd->component_data;
+		FluxFrameControlState *fd = ( FluxFrameControlState * ) pnd->component_data;
 		if (fd->transition == FLUX_NAV_TRANSITION_SUPPRESS) return false;
 		if (!xent_node_remove(ctx, parent, node)) return false;
 		if (fd->pending_outgoing != XENT_NODE_INVALID
@@ -439,11 +439,11 @@ bool flux_motion_try_retire(FluxStore *store, XentCtx *ctx, XentNodeId node, Xen
 	  .delay      = delay,
 	  .duration   = dur,
 	};
-	return flux_motion_retire_add(sys, parent, node, false, now + delay + dur);
+	return flux_motion_retireadd(sys, parent, node, false, now + delay + dur);
 }
 
-static void commit_frame_children(FluxStore *store, XentCtx *ctx, FluxNodeData *fnd) {
-	FluxFrameControlData *fd = ( FluxFrameControlData * ) fnd->component_data;
+static void commit_frame_children(FluxStore *store, XentCtx *ctx, FluxNodeRec *fnd) {
+	FluxFrameControlState *fd = ( FluxFrameControlState * ) fnd->component_data;
 	if (!fd) return;
 	XentNodeId first     = xent_node_first(ctx, fnd->node_id);
 	XentNodeId out       = fd->pending_outgoing;
@@ -463,7 +463,7 @@ static void commit_frame_children(FluxStore *store, XentCtx *ctx, FluxNodeData *
 		if (out != XENT_NODE_INVALID && xent_node_valid(ctx, out)) flux_tree_drop(store, out);
 		return;
 	}
-	flux_motion_start_frame_pair(store, ctx, fnd, out, first);
+	flux_motion_startframepair(store, ctx, fnd, out, first);
 }
 
 static uint32_t next_sibling_index(XentNodeId parent, XentNodeId *parents, uint32_t *counts, uint32_t *nparents) {
@@ -481,33 +481,33 @@ static uint32_t next_sibling_index(XentNodeId parent, XentNodeId *parents, uint3
 static void commit_created_node(
   struct FluxMotionSystem *sys, XentNodeId node, XentNodeId *parents, uint32_t *counts, uint32_t *nparents
 ) {
-	FluxNodeData *nd = flux_store_find(sys->store, node);
+	FluxNodeRec *nd = flux_store_find(sys->store, node);
 	if (!nd || !nd->motion) return;
 	track_node(sys, node);
-	flux_motion_sync_implicit(sys->store, node, nd, true);
+	flux_motion_syncimplicit(sys->store, node, nd, true);
 	if (nd->motion->enter_exit_kind == FLUX_THEME_TRANSITION_NONE) return;
 	XentNodeId p   = xent_node_parent(sys->ctx, node);
 	uint32_t   idx = next_sibling_index(p, parents, counts, nparents);
-	flux_motion_start_theme_enter(sys->store, sys->ctx, node, idx);
+	flux_motion_startthemeenter(sys->store, sys->ctx, node, idx);
 }
 
 void flux_motion_commit(FluxStore *store, XentCtx *ctx, XentNodeId const *created, uint32_t created_count) {
-	struct FluxMotionSystem *sys = flux_motion_ensure_system(store, ctx);
+	struct FluxMotionSystem *sys = flux_motion_ensuresystem(store, ctx);
 	if (!sys) return;
 
 	for (uint32_t i = 0; i < flux_store_nframe(store); i++) {
-		XentNodeId    fn = flux_store_frame(store, i);
-		FluxNodeData *nd = flux_store_find(store, fn);
+		XentNodeId   fn = flux_store_frame(store, i);
+		FluxNodeRec *nd = flux_store_find(store, fn);
 		if (nd && nd->component_type == FLUX_CONTROL_FRAME) commit_frame_children(store, ctx, nd);
 	}
 	XentNodeId parents [16];
 	uint32_t   counts [16];
 	uint32_t   nparents = 0;
 	for (uint32_t i = 0; i < created_count; i++) commit_created_node(sys, created [i], parents, counts, &nparents);
-	flux_motion_connected_on_commit(store, ctx, created, created_count);
+	flux_motion_connectedoncommit(store, ctx, created, created_count);
 }
 
-void flux_motion_collect_retiring(FluxStore *store, FluxEngine *eng, XentCtx *ctx, XentNodeId parent, bool above) {
+void flux_motion_collectretiring(FluxStore *store, FluxEngine *eng, XentCtx *ctx, XentNodeId parent, bool above) {
 	struct FluxMotionSystem *sys = flux_store_motion(store);
 	if (!sys || sys->retiring_count == 0u) return;
 	bool     want_below = !above;
@@ -523,9 +523,9 @@ void flux_motion_collect_retiring(FluxStore *store, FluxEngine *eng, XentCtx *ct
 		if (shifted) {
 			FluxRenderCommand xf
 			  = {.scale_x = 1.0f, .scale_y = 1.0f, .opacity = 1.0f, .translate_x = dx, .translate_y = dy};
-			flux_engine_push_transform(eng, &xf);
+			flux_engine_pushtransform(eng, &xf);
 		}
-		flux_engine_collect_subtree(eng, ctx, e->node, 0.0f, 0.0f, false);
-		if (shifted) flux_engine_pop_transform(eng, false);
+		flux_engine_collectsubtree(eng, ctx, e->node, 0.0f, 0.0f, false);
+		if (shifted) flux_engine_poptransform(eng, false);
 	}
 }

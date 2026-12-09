@@ -8,7 +8,7 @@
 #include "render/flux_shape_resource.h"
 
 #include <fluxent/flux_text.h>
-#include <controls/data/flux_text_data.h>
+#include <controls/state/flux_text_state.h>
 
 #include <math.h>
 #include <stdlib.h>
@@ -42,6 +42,9 @@ typedef struct FluxBackendXtkState {
 	bool                 clip_owned [FLUX_XTK_CLIP_CAP];
 	ID2D1Geometry       *clip_geometry [FLUX_XTK_CLIP_CAP];
 	uint32_t             clip_depth;
+	ID2D1PathGeometry   *cached_path;
+	uint32_t             cached_path_idx;
+	uint8_t              cached_fill_rule;
 	XtkBackend           backend;
 } FluxBackendXtkState;
 
@@ -150,7 +153,7 @@ static void xtk_draw_text(FluxBackendXtkState *S, XentDl const *list, XentDlCmd 
 	style.color       = xtk_color_to_flux(cmd->u.text.color);
 	if (cmd->u.text.font_len > 0u)
 		style.font_family = xent_dl_text(list, cmd->u.text.font_offset, cmd->u.text.font_len);
-	else if (cmd->u.text.flags & XENT_DL_TEXT_ICON) style.font_family = flux_icon_font_family();
+	else if (cmd->u.text.flags & XENT_DL_TEXT_ICON) style.font_family = flux_icon_fontfamily();
 	if (cmd->u.text.locale_len > 0u)
 		style.locale = xent_dl_text(list, cmd->u.text.locale_offset, cmd->u.text.locale_len);
 	else style.locale = S->rc->node_locale;
@@ -190,7 +193,7 @@ static bool xtk_fill_triangle(FluxBackendXtkState *S, XentDlCmd const *cmd) {
 	ID2D1GeometrySink_Close(sink);
 	ID2D1GeometrySink_Release(sink);
 
-	flux_set_brush(S->rc, xtk_color_to_flux(cmd->u.tri.color));
+	flux_setbrush(S->rc, xtk_color_to_flux(cmd->u.tri.color));
 	ID2D1RenderTarget_FillGeometry(FLUX_RT(S->rc), ( ID2D1Geometry * ) geo, ( ID2D1Brush * ) S->rc->brush, NULL);
 	ID2D1PathGeometry_Release(geo);
 	return true;
@@ -248,7 +251,7 @@ static ID2D1LinearGradientBrush *xtk_get_linear_brush(
 	D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES gp;
 	gp.startPoint                  = flux_point(x0, y0);
 	gp.endPoint                    = flux_point(x1, y1);
-	D2D1_BRUSH_PROPERTIES     bp   = flux_default_brush_props();
+	D2D1_BRUSH_PROPERTIES     bp   = flux_default_brushprops();
 	ID2D1LinearGradientBrush *grad = NULL;
 	ID2D1RenderTarget_CreateLinearGradientBrush(FLUX_RT(rc), &gp, &bp, collection, &grad);
 	ID2D1GradientStopCollection_Release(collection);
@@ -289,7 +292,7 @@ static bool xtk_fill_rect_linear(FluxBackendXtkState *S, XentDlCmd const *cmd) {
 	return true;
 }
 
-static D2D1_ELLIPSE xtk_ellipse(XentRect bounds) {
+static D2D1_ELLIPSE d2d_ellipse(XentRect bounds) {
 	return (D2D1_ELLIPSE) {
 	  {bounds.x + bounds.w * 0.5f, bounds.y + bounds.h * 0.5f},
       bounds.w * 0.5f, bounds.h * 0.5f
@@ -337,7 +340,7 @@ static bool xtk_push_clip_ellipse(FluxBackendXtkState *S, XentRect bounds) {
 	ID2D1Factory *factory = NULL;
 	ID2D1RenderTarget_GetFactory(FLUX_RT(S->rc), &factory);
 	if (!factory) return false;
-	D2D1_ELLIPSE          e   = xtk_ellipse(bounds);
+	D2D1_ELLIPSE          e   = d2d_ellipse(bounds);
 	ID2D1EllipseGeometry *geo = NULL;
 	HRESULT               hr  = ID2D1Factory_CreateEllipseGeometry(factory, &e, &geo);
 	ID2D1Factory_Release(factory);
@@ -488,7 +491,7 @@ static bool xtk_stroke_arc(FluxBackendXtkState *S, XentDlCmd const *cmd) {
 	ID2D1GeometrySink_EndFigure(sink, D2D1_FIGURE_END_OPEN);
 	ID2D1GeometrySink_Close(sink);
 	ID2D1GeometrySink_Release(sink);
-	flux_set_brush(S->rc, xtk_color_to_flux(cmd->u.arc.color));
+	flux_setbrush(S->rc, xtk_color_to_flux(cmd->u.arc.color));
 	ID2D1StrokeStyle *stroke_style = xtk_stroke_style_for_cap(factory, cmd->u.arc.cap);
 	ID2D1RenderTarget_DrawGeometry(
 	  FLUX_RT(S->rc), ( ID2D1Geometry * ) path, ( ID2D1Brush * ) S->rc->brush, cmd->u.arc.stroke_width, stroke_style
@@ -645,6 +648,203 @@ static ID2D1PathGeometry *xtk_down_chevron_path(FluxBackendXtkState *S, XentRect
 	return NULL;
 }
 
+static D2D1_CAP_STYLE xtk_d2d_cap(uint8_t c) {
+	switch (( XentStrokeCap ) c) {
+	case XENT_STROKE_CAP_ROUND    : return D2D1_CAP_STYLE_ROUND;
+	case XENT_STROKE_CAP_SQUARE   : return D2D1_CAP_STYLE_SQUARE;
+	case XENT_STROKE_CAP_TRIANGLE : return D2D1_CAP_STYLE_TRIANGLE;
+	default                       : return D2D1_CAP_STYLE_FLAT;
+	}
+}
+
+static D2D1_LINE_JOIN xtk_d2d_join(uint8_t j) {
+	switch (( XentStrokeJoin ) j) {
+	case XENT_STROKE_JOIN_BEVEL : return D2D1_LINE_JOIN_BEVEL;
+	case XENT_STROKE_JOIN_ROUND : return D2D1_LINE_JOIN_ROUND;
+	default                     : return D2D1_LINE_JOIN_MITER_OR_BEVEL;
+	}
+}
+
+static ID2D1StrokeStyle *xtk_create_path_stroke(ID2D1Factory *factory, XentDl const *list, XentDlCmd const *cmd) {
+	D2D1_STROKE_STYLE_PROPERTIES ssp = {0};
+	ssp.startCap                     = xtk_d2d_cap(cmd->u.path.start_cap);
+	ssp.endCap                       = xtk_d2d_cap(cmd->u.path.end_cap);
+	ssp.dashCap                      = xtk_d2d_cap(cmd->u.path.dash_cap);
+	ssp.lineJoin                     = xtk_d2d_join(cmd->u.path.join);
+	ssp.miterLimit                   = cmd->u.path.miter_limit >= 1.0f ? cmd->u.path.miter_limit : 1.0f;
+	ssp.dashStyle                    = cmd->u.path.ndash > 0u ? D2D1_DASH_STYLE_CUSTOM : D2D1_DASH_STYLE_SOLID;
+	ssp.dashOffset                   = cmd->u.path.dash_offset;
+	float const *dashes = cmd->u.path.ndash > 0u ? xent_dl_floats(list, cmd->u.path.dash_off, cmd->u.path.ndash) : NULL;
+	if (cmd->u.path.ndash > 0u && !dashes) return NULL;
+	ID2D1StrokeStyle *ss = NULL;
+	if (FAILED(ID2D1Factory_CreateStrokeStyle(factory, &ssp, dashes, cmd->u.path.ndash, &ss))) return NULL;
+	return ss;
+}
+
+static bool add_path_arc(ID2D1GeometrySink *sink, float const *f, D2D1_POINT_2F *cur) {
+	float rx = fabsf(f [0]), ry = fabsf(f [1]);
+	*cur = (D2D1_POINT_2F) {f [5], f [6]};
+	if (rx == 0.0f || ry == 0.0f) {
+		ID2D1GeometrySink_AddLine(sink, *cur);
+		return true;
+	}
+	D2D1_ARC_SEGMENT arc = {
+	  .point          = *cur,
+	  .size           = {rx, ry},
+	  .rotationAngle  = f [2],
+	  .sweepDirection = f [4] != 0.0f ? D2D1_SWEEP_DIRECTION_CLOCKWISE : D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
+	  .arcSize        = f [3] != 0.0f ? D2D1_ARC_SIZE_LARGE : D2D1_ARC_SIZE_SMALL,
+	};
+	ID2D1GeometrySink_AddArc(sink, &arc);
+	return true;
+}
+
+static bool add_path_curve(ID2D1GeometrySink *sink, uint8_t verb, float const *f, D2D1_POINT_2F *cur) {
+	if (verb == XENT_PATH_QUAD) {
+		D2D1_POINT_2F p1 = {cur->x + (2.0f / 3.0f) * (f [0] - cur->x), cur->y + (2.0f / 3.0f) * (f [1] - cur->y)};
+		D2D1_POINT_2F p2 = {f [2] + (2.0f / 3.0f) * (f [0] - f [2]), f [3] + (2.0f / 3.0f) * (f [1] - f [3])};
+		*cur             = (D2D1_POINT_2F) {f [2], f [3]};
+		ID2D1GeometrySink_AddBezier(sink, &(D2D1_BEZIER_SEGMENT) {p1, p2, *cur});
+		return true;
+	}
+	*cur                    = (D2D1_POINT_2F) {f [4], f [5]};
+	D2D1_BEZIER_SEGMENT bez = {
+	  {f [0], f [1]},
+      {f [2], f [3]},
+      *cur
+    };
+	ID2D1GeometrySink_AddBezier(sink, &bez);
+	return true;
+}
+
+static bool add_path_verb(
+  ID2D1GeometrySink *sink, uint8_t verb, float const *f, bool *in_fig, D2D1_POINT_2F *cur, D2D1_POINT_2F *fig_start
+) {
+	if (verb == XENT_PATH_MOVE) {
+		if (*in_fig) ID2D1GeometrySink_EndFigure(sink, D2D1_FIGURE_END_OPEN);
+		*cur       = (D2D1_POINT_2F) {f [0], f [1]};
+		*fig_start = *cur;
+		*in_fig    = true;
+		ID2D1GeometrySink_BeginFigure(sink, *cur, D2D1_FIGURE_BEGIN_FILLED);
+		return true;
+	}
+	if (verb == XENT_PATH_CLOSE) {
+		if (*in_fig) {
+			ID2D1GeometrySink_EndFigure(sink, D2D1_FIGURE_END_CLOSED);
+			*in_fig = false;
+			*cur    = *fig_start;
+		}
+		return true;
+	}
+	if (!*in_fig) return false;
+	if (verb == XENT_PATH_LINE) {
+		*cur = (D2D1_POINT_2F) {f [0], f [1]};
+		ID2D1GeometrySink_AddLine(sink, *cur);
+		return true;
+	}
+	if (verb == XENT_PATH_QUAD || verb == XENT_PATH_CUBIC) return add_path_curve(sink, verb, f, cur);
+	return verb == XENT_PATH_ARC && add_path_arc(sink, f, cur);
+}
+
+static bool fill_path_sink(
+  ID2D1GeometrySink *sink, uint8_t const *verbs, uint32_t nverb, float const *floats, uint32_t nfloat, uint8_t fill_rule
+) {
+	static uint8_t const kFloats [] = {0, 2, 2, 4, 6, 7, 0};
+	ID2D1GeometrySink_SetFillMode(
+	  sink, fill_rule == XENT_FILL_NONZERO ? D2D1_FILL_MODE_WINDING : D2D1_FILL_MODE_ALTERNATE
+	);
+	bool          in_fig = false;
+	D2D1_POINT_2F cur = {0.0f, 0.0f}, fig_start = {0.0f, 0.0f};
+	uint32_t      foff = 0u;
+	for (uint32_t i = 0u; i < nverb; i++) {
+		uint8_t  v  = verbs [i];
+		uint32_t nf = v <= XENT_PATH_CLOSE ? kFloats [v] : 0u;
+		if (nf > nfloat - foff || !add_path_verb(sink, v, floats + foff, &in_fig, &cur, &fig_start)) return false;
+		foff += nf;
+	}
+	if (in_fig) ID2D1GeometrySink_EndFigure(sink, D2D1_FIGURE_END_OPEN);
+	return true;
+}
+
+static ID2D1PathGeometry *
+get_path_geometry(FluxBackendXtkState *S, XentDl const *list, uint32_t path_idx, uint8_t fill_rule) {
+	if (S->cached_path && S->cached_path_idx == path_idx && S->cached_fill_rule == fill_rule) return S->cached_path;
+	if (S->cached_path) {
+		ID2D1PathGeometry_Release(S->cached_path);
+		S->cached_path = NULL;
+	}
+	uint8_t const *verbs  = NULL;
+	float const   *floats = NULL;
+	uint32_t       nverb = 0u, nfloat = 0u;
+	if (!xent_dl_pathdata(list, path_idx, &verbs, &nverb, &floats, &nfloat)) return NULL;
+	ID2D1GeometrySink *sink = NULL;
+	ID2D1PathGeometry *geo  = xtk_open_shape_path(S, &sink);
+	if (!geo) return NULL;
+	bool    ok = fill_path_sink(sink, verbs, nverb, floats, nfloat, fill_rule);
+	HRESULT hr = ok ? ID2D1GeometrySink_Close(sink) : E_FAIL;
+	ID2D1GeometrySink_Release(sink);
+	if (FAILED(hr)) {
+		ID2D1PathGeometry_Release(geo);
+		return NULL;
+	}
+	S->cached_path      = geo;
+	S->cached_path_idx  = path_idx;
+	S->cached_fill_rule = fill_rule;
+	return geo;
+}
+
+static ID2D1Brush *xtk_path_brush(FluxBackendXtkState *S, XentDl const *list, XentDlCmd const *cmd, bool is_grad) {
+	if (!is_grad) {
+		flux_setbrush(S->rc, xtk_color_to_flux(cmd->u.path.color));
+		return ( ID2D1Brush * ) S->rc->brush;
+	}
+	float const *gv = xent_dl_floats(list, cmd->u.path.grad_off, 6u);
+	if (!gv) return NULL;
+	return ( ID2D1Brush * ) xtk_get_linear_brush(
+	  S->rc, gv [0], gv [1], gv [2], gv [3], gv [4], gv [5], cmd->u.path.color, cmd->u.path.color2
+	);
+}
+
+static bool xtk_replay_path(FluxBackendXtkState *S, XentDl const *list, XentDlCmd const *cmd) {
+	bool is_fill = cmd->op == XENT_DL_FILLPATH || cmd->op == XENT_DL_FILLPATH_GRAD;
+	bool is_grad = cmd->op == XENT_DL_FILLPATH_GRAD || cmd->op == XENT_DL_STROKEPATH_GRAD;
+	if (!is_fill && cmd->u.path.stroke_width <= 0.0f) return true;
+	ID2D1PathGeometry *geo = get_path_geometry(S, list, cmd->u.path.path_idx, cmd->u.path.fill_rule);
+	if (!geo) return false;
+	ID2D1Brush *brush = xtk_path_brush(S, list, cmd, is_grad);
+	if (!brush) return false;
+	if (is_fill) {
+		ID2D1RenderTarget_FillGeometry(FLUX_RT(S->rc), ( ID2D1Geometry * ) geo, brush, NULL);
+		return true;
+	}
+	ID2D1Factory *factory = NULL;
+	ID2D1RenderTarget_GetFactory(FLUX_RT(S->rc), &factory);
+	if (!factory) return false;
+	ID2D1StrokeStyle *ss = xtk_create_path_stroke(factory, list, cmd);
+	ID2D1Factory_Release(factory);
+	if (!ss) return false;
+	ID2D1RenderTarget_DrawGeometry(FLUX_RT(S->rc), ( ID2D1Geometry * ) geo, brush, cmd->u.path.stroke_width, ss);
+	ID2D1StrokeStyle_Release(ss);
+	return true;
+}
+
+static bool xtk_replay_rrect_xy(FluxBackendXtkState *S, XentDlCmd const *cmd, bool stroke) {
+	if (stroke && cmd->u.geom.stroke_width <= 0.0f) return true;
+	flux_setbrush(S->rc, xtk_color_to_flux(cmd->u.geom.color));
+	D2D1_ROUNDED_RECT rr = {
+	  .rect    = {cmd->u.geom.rect.x, cmd->u.geom.rect.y, cmd->u.geom.rect.x + cmd->u.geom.rect.w,
+	              cmd->u.geom.rect.y + cmd->u.geom.rect.h},
+	  .radiusX = cmd->u.geom.radius,
+	  .radiusY = cmd->u.geom.radius_y,
+	};
+	if (stroke)
+		ID2D1RenderTarget_DrawRoundedRectangle(
+		  FLUX_RT(S->rc), &rr, ( ID2D1Brush * ) S->rc->brush, cmd->u.geom.stroke_width, NULL
+		);
+	else ID2D1RenderTarget_FillRoundedRectangle(FLUX_RT(S->rc), &rr, ( ID2D1Brush * ) S->rc->brush);
+	return true;
+}
+
 static bool xtk_fill_shape(FluxBackendXtkState *S, XentDlCmd const *cmd) {
 	ID2D1PathGeometry *geo;
 	switch (cmd->u.shape.shape) {
@@ -654,48 +854,52 @@ static bool xtk_fill_shape(FluxBackendXtkState *S, XentDlCmd const *cmd) {
 	default                            : return true;
 	}
 	if (!geo) return false;
-	flux_set_brush(S->rc, xtk_color_to_flux(cmd->u.shape.color));
+	flux_setbrush(S->rc, xtk_color_to_flux(cmd->u.shape.color));
 	ID2D1RenderTarget_FillGeometry(FLUX_RT(S->rc), ( ID2D1Geometry * ) geo, ( ID2D1Brush * ) S->rc->brush, NULL);
 	ID2D1PathGeometry_Release(geo);
 	return true;
 }
 
-static bool xtk_replay_cmd(FluxBackendXtkState *S, XentDl const *list, XentDlCmd const *cmd) {
-	if (!S->rc || !S->rc->d2d || !S->rc->brush) return false;
-
+static bool replay_rect_xy_or_grad(FluxBackendXtkState *S, XentDlCmd const *cmd, bool *handled) {
+	*handled = true;
 	switch (cmd->op) {
-	case XENT_DL_FILLRECT :
-		flux_fill_rect(
-		  S->rc, &(FluxRect) {cmd->u.geom.rect.x, cmd->u.geom.rect.y, cmd->u.geom.rect.w, cmd->u.geom.rect.h},
-		  xtk_color_to_flux(cmd->u.geom.color)
-		);
-		return true;
+	case XENT_DL_FILLRRECT_XY     : return xtk_replay_rrect_xy(S, cmd, false);
+	case XENT_DL_STROKERRECT_XY   : return xtk_replay_rrect_xy(S, cmd, true);
+	case XENT_DL_FILLRECT_GRAD    : return xtk_fill_rect_linear(S, cmd);
+	case XENT_DL_STROKERRECT_GRAD : return xtk_stroke_rounded_linear(S, cmd);
+	default                       : *handled = false; return true;
+	}
+}
+
+static bool replay_rect_cmd(FluxBackendXtkState *S, XentDlCmd const *cmd, bool *handled) {
+	*handled   = true;
+	FluxRect r = {cmd->u.geom.rect.x, cmd->u.geom.rect.y, cmd->u.geom.rect.w, cmd->u.geom.rect.h};
+	switch (cmd->op) {
+	case XENT_DL_FILLRECT : flux_fill_rect(S->rc, &r, xtk_color_to_flux(cmd->u.geom.color)); return true;
 	case XENT_DL_STROKERECT :
 		if (cmd->u.geom.stroke_width <= 0.0f) return true;
-		flux_set_brush(S->rc, xtk_color_to_flux(cmd->u.geom.color));
-		{
-			FluxRect    r  = {cmd->u.geom.rect.x, cmd->u.geom.rect.y, cmd->u.geom.rect.w, cmd->u.geom.rect.h};
-			D2D1_RECT_F dr = flux_d2d_rect(&r);
-			ID2D1RenderTarget_DrawRectangle(
-			  FLUX_RT(S->rc), &dr, ( ID2D1Brush * ) S->rc->brush, cmd->u.geom.stroke_width, NULL
-			);
-		}
+		flux_setbrush(S->rc, xtk_color_to_flux(cmd->u.geom.color));
+		D2D1_RECT_F dr = flux_d2d_rect(&r);
+		ID2D1RenderTarget_DrawRectangle(
+		  FLUX_RT(S->rc), &dr, ( ID2D1Brush * ) S->rc->brush, cmd->u.geom.stroke_width, NULL
+		);
 		return true;
 	case XENT_DL_FILLRRECT :
-		flux_fill_rounded_rect(
-		  S->rc, &(FluxRect) {cmd->u.geom.rect.x, cmd->u.geom.rect.y, cmd->u.geom.rect.w, cmd->u.geom.rect.h},
-		  cmd->u.geom.radius, xtk_color_to_flux(cmd->u.geom.color)
-		);
+		flux_fill_roundedrect(S->rc, &r, cmd->u.geom.radius, xtk_color_to_flux(cmd->u.geom.color));
 		return true;
 	case XENT_DL_STROKERRECT :
 		if (cmd->u.geom.stroke_width <= 0.0f) return true;
-		flux_draw_rounded_rect(
-		  S->rc, &(FluxRect) {cmd->u.geom.rect.x, cmd->u.geom.rect.y, cmd->u.geom.rect.w, cmd->u.geom.rect.h},
-		  cmd->u.geom.radius, xtk_color_to_flux(cmd->u.geom.color), cmd->u.geom.stroke_width
+		flux_draw_roundedrect(
+		  S->rc, &r, cmd->u.geom.radius, xtk_color_to_flux(cmd->u.geom.color), cmd->u.geom.stroke_width
 		);
 		return true;
-	case XENT_DL_DRAWTEXT         : xtk_draw_text(S, list, cmd); return true;
-	case XENT_DL_DRAWIMG          : xtk_draw_image(S, cmd); return true;
+	default : return replay_rect_xy_or_grad(S, cmd, handled);
+	}
+}
+
+static bool replay_state_cmd(FluxBackendXtkState *S, XentDlCmd const *cmd, bool *handled) {
+	*handled = true;
+	switch (cmd->op) {
 	case XENT_DL_PUSHCLIP_RECT    : return xtk_push_clip_rect(S, cmd->u.geom.rect);
 	case XENT_DL_PUSHCLIP_ELLIPSE : return xtk_push_clip_ellipse(S, cmd->u.ellipse.bounds);
 	case XENT_DL_PUSHCLIP_RRECT   : return xtk_push_clip_rounded(S, cmd->u.geom.rect, cmd->u.geom.radius);
@@ -705,53 +909,84 @@ static bool xtk_replay_cmd(FluxBackendXtkState *S, XentDl const *list, XentDlCmd
 		if (S->xform_depth == 0u) return false;
 		ID2D1RenderTarget_SetTransform(FLUX_RT(S->rc), &S->xform_stack [--S->xform_depth]);
 		return true;
-	case XENT_DL_PUSHOPACITY : {
+	default : *handled = false; return true;
+	}
+}
+
+static bool replay_ellipse_cmd(FluxBackendXtkState *S, XentDlCmd const *cmd, bool stroke) {
+	if (stroke && cmd->u.ellipse.stroke_width <= 0.0f) return true;
+	D2D1_ELLIPSE    e    = d2d_ellipse(cmd->u.ellipse.bounds);
+	FluxEllipseSpec spec = {e.point.x, e.point.y, e.radiusX, e.radiusY};
+	FluxColor       col  = xtk_color_to_flux(cmd->u.ellipse.color);
+	if (stroke) flux_stroke_ellipse(S->rc, &spec, col, cmd->u.ellipse.stroke_width);
+	else flux_fill_ellipse(S->rc, &spec, col);
+	return true;
+}
+
+static bool replay_vector_cmd(FluxBackendXtkState *S, XentDl const *list, XentDlCmd const *cmd) {
+	if (cmd->op >= XENT_DL_FILLPATH && cmd->op <= XENT_DL_STROKEPATH_GRAD) return xtk_replay_path(S, list, cmd);
+	switch (cmd->op) {
+	case XENT_DL_FILLELLIPSE   : return replay_ellipse_cmd(S, cmd, false);
+	case XENT_DL_STROKEELLIPSE : return replay_ellipse_cmd(S, cmd, true);
+	case XENT_DL_STROKEARC     : return xtk_stroke_arc(S, cmd);
+	case XENT_DL_STROKELINE :
+		if (cmd->u.line.stroke_width <= 0.0f) return true;
+		flux_draw_line(
+		  S->rc, &(FluxLineSpec) {cmd->u.line.x0, cmd->u.line.y0, cmd->u.line.x1, cmd->u.line.y1},
+		  xtk_color_to_flux(cmd->u.line.color), cmd->u.line.stroke_width
+		);
+		return true;
+	case XENT_DL_FILLSHAPE : return xtk_fill_shape(S, cmd);
+	case XENT_DL_FILLTRI   : return xtk_fill_triangle(S, cmd);
+	default                : return true;
+	}
+}
+
+static bool replay_cmd(FluxBackendXtkState *S, XentDl const *list, XentDlCmd const *cmd) {
+	if (!S->rc || !S->rc->d2d || !S->rc->brush) return false;
+	bool handled = false;
+	bool ok      = replay_rect_cmd(S, cmd, &handled);
+	if (handled) return ok;
+	ok = replay_state_cmd(S, cmd, &handled);
+	if (handled) return ok;
+	if (cmd->op == XENT_DL_PUSHOPACITY) {
 		D2D1_LAYER_PARAMETERS lp = xtk_layer_parameters();
 		lp.opacity               = cmd->u.opacity.opacity;
 		ID2D1RenderTarget_PushLayer(FLUX_RT(S->rc), &lp, NULL);
 		return true;
 	}
-	case XENT_DL_POPOPACITY  : ID2D1RenderTarget_PopLayer(FLUX_RT(S->rc)); return true;
-	case XENT_DL_FILLELLIPSE : {
-		D2D1_ELLIPSE    e    = xtk_ellipse(cmd->u.ellipse.bounds);
-		FluxEllipseSpec spec = {e.point.x, e.point.y, e.radiusX, e.radiusY};
-		flux_fill_ellipse(S->rc, &spec, xtk_color_to_flux(cmd->u.ellipse.color));
+	if (cmd->op == XENT_DL_POPOPACITY) {
+		ID2D1RenderTarget_PopLayer(FLUX_RT(S->rc));
 		return true;
 	}
-	case XENT_DL_STROKEELLIPSE : {
-		if (cmd->u.ellipse.stroke_width <= 0.0f) return true;
-		D2D1_ELLIPSE    e    = xtk_ellipse(cmd->u.ellipse.bounds);
-		FluxEllipseSpec spec = {e.point.x, e.point.y, e.radiusX, e.radiusY};
-		flux_stroke_ellipse(S->rc, &spec, xtk_color_to_flux(cmd->u.ellipse.color), cmd->u.ellipse.stroke_width);
+	if (cmd->op == XENT_DL_DRAWTEXT) {
+		xtk_draw_text(S, list, cmd);
 		return true;
 	}
-	case XENT_DL_STROKEARC : return xtk_stroke_arc(S, cmd);
-	case XENT_DL_STROKELINE :
-		if (cmd->u.line.stroke_width <= 0.0f) return true;
-		{
-			FluxLineSpec line = {cmd->u.line.x0, cmd->u.line.y0, cmd->u.line.x1, cmd->u.line.y1};
-			flux_draw_line(S->rc, &line, xtk_color_to_flux(cmd->u.line.color), cmd->u.line.stroke_width);
-		}
+	if (cmd->op == XENT_DL_DRAWIMG) {
+		xtk_draw_image(S, cmd);
 		return true;
-	case XENT_DL_FILLSHAPE        : return xtk_fill_shape(S, cmd);
-	case XENT_DL_FILLTRI          : return xtk_fill_triangle(S, cmd);
-	case XENT_DL_STROKERRECT_GRAD : return xtk_stroke_rounded_linear(S, cmd);
-	case XENT_DL_FILLRECT_GRAD    : return xtk_fill_rect_linear(S, cmd);
-	default                       : return true;
 	}
+	return replay_vector_cmd(S, list, cmd);
 }
 
-static bool xtk_replay_state(FluxBackendXtkState *S, XentDl const *list) {
+static bool replay_state(FluxBackendXtkState *S, XentDl const *list) {
 	if (!S || !S->rc || !S->rc->d2d || !S->rc->brush || !list) return false;
-	S->xform_depth = 0u;
-	S->clip_depth  = 0u;
+	S->xform_depth      = 0u;
+	S->clip_depth       = 0u;
+	S->cached_path      = NULL;
+	S->cached_path_idx  = 0u;
+	S->cached_fill_rule = 0u;
 
-	uint32_t count = xent_dl_ncmd(list);
-	bool     ok    = true;
+	uint32_t count      = xent_dl_ncmd(list);
+	bool     ok         = true;
 	for (uint32_t i = 0; i < count; ++i) {
 		XentDlCmd const *cmd = xent_dl_cmd(list, i);
-		if (!cmd) continue;
-		if (!xtk_replay_cmd(S, list, cmd)) ok = false;
+		if (cmd && !replay_cmd(S, list, cmd)) ok = false;
+	}
+	if (S->cached_path) {
+		ID2D1PathGeometry_Release(S->cached_path);
+		S->cached_path = NULL;
 	}
 	while (S->clip_depth > 0u) {
 		( void ) xtk_pop_clip(S);
@@ -765,14 +1000,14 @@ static bool xtk_replay_state(FluxBackendXtkState *S, XentDl const *list) {
 }
 
 static bool xtk_replay_display_list(XtkBackend *backend, XentDl const *list) {
-	return xtk_replay_state(xtk_state(backend), list);
+	return replay_state(xtk_state(backend), list);
 }
 
-bool flux_xtk_replay_rc(FluxRenderCtx const *rc, XentDl const *list) {
+bool flux_xtk_replayrc(FluxRenderCtx const *rc, XentDl const *list) {
 	FluxBackendXtkState S;
 	memset(&S, 0, sizeof(S));
 	S.rc = rc;
-	return xtk_replay_state(&S, list);
+	return replay_state(&S, list);
 }
 
 static void const *xtk_query_capability(XtkBackend *backend, XtkCapabilityId id) {
@@ -793,7 +1028,7 @@ static XtkBackendVtable const flux_xtk_backend_vtable = {
   .host                = xtk_backend_host,
 };
 
-XtkBackend *flux_xtk_backend_create(FluxBackendCtx *bctx, XtkHost *host) {
+XtkBackend *flux_xtk_backendcreate(FluxBackendCtx *bctx, XtkHost *host) {
 	if (!bctx || !host) return NULL;
 	FluxBackendXtkState *S = ( FluxBackendXtkState * ) calloc(1, sizeof(*S));
 	if (!S) return NULL;
@@ -809,7 +1044,7 @@ FluxBackendCtx *flux_xtk_backendctx(XtkBackend *backend) {
 	return S ? &S->bctx : NULL;
 }
 
-void flux_xtk_backend_destroy(XtkBackend *backend) {
+void flux_xtk_backenddestroy(XtkBackend *backend) {
 	FluxBackendXtkState *S = xtk_state(backend);
 	free(S);
 }

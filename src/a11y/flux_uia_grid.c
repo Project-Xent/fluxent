@@ -10,7 +10,7 @@ static FluxUiaSub const *uia_grid_sub(FluxUia const *self) {
 }
 
 static IRawElementProviderSimple *uia_grid_simple(FluxUia const *self, int sub) {
-	FluxUia *p = flux_uia_alloc_sub(&self->info, self->node, sub);
+	FluxUia *p = flux_uia_allocsub(&self->info, self->node, sub);
 	return p ? ( IRawElementProviderSimple * ) &p->lpVtblSimple : NULL;
 }
 
@@ -42,7 +42,7 @@ static ULONG STDMETHODCALLTYPE grid_release(IGridProvider *p) { return flux_uia_
 
 static int                     uia_grid_find(FluxUia const *self, int row, int col) {
 	int first = 0, last = -1, r = 0, c = 0;
-	if (!flux_uia_sub_range(&self->info, self->node, &first, &last)) return -1;
+	if (!flux_uia_subrange(&self->info, self->node, &first, &last)) return -1;
 	FluxUia probe = {.info = self->info, .node = self->node};
 	for (probe.sub = first; probe.sub <= last; probe.sub++)
 		if (uia_grid_cell(&probe, &r, &c) && r == row && c == col) return probe.sub;
@@ -159,7 +159,7 @@ static int uia_grid_base(FluxUia const *self) {
 static HRESULT STDMETHODCALLTYPE tbl_cols(ITableProvider *p, SAFEARRAY **out) {
 	FluxUia *self  = FLUX_UIA_SELF(p, lpVtblTable);
 	int      base  = uia_grid_base(self);
-	int      count = flux_uia_sub_heads(self) - base;
+	int      count = flux_uia_subheads(self) - base;
 	return uia_grid_run(self, FLUX_UIA_SUB_HEAD + base, count > 0 ? count : 0, out);
 }
 
@@ -202,7 +202,7 @@ static HRESULT STDMETHODCALLTYPE ti_cols(ITableItemProvider *p, SAFEARRAY **out)
 	FluxUia *self = FLUX_UIA_SELF(p, lpVtblTableItem);
 	int      row = 0, col = 0;
 	int      base = uia_grid_base(self);
-	bool     has  = uia_grid_cell(self, &row, &col) && base + col < flux_uia_sub_heads(self);
+	bool     has  = uia_grid_cell(self, &row, &col) && base + col < flux_uia_subheads(self);
 	return uia_grid_run(self, FLUX_UIA_SUB_HEAD + base + col, has ? 1 : 0, out);
 }
 

@@ -8,17 +8,17 @@ float flux_motion_bezier(float t, float x1, float y1, float x2, float y2) {
 	return flux_cubic_bezier(t, x1, y1, x2, y2);
 }
 
-float flux_motion_exp_in(float t, float exponent) {
+float flux_motion_expin(float t, float exponent) {
 	if (t <= 0.0f) return 0.0f;
 	if (t >= 1.0f) return 1.0f;
 	if (fabsf(exponent) < 1e-4f) return t;
 	return (expf(exponent * t) - 1.0f) / (expf(exponent) - 1.0f);
 }
 
-float flux_motion_exp_out(float t, float exponent) {
+float flux_motion_expout(float t, float exponent) {
 	if (t <= 0.0f) return 0.0f;
 	if (t >= 1.0f) return 1.0f;
-	return 1.0f - flux_motion_exp_in(1.0f - t, exponent);
+	return 1.0f - flux_motion_expin(1.0f - t, exponent);
 }
 
 float flux_motion_seg(double elapsed, double begin, double dur, float x1, float y1, float x2, float y2) {
@@ -30,17 +30,17 @@ float flux_motion_seg(double elapsed, double begin, double dur, float x1, float 
 
 float     flux_motion_lerpf(float a, float b, float t) { return a + (b - a) * t; }
 
-FluxColor flux_motion_lerp_rgb(FluxColor a, FluxColor b, float t) {
+FluxColor flux_motion_lerprgb(FluxColor a, FluxColor b, float t) {
 	if (t <= 0.0f) return a;
 	if (t >= 1.0f) return b;
-	return flux_anim_lerp_color(a, b, t);
+	return flux_anim_lerpcolor(a, b, t);
 }
 
 static bool float_same(float a, float b) { return fabsf(a - b) < 1e-4f; }
 
 static bool color_same(FluxColor a, FluxColor b) { return a.rgba == b.rgba; }
 
-void        flux_motion_tween_set(
+void        flux_motion_tweenset(
   FluxMotionTween *tw, float target, double now, double dur, float x1, float y1, float x2, float y2, bool animate
 ) {
 	if (!tw->initialized || !animate || dur <= 0.0) {
@@ -62,7 +62,7 @@ void        flux_motion_tween_set(
 	if (!tw->active) tw->current = target;
 }
 
-void flux_motion_color_set(FluxMotionColorTween *tw, FluxColor target, double now, double dur, bool animate) {
+void flux_motion_colorset(FluxMotionColorTween *tw, FluxColor target, double now, double dur, bool animate) {
 	if (!tw->initialized || !animate || dur <= 0.0) {
 		tw->start = tw->current = tw->target = target;
 		tw->initialized                      = true;
@@ -78,7 +78,7 @@ void flux_motion_color_set(FluxMotionColorTween *tw, FluxColor target, double no
 	if (!tw->active) tw->current = target;
 }
 
-bool flux_motion_tween_step(FluxMotionTween *tw, double now) {
+bool flux_motion_tweenstep(FluxMotionTween *tw, double now) {
 	if (!tw->active) return false;
 	double elapsed = now - tw->start_time;
 	if (elapsed <= 0.0) {
@@ -95,7 +95,7 @@ bool flux_motion_tween_step(FluxMotionTween *tw, double now) {
 	return true;
 }
 
-bool flux_motion_color_step(FluxMotionColorTween *tw, double now) {
+bool flux_motion_colorstep(FluxMotionColorTween *tw, double now) {
 	if (!tw->active) return false;
 	double elapsed = now - tw->start_time;
 	if (elapsed <= 0.0) {
@@ -107,6 +107,6 @@ bool flux_motion_color_step(FluxMotionColorTween *tw, double now) {
 		tw->active  = false;
 		return false;
 	}
-	tw->current = flux_motion_lerp_rgb(tw->start, tw->target, ( float ) (elapsed / tw->duration));
+	tw->current = flux_motion_lerprgb(tw->start, tw->target, ( float ) (elapsed / tw->duration));
 	return true;
 }

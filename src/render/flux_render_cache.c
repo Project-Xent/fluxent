@@ -91,7 +91,7 @@ static FluxCacheSlot *rc_find(FluxRenderCache *cache, uint64_t key) {
 	}
 }
 
-FluxRenderCache *flux_render_cache_create(uint32_t max_entries) {
+FluxRenderCache *flux_rcache_create(uint32_t max_entries) {
 	FluxRenderCache *cache = ( FluxRenderCache * ) calloc(1, sizeof(*cache));
 	if (!cache) return NULL;
 
@@ -108,7 +108,7 @@ FluxRenderCache *flux_render_cache_create(uint32_t max_entries) {
 	return cache;
 }
 
-void flux_render_cache_destroy(FluxRenderCache *cache) {
+void flux_rcache_destroy(FluxRenderCache *cache) {
 	if (!cache) return;
 	for (uint32_t i = 0; i < cache->capacity; i++)
 		if (cache->slots [i].tag == FLUX_RC_OCCUPIED) release_entry_resources(&cache->slots [i].entry);
@@ -120,7 +120,7 @@ void flux_rcache_begin(FluxRenderCache *cache) {
 	if (cache) cache->frame++;
 }
 
-FluxCacheEntry *flux_render_cache_get(FluxRenderCache *cache, uint64_t node_id) {
+FluxCacheEntry *flux_rcache_get(FluxRenderCache *cache, uint64_t node_id) {
 	if (!cache) return NULL;
 	FluxCacheSlot *s = rc_find(cache, node_id);
 	if (!s) return NULL;
@@ -166,7 +166,7 @@ FluxCacheEntry *flux_rcache_ensure(FluxRenderCache *cache, uint64_t node_id) {
 	return rc_insert_new_entry(cache, node_id);
 }
 
-void flux_render_cache_remove(FluxRenderCache *cache, uint64_t node_id) {
+void flux_rcache_remove(FluxRenderCache *cache, uint64_t node_id) {
 	if (!cache) return;
 	FluxCacheSlot *s = rc_find(cache, node_id);
 	if (!s) return;
@@ -214,7 +214,7 @@ void flux_rcache_evict(FluxRenderCache *cache, uint64_t age_threshold) {
 	}
 }
 
-bool flux_rcache_entry_animating(FluxCacheEntry const *entry) {
+bool flux_rcache_entryanimating(FluxCacheEntry const *entry) {
 	if (!entry) return false;
 	return entry->hover_anim.active
 	    || entry->press_anim.active

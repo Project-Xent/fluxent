@@ -2,12 +2,12 @@
 #include "a11y/flux_uia_object.h"
 #include "a11y/flux_uia_ids.h"
 #include "a11y/flux_uia_tree.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 #include "controls/flux_module.h"
 #include "bridge/flux_internal.h"
 
-#include "controls/data/flux_slider_data.h"
-#include "controls/data/flux_textbox_data.h"
+#include "controls/state/flux_slider_state.h"
+#include "controls/state/flux_textbox_state.h"
 #include "render/flux_slider_geom.h"
 #include "fluxent/flux_control_type.h"
 #include <fluxent/flux_input.h>
@@ -102,10 +102,10 @@ static const GUID Flux_IID_Text2 = {
 #define SELF_RANGE(p)  FLUX_UIA_SELF(p, lpVtblRange)
 #define SELF_VALUE(p)  FLUX_UIA_SELF(p, lpVtblValue)
 
-typedef struct FluxUiaControlInfo {
+typedef struct FluxUiaCtrlSpec {
 	int      control_type;
 	unsigned patterns;
-} FluxUiaControlInfo;
+} FluxUiaCtrlSpec;
 
 typedef struct UiaPatternSlot {
 	unsigned    bit;
@@ -136,14 +136,14 @@ static UiaPatternSlot const kUiaPatterns [] = {
   {FLUX_UIA_P_DROP,           10031, &Flux_IID_DropTarget,      offsetof(FluxUia, lpVtblDrop)      },
 };
 
-static FluxNodeData *uia_node_data(FluxUia const *self) {
+static FluxNodeRec *uia_node_data(FluxUia const *self) {
 	return self->info.store ? flux_store_find(self->info.store, self->node) : NULL;
 }
 
-static FluxSliderData const *uia_range_slider(FluxUia const *self) {
-	FluxNodeData *nd = uia_node_data(self);
+static FluxSliderState const *uia_range_slider(FluxUia const *self) {
+	FluxNodeRec *nd = uia_node_data(self);
 	if (!nd || nd->component_type != FLUX_CONTROL_SLIDER || !nd->component_data) return NULL;
-	FluxSliderData const *sd = ( FluxSliderData const * ) nd->component_data;
+	FluxSliderState const *sd = ( FluxSliderState const * ) nd->component_data;
 	return sd->is_range ? sd : NULL;
 }
 
@@ -157,31 +157,31 @@ static bool uia_sub_span(FluxUia const *self, int *first, int *last) {
 	return s && s->span && s->span(self->info.store, self->node, first, last) && *first <= *last;
 }
 
-int flux_uia_sub_heads(FluxUia const *self) {
+int flux_uia_subheads(FluxUia const *self) {
 	FluxUiaSub const *s = uia_sub(self);
 	return s && s->heads ? s->heads(self->info.store, self->node) : 0;
 }
 
-bool flux_uia_sub_range(FluxUiaContext const *info, XentNodeId node, int *first, int *last) {
+bool flux_uia_subrange(FluxUiaContext const *info, XentNodeId node, int *first, int *last) {
 	FluxUia probe = {.info = *info, .node = node, .sub = -1};
 	return uia_sub_span(&probe, first, last);
 }
 
-static FluxUiaControlInfo uia_sub_info(FluxUia const *self) {
-	FluxUiaSub const  *s    = uia_sub(self);
-	FluxUiaControlInfo info = {FLUX_UIA_CUSTOM, 0u};
+static FluxUiaCtrlSpec uia_sub_info(FluxUia const *self) {
+	FluxUiaSub const *s    = uia_sub(self);
+	FluxUiaCtrlSpec   info = {FLUX_UIA_CUSTOM, 0u};
 	if (s && s->kind) info.control_type = s->kind(self->info.store, self->node, self->sub, &info.patterns);
 	return info;
 }
 
-static FluxUiaControlInfo uia_control_info(FluxUia const *self) {
+static FluxUiaCtrlSpec uia_control_info(FluxUia const *self) {
 	if (self->sub >= 0) return uia_sub_info(self);
-	if (self->node == self->info.root) return (FluxUiaControlInfo) {FLUX_UIA_WINDOW, 0};
-	if (uia_range_slider(self)) return (FluxUiaControlInfo) {FLUX_UIA_GROUP, 0};
+	if (self->node == self->info.root) return (FluxUiaCtrlSpec) {FLUX_UIA_WINDOW, 0};
+	if (uia_range_slider(self)) return (FluxUiaCtrlSpec) {FLUX_UIA_GROUP, 0};
 	FluxUiaHooks const *h = flux_module_uia(self->info.store, self->node);
-	if (!h || h->role == 0) return (FluxUiaControlInfo) {FLUX_UIA_CUSTOM, 0};
+	if (!h || h->role == 0) return (FluxUiaCtrlSpec) {FLUX_UIA_CUSTOM, 0};
 	int role = h->role == FLUX_UIA_UNMAPPED ? 0 : h->role;
-	return (FluxUiaControlInfo) {role, flux_uia_patterns(&self->info, self->node)};
+	return (FluxUiaCtrlSpec) {role, flux_uia_patterns(&self->info, self->node)};
 }
 
 unsigned flux_uia_patterns(FluxUiaContext const *info, XentNodeId node) {
@@ -294,19 +294,19 @@ static IRawElementProviderFragment *uia_wrap(FluxUia *self, XentNodeId node) {
 	return p ? ( IRawElementProviderFragment * ) &p->lpVtblFragment : NULL;
 }
 
-FluxUia *flux_uia_alloc_sub(FluxUiaContext const *info, XentNodeId node, int sub) {
+FluxUia *flux_uia_allocsub(FluxUiaContext const *info, XentNodeId node, int sub) {
 	FluxUia *p = flux_uia_alloc(info, node);
 	if (p) p->sub = sub;
 	return p;
 }
 
 static IRawElementProviderFragment *uia_wrap_sub(FluxUia *self, int sub) {
-	FluxUia *p = flux_uia_alloc_sub(&self->info, self->node, sub);
+	FluxUia *p = flux_uia_allocsub(&self->info, self->node, sub);
 	return p ? ( IRawElementProviderFragment * ) &p->lpVtblFragment : NULL;
 }
 
 static int uia_sub_step(FluxUia *self, int step) {
-	int  first = 0, last = -1, heads = flux_uia_sub_heads(self);
+	int  first = 0, last = -1, heads = flux_uia_subheads(self);
 	bool span = uia_sub_span(self, &first, &last);
 	int  at   = self->sub + step;
 	if (self->sub >= FLUX_UIA_SUB_LONE) return -1;
@@ -340,7 +340,7 @@ static XentNodeId uia_navigate_target(FluxUia *self, enum NavigateDirection dir)
 
 static IRawElementProviderFragment *uia_navigate(FluxUia *self, enum NavigateDirection dir) {
 	if (self->sub >= 0) return uia_navigate_sub(self, dir);
-	int  first = 0, last = -1, heads = flux_uia_sub_heads(self);
+	int  first = 0, last = -1, heads = flux_uia_subheads(self);
 	bool span = uia_sub_span(self, &first, &last);
 	if (heads > 0 && dir == NavigateDirection_FirstChild) return uia_wrap_sub(self, FLUX_UIA_SUB_HEAD);
 	if (span && dir == NavigateDirection_FirstChild) return uia_wrap_sub(self, first);
@@ -374,7 +374,7 @@ static HRESULT STDMETHODCALLTYPE f_get_runtime_id(IRawElementProviderFragment *p
 
 static bool uia_popup_origin(FluxUiaContext const *info, XentNodeId node, POINT *origin) {
 	for (XentNodeId n = node; n != XENT_NODE_INVALID; n = xent_node_parent(info->ctx, n)) {
-		FluxNodeData const *nd = flux_store_find(info->store, n);
+		FluxNodeRec const *nd = flux_store_find(info->store, n);
 		if (!nd || !nd->popup) continue;
 		FluxPoint at = flux_popup_contentorigin(nd->popup);
 		*origin      = (POINT) {( LONG ) at.x, ( LONG ) at.y};
@@ -407,7 +407,7 @@ static void uia_sub_focus(FluxUia *self, FluxInput *input) {
 	FluxUiaSub const *s         = uia_sub(self);
 	XentNodeId        container = s && s->realized ? s->realized(self->info.store, self->node, self->sub) : 0;
 	if (container && container != XENT_NODE_INVALID) {
-		if (xent_get_focusable(self->info.ctx, container)) flux_input_setfocus(input, container, true);
+		if (xent_focusable(self->info.ctx, container)) flux_input_setfocus(input, container, true);
 		return;
 	}
 	if (!s || !s->focus || !flux_uia_focusable(self)) return;
@@ -417,7 +417,7 @@ static void uia_sub_focus(FluxUia *self, FluxInput *input) {
 
 static HRESULT STDMETHODCALLTYPE f_set_focus(IRawElementProviderFragment *p) {
 	FluxUia *self = SELF_FRAG(p);
-	flux_uia_dirty_node(&self->info, self->node, FLUX_UIA_DIRTY_PROPS | FLUX_UIA_DIRTY_PATTERN | FLUX_UIA_DIRTY_FOCUS);
+	flux_uia_dirtynode(&self->info, self->node, FLUX_UIA_DIRTY_PROPS | FLUX_UIA_DIRTY_PATTERN | FLUX_UIA_DIRTY_FOCUS);
 	FluxInput *input = flux_store_input(self->info.store);
 	if (!input || self->node == self->info.root) return S_OK;
 	if (self->sub >= 0) uia_sub_focus(self, input);
@@ -477,7 +477,7 @@ static int uia_focused_in_span(FluxUia const *self, FluxUiaSub const *s, int fir
 
 static int uia_focused_sub(FluxUia const *self) {
 	FluxUiaSub const *s     = uia_sub(self);
-	int               first = 0, last = -1, heads = flux_uia_sub_heads(self);
+	int               first = 0, last = -1, heads = flux_uia_subheads(self);
 	if (!s || !s->focused) return -1;
 	int focused = uia_focused_in_span(self, s, FLUX_UIA_SUB_HEAD, FLUX_UIA_SUB_HEAD + heads - 1);
 	if (focused >= 0) return focused;
@@ -488,7 +488,7 @@ static int uia_focused_sub(FluxUia const *self) {
 static HRESULT STDMETHODCALLTYPE r_get_focus(IRawElementProviderFragmentRoot *p, IRawElementProviderFragment **out) {
 	FluxUia *self = SELF_ROOT(p);
 	if (!out) return E_POINTER;
-	XentNodeId focused = flux_uia_delegate(&self->info, flux_uia_find_focused(&self->info, self->info.root));
+	XentNodeId focused = flux_uia_delegate(&self->info, flux_uia_findfocused(&self->info, self->info.root));
 	FluxUia    probe   = *self;
 	probe.node         = focused;
 	probe.sub          = -1;
@@ -510,8 +510,8 @@ void flux_uia_dirty(FluxUiaContext const *info) {
 	if (win) flux_window_redraw(win);
 }
 
-void flux_uia_dirty_node(FluxUiaContext const *info, XentNodeId node, uint8_t flags) {
-	if (info && info->store) flux_uia_mark_dirty(info->store, node, flags);
+void flux_uia_dirtynode(FluxUiaContext const *info, XentNodeId node, uint8_t flags) {
+	if (info && info->store) flux_uia_markdirty(info->store, node, flags);
 	flux_uia_dirty(info);
 }
 
@@ -519,7 +519,7 @@ HRESULT flux_uia_activate(FluxUia *self) {
 	if (!xent_sem_enabled(self->info.ctx, self->node)) return UIA_E_ELEMENTNOTENABLED;
 	XtkHost *host = flux_store_host(self->info.store);
 	if (!host) return UIA_E_INVALIDOPERATION;
-	flux_input_route_activation(host, self->info.store, self->node, XTK_EVENT_CAUSE_ACCESSIBILITY);
+	flux_input_routeactivation(host, self->info.store, self->node, XTK_EVENT_CAUSE_ACCESSIBILITY);
 	return S_OK;
 }
 
@@ -545,7 +545,7 @@ static HRESULT uia_hook_invoke(FluxUia *self, FluxUiaHooks const *h) {
 
 static HRESULT STDMETHODCALLTYPE inv_invoke(IInvokeProvider *p) {
 	FluxUia *self = SELF_INVOKE(p);
-	flux_uia_dirty_node(&self->info, self->node, FLUX_UIA_DIRTY_PROPS | FLUX_UIA_DIRTY_PATTERN | FLUX_UIA_DIRTY_TREE);
+	flux_uia_dirtynode(&self->info, self->node, FLUX_UIA_DIRTY_PROPS | FLUX_UIA_DIRTY_PATTERN | FLUX_UIA_DIRTY_TREE);
 	FluxUiaHooks const *h = self->sub < 0 ? flux_module_uia(self->info.store, self->node) : NULL;
 	if (h && h->invoke) return uia_hook_invoke(self, h);
 	return self->sub >= 0 ? uia_sub_invoke(self) : flux_uia_activate(self);
@@ -563,7 +563,7 @@ static ULONG STDMETHODCALLTYPE   tog_release(IToggleProvider *p) { return flux_u
 
 static HRESULT STDMETHODCALLTYPE tog_toggle(IToggleProvider *p) {
 	FluxUia *self = SELF_TOGGLE(p);
-	flux_uia_dirty_node(&self->info, self->node, FLUX_UIA_DIRTY_PROPS | FLUX_UIA_DIRTY_PATTERN | FLUX_UIA_DIRTY_TREE);
+	flux_uia_dirtynode(&self->info, self->node, FLUX_UIA_DIRTY_PROPS | FLUX_UIA_DIRTY_PATTERN | FLUX_UIA_DIRTY_TREE);
 	FluxUiaHooks const *h = self->sub < 0 ? flux_module_uia(self->info.store, self->node) : NULL;
 	if (!h || !h->toggle) return flux_uia_activate(self);
 	if (!xent_sem_enabled(self->info.ctx, self->node)) return UIA_E_ELEMENTNOTENABLED;
@@ -605,7 +605,7 @@ static HRESULT                   rng_get_component(IRangeValueProvider *p, doubl
 
 static HRESULT STDMETHODCALLTYPE rng_set_value(IRangeValueProvider *p, double value) {
 	FluxUia *self = SELF_RANGE(p);
-	flux_uia_dirty_node(&self->info, self->node, FLUX_UIA_DIRTY_PROPS | FLUX_UIA_DIRTY_PATTERN | FLUX_UIA_DIRTY_TREE);
+	flux_uia_dirtynode(&self->info, self->node, FLUX_UIA_DIRTY_PROPS | FLUX_UIA_DIRTY_PATTERN | FLUX_UIA_DIRTY_TREE);
 	if (!self->info.store || uia_range_is_readonly(self)) return UIA_E_INVALIDOPERATION;
 	if (!xent_sem_enabled(self->info.ctx, self->node)) return UIA_E_ELEMENTNOTENABLED;
 
@@ -703,14 +703,14 @@ static ULONG STDMETHODCALLTYPE val_release(IValueProvider *p) { return flux_uia_
 static char const             *uia_text_content(FluxUia *self) {
 	FluxUiaHooks const *h = flux_module_uia(self->info.store, self->node);
 	if (h && h->text) return h->text(self->info.store, self->node);
-	FluxNodeData *nd = uia_node_data(self);
+	FluxNodeRec *nd = uia_node_data(self);
 	if (!nd || !nd->component_data) return NULL;
 	if (nd->component_type == FLUX_CONTROL_PASSWORD_BOX) return "";
-	FluxTextBoxData const *tb = ( FluxTextBoxData const * ) nd->component_data;
+	FluxTextBoxState const *tb = ( FluxTextBoxState const * ) nd->component_data;
 	return tb->content;
 }
 
-char const *flux_uia_value_utf8(FluxUia *self) { return uia_text_content(self); }
+char const *flux_uia_valueutf8(FluxUia *self) { return uia_text_content(self); }
 
 static bool uia_value_is_picker(FluxUia const *self) {
 	FluxControlType     t = flux_node_type(self->info.store, self->node);
@@ -732,7 +732,7 @@ static HRESULT uia_apply_value(FluxUia const *self, FluxUiaHooks const *h, LPCWS
 
 static HRESULT STDMETHODCALLTYPE val_set_value(IValueProvider *p, LPCWSTR value) {
 	FluxUia *self = SELF_VALUE(p);
-	flux_uia_dirty_node(&self->info, self->node, FLUX_UIA_DIRTY_PROPS | FLUX_UIA_DIRTY_PATTERN | FLUX_UIA_DIRTY_TREE);
+	flux_uia_dirtynode(&self->info, self->node, FLUX_UIA_DIRTY_PROPS | FLUX_UIA_DIRTY_PATTERN | FLUX_UIA_DIRTY_TREE);
 	if (!self->info.store) return UIA_E_INVALIDOPERATION;
 	if (!xent_sem_enabled(self->info.ctx, self->node)) return UIA_E_ELEMENTNOTENABLED;
 	if (uia_value_is_picker(self)) return UIA_E_INVALIDOPERATION;
@@ -801,7 +801,7 @@ FluxUia *flux_uia_alloc(FluxUiaContext const *info, XentNodeId node) {
 	return p;
 }
 
-void *flux_uia_provider_create(FluxUiaContext const *info) {
+void *flux_uia_providercreate(FluxUiaContext const *info) {
 	if (!info || !info->ctx || info->root == XENT_NODE_INVALID) return NULL;
 	FluxUia *p = flux_uia_alloc(info, info->root);
 	return p ? &p->lpVtblSimple : NULL;
@@ -824,7 +824,7 @@ void flux_uia_raisefocus(FluxUiaContext const *info, XentNodeId node, int sub) {
 	if (flux_uia_delegate(info, node) != node) sub = -1;
 	node          = flux_uia_delegate(info, node);
 	XentNodeId at = flux_uia_visible(info, node);
-	FluxUia   *p  = sub >= 0 && at == node ? flux_uia_alloc_sub(info, node, sub) : flux_uia_alloc(info, at);
+	FluxUia   *p  = sub >= 0 && at == node ? flux_uia_allocsub(info, node, sub) : flux_uia_alloc(info, at);
 	if (!p) return;
 	UiaRaiseAutomationEvent(( IRawElementProviderSimple * ) &p->lpVtblSimple, FLUX_UIA_EVENT_FOCUS_CHANGED);
 	(( IUnknown * ) &p->lpVtblSimple)->lpVtbl->Release(( IUnknown * ) &p->lpVtblSimple);

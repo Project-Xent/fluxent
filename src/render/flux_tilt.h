@@ -1,7 +1,7 @@
 #ifndef FLUX_TILT_H
 #define FLUX_TILT_H
 
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 
 typedef struct FluxWindow FluxWindow;
 

@@ -170,9 +170,9 @@ static bool tb_draw_frame(
 	FluxThemeColors const *t = flux_rec_theme(rc);
 	if (t->contrast.active) {
 		float width = state->enabled && state->focused ? 2.0f : 1.0f;
-		return flux_rec_stroke_rounded(b, bounds, radius, tb_contrast_border(&t->contrast, state), width);
+		return flux_rec_strokerounded(b, bounds, radius, tb_contrast_border(&t->contrast, state), width);
 	}
-	if (!state->enabled) return flux_rec_stroke_rounded(b, bounds, radius, t->ctrl_stroke_default, 1.0f);
+	if (!state->enabled) return flux_rec_strokerounded(b, bounds, radius, t->ctrl_stroke_default, 1.0f);
 	bool ok = tb_elevation_border(b, rc, bounds, radius, state->focused);
 	if (ok && state->focused) ok = tb_focus_accent(b, rc, bounds, radius);
 	return ok;
@@ -203,10 +203,10 @@ static FluxColor tb_selection_fill(FluxThemeColors const *t, FluxRenderSnap cons
 static bool tb_draw_selected_rect(
   XentDlBuilder *b, TextboxTextDraw const *draw, FluxRect const *r, FluxColor fill, FluxContrastColors const *p
 ) {
-	if (!flux_rec_fill_rect(b, r, fill)) return false;
+	if (!flux_rec_fillrect(b, r, fill)) return false;
 	if (!p->active) return true;
 	if (!xent_dl_pushcliprect(b, flux_rec_xrect(r))) return false;
-	bool ok = flux_rec_text_ex(b, &draw->bounds, draw->content->content, &draw->style, p->highlight_text);
+	bool ok = flux_rec_textex(b, &draw->bounds, draw->content->content, &draw->style, p->highlight_text);
 	return xent_dl_popclip(b) && ok;
 }
 
@@ -273,13 +273,13 @@ static bool tb_draw_selection(
 	tb_selection_range(&q, snap, draw->content);
 
 	uint32_t total;
-	uint32_t count = flux_text_selection_for_height(&q, draw->bounds.h, &total);
+	uint32_t count = flux_text_selectionforheight(&q, draw->bounds.h, &total);
 	if (count == total) return tb_draw_selection_rects(b, rc, snap, draw, stack, count);
 	FluxRect *rects = calloc(total, sizeof(*rects));
 	if (!rects) return tb_draw_selection_rects(b, rc, snap, draw, stack, count);
 	q.out_rects = rects;
 	q.max_rects = total;
-	count       = flux_text_selection_for_height(&q, draw->bounds.h, &total);
+	count       = flux_text_selectionforheight(&q, draw->bounds.h, &total);
 	bool ok     = tb_draw_selection_rects(b, rc, snap, draw, rects, count);
 	free(rects);
 	return ok;
@@ -301,12 +301,12 @@ static bool tb_draw_composition_underline(
       content->composition_start_u16, comp_end, rects, 16
     };
 	uint32_t total;
-	uint32_t n = flux_text_selection_for_height(&q, draw->bounds.h, &total);
+	uint32_t n = flux_text_selectionforheight(&q, draw->bounds.h, &total);
 	for (uint32_t i = 0; i < n; i++) {
 		float lx0 = snap_text_x(snap, draw->area, rects [i].x, rects [i].w);
 		float ly  = draw->bounds.y + rects [i].y + rects [i].h;
 		float lx1 = lx0 + rects [i].w;
-		if (!flux_rec_line_h(b, lx0, lx1, ly - 0.5f, 1.0f, foreground)) return false;
+		if (!flux_rec_lineh(b, lx0, lx1, ly - 0.5f, 1.0f, foreground)) return false;
 	}
 	return true;
 }
@@ -347,7 +347,7 @@ static bool tb_caret_visible(FluxRenderCtx const *rc, FluxRenderSnap const *snap
 
 static void tb_reset_caret_blink(FluxRenderCtx const *rc, FluxRenderSnap const *snap) {
 	if (!rc || !rc->cache) return;
-	FluxCacheEntry *ce = flux_render_cache_get(rc->cache, snap->id);
+	FluxCacheEntry *ce = flux_rcache_get(rc->cache, snap->id);
 	if (ce) ce->caret_blink_initialized = false;
 }
 
@@ -399,7 +399,7 @@ static bool tb_draw_caret(
 	float                  caret_x = tb_clamp_caret_x(text_area, snap_text_x(snap, text_area, caret.x, 1.0f));
 	FluxThemeColors const *t       = flux_rec_theme(rc);
 	FluxRect               caret_r = {caret_x, caret_y, 1.0f, caret_h};
-	return flux_rec_fill_rect(b, &caret_r, t->text_primary);
+	return flux_rec_fillrect(b, &caret_r, t->text_primary);
 }
 
 static FluxColor tb_text_foreground(FluxThemeColors const *t, FluxRenderSnap const *snap, bool enabled) {
@@ -415,7 +415,7 @@ static bool tb_draw_edit_text(
 	FluxThemeColors const *t  = flux_rec_theme(rc);
 	FluxColor              fg = tb_text_foreground(t, snap, state->enabled);
 	if (!t->contrast.active && !tb_draw_selection(b, rc, snap, draw, state)) return false;
-	if (!flux_rec_text_ex(b, &draw->bounds, draw->content->content, &draw->style, fg)) return false;
+	if (!flux_rec_textex(b, &draw->bounds, draw->content->content, &draw->style, fg)) return false;
 	if (t->contrast.active && !tb_draw_selection(b, rc, snap, draw, state)) return false;
 	return tb_draw_composition_underline(b, rc, snap, draw, fg);
 }
@@ -427,7 +427,7 @@ static bool tb_draw_text_or_placeholder(
 	if (draw->content->has_text) return tb_draw_edit_text(b, rc, snap, draw, state);
 	FluxThemeColors const *t  = flux_rec_theme(rc);
 	FluxColor              ph = state->enabled ? t->text_secondary : t->text_disabled;
-	return flux_rec_text_ex(b, draw->area, snap->u.textbox.placeholder, &draw->style, ph);
+	return flux_rec_textex(b, draw->area, snap->u.textbox.placeholder, &draw->style, ph);
 }
 
 static bool tb_draw_content(
@@ -460,7 +460,7 @@ tb_draw_fill(FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxControlSta
 	FluxThemeColors const *t = flux_rec_theme(rc);
 	( void ) flux_rec_animstate(rc, snap, state, false);
 	FluxColor fill
-	  = t->contrast.active ? t->contrast.window : flux_input_fill_color(t, state->enabled, state->focused, hovered);
+	  = t->contrast.active ? t->contrast.window : flux_input_fillcolor(t, state->enabled, state->focused, hovered);
 	return flux_rec_tweenfill(rc, snap, fill);
 }
 
@@ -474,9 +474,9 @@ static FluxColor tb_helper_foreground(FluxThemeColors const *t, bool hovered, bo
 static bool tb_draw_helper_fill(
   XentDlBuilder *b, FluxRect const *btn, float radius, FluxThemeColors const *t, bool hovered, bool pressed
 ) {
-	if (t->contrast.active) return !pressed || flux_rec_fill_rounded(b, btn, radius, t->contrast.highlight);
-	if (pressed) return flux_rec_fill_rounded(b, btn, radius, t->ctrl_alt_fill_tertiary);
-	return !hovered || flux_rec_fill_rounded(b, btn, radius, t->ctrl_alt_fill_secondary);
+	if (t->contrast.active) return !pressed || flux_rec_fillrounded(b, btn, radius, t->contrast.highlight);
+	if (pressed) return flux_rec_fillrounded(b, btn, radius, t->ctrl_alt_fill_tertiary);
+	return !hovered || flux_rec_fillrounded(b, btn, radius, t->ctrl_alt_fill_secondary);
 }
 
 static bool tb_draw_delete(
@@ -494,7 +494,7 @@ static bool tb_draw_delete(
 	char const            *x  = "\xEE\xA2\x94";
 	FluxColor              ic = tb_helper_foreground(t, hovered, pressed);
 	if (ok)
-		ok = flux_rec_text_ex(
+		ok = flux_rec_textex(
 		  b, &btn, x,
 		  &(XentTextStyle) {
 			.font_size   = 12.0f,
@@ -502,7 +502,7 @@ static bool tb_draw_delete(
 			.h_align     = 1u,
 			.v_align     = 1u,
 			.flags       = XENT_DL_TEXT_ICON,
-			.font_family = flux_icon_font_family(),
+			.font_family = flux_icon_fontfamily(),
 		  },
 		  ic
 		);
@@ -514,11 +514,11 @@ static bool tb_draw_combo_overlay(
   FluxControlState const *state
 ) {
 	bool in_zone = snap->hover_local_x >= bounds->w - FLUX_COMBO_GLYPH_COL;
-	if (in_zone && !flux_rec_combo_overlay(b, flux_rec_theme(rc), bounds, state)) return false;
+	if (in_zone && !flux_rec_combooverlay(b, flux_rec_theme(rc), bounds, state)) return false;
 	FluxRect         glyph       = {bounds->x + bounds->w - 26.0f, bounds->y, 12.0f, bounds->h};
 	FluxControlState glyph_state = *state;
 	glyph_state.pressed          = false;
-	return flux_rec_combo_chevron(b, rc, snap->u.textbox.combo_owner, &glyph, &glyph_state);
+	return flux_rec_combochevron(b, rc, snap->u.textbox.combo_owner, &glyph, &glyph_state);
 }
 
 static bool tb_combo_bare(FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state) {
@@ -532,7 +532,7 @@ static bool tb_show_delete(FluxRenderSnap const *snap, FluxControlState const *s
 	return has_text && state->focused && state->enabled && !snap->u.textbox.edit.readonly;
 }
 
-bool flux_rec_textbox_frame(
+bool flux_rec_textboxframe(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds,
   FluxControlState const *state
 ) {
@@ -596,10 +596,10 @@ static bool password_record_reveal(
 	  .h_align     = 1u,
 	  .v_align     = 1u,
 	  .flags       = XENT_DL_TEXT_ICON,
-	  .font_family = flux_icon_font_family(),
+	  .font_family = flux_icon_fontfamily(),
 	};
 	FluxColor color = tb_helper_foreground(t, hovered, pressed);
-	return flux_rec_text_ex(b, &btn, "\xEF\x9E\x8D", &style, color);
+	return flux_rec_textex(b, &btn, "\xEF\x9E\x8D", &style, color);
 }
 
 bool flux_rec_password(
@@ -682,7 +682,7 @@ static bool nb_draw_inner_button(
 	r              = nb_inner(&r, (NbMargins) {0.0f, 1.0f, 1.0f, 1.0f});
 	FluxColor fill = state->enabled ? t->contrast.highlight : t->contrast.button_face;
 	if (r.w <= 0.0f || r.h <= 0.0f) return true;
-	return flux_rec_fill_rounded(b, &r, fmaxf(0.0f, radius - 1.0f), fill);
+	return flux_rec_fillrounded(b, &r, fmaxf(0.0f, radius - 1.0f), fill);
 }
 
 static bool nb_draw_icon(
@@ -690,7 +690,7 @@ static bool nb_draw_icon(
 ) {
 	FluxRect r = nb_inner(outer, margin);
 	if (r.w <= 0.0f || r.h <= 0.0f) return true;
-	return flux_rec_text_ex(
+	return flux_rec_textex(
 	  b, &r, icon_utf8,
 	  &(XentTextStyle) {
 		.font_size   = font_size,
@@ -698,7 +698,7 @@ static bool nb_draw_icon(
 		.h_align     = 1u,
 		.v_align     = 1u,
 		.flags       = XENT_DL_TEXT_ICON,
-		.font_family = flux_icon_font_family(),
+		.font_family = flux_icon_fontfamily(),
 	  },
 	  color
 	);

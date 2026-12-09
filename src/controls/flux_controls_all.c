@@ -97,6 +97,12 @@ void flux_controls_all(void) {
 	  &flux_ctrl_navslot,
 	  &flux_ctrl_frame,
 	  &flux_ctrl_fonticon,
+	  &flux_ctrl_rectangle,
+	  &flux_ctrl_ellipse,
+	  &flux_ctrl_line,
+	  &flux_ctrl_polyline,
+	  &flux_ctrl_polygon,
+	  &flux_ctrl_path,
 	};
 	for (unsigned i = 0; i < sizeof(all) / sizeof(all [0]); i++) flux_controls_use(all [i]);
 }

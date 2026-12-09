@@ -79,20 +79,20 @@ typedef struct FluxRenderBrushRequest {
 	ID2D1SolidColorBrush **slot;
 } FluxRenderBrushRequest;
 
-FluxRenderCache *flux_render_cache_create(uint32_t max_entries);
+FluxRenderCache *flux_rcache_create(uint32_t max_entries);
 
-void             flux_render_cache_destroy(FluxRenderCache *cache);
+void             flux_rcache_destroy(FluxRenderCache *cache);
 
 void             flux_rcache_begin(FluxRenderCache *cache);
 
-FluxCacheEntry  *flux_render_cache_get(FluxRenderCache *cache, uint64_t node_id);
+FluxCacheEntry  *flux_rcache_get(FluxRenderCache *cache, uint64_t node_id);
 
 FluxCacheEntry  *flux_rcache_ensure(FluxRenderCache *cache, uint64_t node_id);
 
-void             flux_render_cache_remove(FluxRenderCache *cache, uint64_t node_id);
+void             flux_rcache_remove(FluxRenderCache *cache, uint64_t node_id);
 
 void             flux_rcache_evict(FluxRenderCache *cache, uint64_t age_threshold);
 
-bool             flux_rcache_entry_animating(FluxCacheEntry const *entry);
+bool             flux_rcache_entryanimating(FluxCacheEntry const *entry);
 
 #endif

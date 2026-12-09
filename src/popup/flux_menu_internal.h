@@ -131,7 +131,7 @@ void        open_submenu(FluxMenu *m, int idx, bool focus_first);
 void        activate_item(FluxMenu *m, int idx);
 
 void        menu_rows_layout(FluxMenu *m);
-char const *flux_menu_row_access_key(FluxStore *store, XentNodeId node);
-bool        flux_menu_row_access_invoke(FluxStore *store, XentNodeId node);
+char const *flux_menu_rowaccesskey(FluxStore *store, XentNodeId node);
+bool        flux_menu_rowaccessinvoke(FluxStore *store, XentNodeId node);
 
 #endif

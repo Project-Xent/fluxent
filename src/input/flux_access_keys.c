@@ -46,7 +46,7 @@ static bool keys_printable_key(FluxKey key) {
 	return ( unsigned int ) key < FLUX_KEY_COUNT && translated [key];
 }
 
-bool flux_access_keys_key(FluxAccessKeys *keys, FluxKey key, bool down, bool repeated) {
+bool flux_accesskeys_key(FluxAccessKeys *keys, FluxKey key, bool down, bool repeated) {
 	if (key == FLUX_KEY_ALT) {
 		keys_alt(keys, down, repeated);
 		return true;
@@ -74,10 +74,10 @@ static XentNodeId keys_next(XentCtx const *ctx, XentNodeId root, XentNodeId node
 static bool        keys_character(wchar_t ch) { return ch >= 0x21 && ch != 0x7f && ch != 0x200b; }
 
 static char const *keys_text(FluxStore *store, XentNodeId node) {
-	char const *value = flux_menubar_item_access_key(store, node);
-	if (!value) value = flux_menu_row_access_key(store, node);
+	char const *value = flux_menubar_itemaccesskey(store, node);
+	if (!value) value = flux_menu_rowaccesskey(store, node);
 	if (value) return value;
-	XentNodeId source = flux_cmdbar_access_source(store, node);
+	XentNodeId source = flux_cmdbar_accesssource(store, node);
 	return flux_uia_apptext(store, source != XENT_NODE_INVALID ? source : node, FLUX_A11Y_ACCESS_KEY);
 }
 
@@ -97,7 +97,7 @@ static bool keys_match(wchar_t const *key, wchar_t const *prefix, int n) {
 
 static bool keys_eligible(FluxUiaContext const *info, XentNodeId node, XentRect *seen) {
 	if (!input_focus_available(info->ctx, node)) return false;
-	if (!xent_get_focusable(info->ctx, node) && flux_cmdbar_access_source(info->store, node) == XENT_NODE_INVALID)
+	if (!xent_focusable(info->ctx, node) && flux_cmdbar_accesssource(info->store, node) == XENT_NODE_INVALID)
 		return false;
 	XentRect visual;
 	return flux_uia_place(info, node, -1, &visual, seen) && seen->w > 0.0f && seen->h > 0.0f;
@@ -127,7 +127,7 @@ static XentNodeId keys_find(FluxAccessKeys const *keys, FluxUiaContext const *in
 	return XENT_NODE_INVALID;
 }
 
-void flux_access_keys_show(FluxAccessKeys *keys, FluxUiaContext const *info, FluxInput const *input) {
+void flux_accesskeys_show(FluxAccessKeys *keys, FluxUiaContext const *info, FluxInput const *input) {
 	keys_hide(keys);
 	keys->surface   = info->hwnd;
 	XentNodeId root = keys_root(info, input);
@@ -141,21 +141,21 @@ void flux_access_keys_show(FluxAccessKeys *keys, FluxUiaContext const *info, Flu
 }
 
 static void keys_invoke(FluxInput *input, XentNodeId node) {
-	if (flux_menu_row_access_invoke(input->store, node)) return;
-	if (flux_cmdbar_access_source(input->store, node) != XENT_NODE_INVALID) {
-		FluxNodeData *row = flux_store_find(input->store, node);
+	if (flux_menu_rowaccessinvoke(input->store, node)) return;
+	if (flux_cmdbar_accesssource(input->store, node) != XENT_NODE_INVALID) {
+		FluxNodeRec *row = flux_store_find(input->store, node);
 		row->behavior.on_click(row->behavior.on_click_ctx);
 		return;
 	}
 	flux_input_setfocus(input, node, false);
 	FluxControlType type = flux_node_type(input->store, node);
 	if (type == FLUX_CONTROL_MENU_BAR_ITEM && flux_input_keydown(input, FLUX_KEY_ENTER)) return;
-	FluxNodeData       *nd    = flux_store_find(input->store, node);
+	FluxNodeRec        *nd    = flux_store_find(input->store, node);
 	FluxUiaHooks const *hooks = flux_module_uia(input->store, node);
 	if (nd && (nd->behavior.on_click || (hooks && hooks->invoked))) flux_input_activate(input);
 }
 
-bool flux_access_keys_char(FluxAccessKeys *keys, FluxUiaContext const *info, FluxInput *input, wchar_t ch, bool alt) {
+bool flux_accesskeys_char(FluxAccessKeys *keys, FluxUiaContext const *info, FluxInput *input, wchar_t ch, bool alt) {
 	if (alt) keys->alt_pending = false;
 	if ((!alt && !keys->visible) || !keys_character(ch)) return false;
 	if (alt) keys_hide(keys);
@@ -331,8 +331,8 @@ static bool tip_record(XentDlBuilder *b, AccessTip const *item) {
 	FluxRect      tip   = item->tip;
 	FluxRect      text  = {tip.x + 5.0f, tip.y + 5.0f, tip.w - 10.0f, tip.h - 10.0f};
 	XentTextStyle style = {.font_size = 12.0f, .font_weight = FLUX_FONT_REGULAR};
-	return flux_rec_fill_rect(b, &tip, (FluxColor) {0x767676ff})
-	    && flux_rec_text_ex(b, &text, item->label, &style, (FluxColor) {0xffffffff});
+	return flux_rec_fillrect(b, &tip, (FluxColor) {0x767676ff})
+	    && flux_rec_textex(b, &text, item->label, &style, (FluxColor) {0xffffffff});
 }
 
 static void tips_measure(AccessTips *tips, FluxRenderCtx const *rc, FluxSize viewport) {
@@ -374,7 +374,7 @@ static bool tips_record(
 	return ok;
 }
 
-void flux_access_keys_paint(
+void flux_accesskeys_paint(
   FluxAccessKeys const *keys, FluxUiaContext const *info, FluxInput const *input, FluxRenderCtx const *rc
 ) {
 	if (!keys->visible || keys->surface != info->hwnd || !rc->text) return;
@@ -382,6 +382,6 @@ void flux_access_keys_paint(
 	if (!b) return;
 	XentDl *list = flux_rec_finish(b, tips_record(b, keys, info, keys_root(info, input), rc));
 	if (!list) return;
-	( void ) flux_xtk_replay_rc(rc, list);
+	( void ) flux_xtk_replayrc(rc, list);
 	xent_dl_free(list);
 }

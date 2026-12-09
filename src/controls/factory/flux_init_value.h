@@ -2,7 +2,7 @@
 #define FLUX_INIT_VALUE_H
 
 #include "fluxent/fluxent.h"
-#include "controls/data/flux_component_data.h"
+#include "controls/state/flux_component_state.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -31,7 +31,7 @@ typedef struct FluxProgressDesc {
 XentNodeId flux_slider_init(FluxSliderDesc const *info);
 
 XentNodeId flux_progress_init(FluxProgressDesc const *info);
-void       flux_progress_sync(XentCtx *ctx, XentNodeId node, FluxNodeData *nd);
+void       flux_progress_sync(XentCtx *ctx, XentNodeId node, FluxNodeRec *nd);
 
 XentNodeId flux_progressring_init(FluxProgressDesc const *info);
 
@@ -57,11 +57,11 @@ typedef struct FluxRatingDesc {
 XentNodeId flux_rating_init(FluxRatingDesc const *info);
 void       flux_rating_retarget(FluxStore *store, XentNodeId id);
 
-void       flux_rating_set_value(FluxStore *store, XentNodeId id, double value);
+void       flux_rating_setvalue(FluxStore *store, XentNodeId id, double value);
 
-void       flux_rating_set_max(FluxStore *store, XentNodeId id, int max_rating);
+void       flux_rating_setmax(FluxStore *store, XentNodeId id, int max_rating);
 
-void       flux_rating_set_caption(FluxStore *store, XentNodeId id, char const *caption);
+void       flux_rating_setcaption(FluxStore *store, XentNodeId id, char const *caption);
 
 void       flux_rating_setreadonly(FluxStore *store, XentNodeId id, bool read_only);
 void       flux_rating_setbehavior(
@@ -81,17 +81,17 @@ typedef struct FluxScrollBarDesc {
 	void                    *userdata;
 } FluxScrollBarDesc;
 
-XentNodeId flux_scroll_bar_init(FluxScrollBarDesc const *info);
-void       flux_scroll_bar_retarget(XentCtx *ctx, FluxStore *store, XentNodeId id);
+XentNodeId flux_scrollbar_init(FluxScrollBarDesc const *info);
+void       flux_scrollbar_retarget(XentCtx *ctx, FluxStore *store, XentNodeId id);
 
-void       flux_scroll_bar_setvalue(FluxStore *store, XentNodeId id, double value);
-void       flux_scroll_bar_setminimum(FluxStore *store, XentNodeId id, double minimum);
-void       flux_scroll_bar_setmaximum(FluxStore *store, XentNodeId id, double maximum);
-void       flux_scroll_bar_setviewport(FluxStore *store, XentNodeId id, double viewport);
-void       flux_scroll_bar_setorientation(XentCtx *ctx, FluxStore *store, XentNodeId id, uint32_t orientation);
-void       flux_scroll_bar_setindicator(FluxStore *store, XentNodeId id, uint32_t indicator);
-void       flux_scroll_bar_setsmallchange(FluxStore *store, XentNodeId id, float change);
-void       flux_scroll_bar_setlargechange(FluxStore *store, XentNodeId id, float change);
-void       flux_scroll_bar_setenabled(FluxStore *store, XentNodeId id, bool enabled);
+void       flux_scrollbar_setvalue(FluxStore *store, XentNodeId id, double value);
+void       flux_scrollbar_setminimum(FluxStore *store, XentNodeId id, double minimum);
+void       flux_scrollbar_setmaximum(FluxStore *store, XentNodeId id, double maximum);
+void       flux_scrollbar_setviewport(FluxStore *store, XentNodeId id, double viewport);
+void       flux_scrollbar_setorientation(XentCtx *ctx, FluxStore *store, XentNodeId id, uint32_t orientation);
+void       flux_scrollbar_setindicator(FluxStore *store, XentNodeId id, uint32_t indicator);
+void       flux_scrollbar_setsmallchange(FluxStore *store, XentNodeId id, float change);
+void       flux_scrollbar_setlargechange(FluxStore *store, XentNodeId id, float change);
+void       flux_scrollbar_setenabled(FluxStore *store, XentNodeId id, bool enabled);
 
 #endif

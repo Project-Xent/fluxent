@@ -22,19 +22,19 @@ static void         init_default_state(struct FluxMotionState *st) {
 	st->target_sy              = 1.0f;
 }
 
-struct FluxMotionState *flux_motion_ensure_state(FluxStore *store, XentNodeId node) {
-	FluxNodeData *nd = flux_store_find(store, node);
+struct FluxMotionState *flux_motion_ensurestate(FluxStore *store, XentNodeId node) {
+	FluxNodeRec *nd = flux_store_find(store, node);
 	if (!nd) return NULL;
 	if (nd->motion) return nd->motion;
 	struct FluxMotionState *st = ( struct FluxMotionState * ) calloc(1, sizeof(*st));
 	if (!st) return NULL;
 	init_default_state(st);
 	nd->motion = st;
-	flux_motion_track_node(store, node);
+	flux_motion_tracknode(store, node);
 	return st;
 }
 
-void flux_motion_state_free(struct FluxMotionState *st) {
+void flux_motion_statefree(struct FluxMotionState *st) {
 	if (!st) return;
 	free(st->connected_key);
 	free(st->coord_key);
@@ -50,14 +50,14 @@ typedef struct ImplicitSyncEnv {
 static void
 sync_float_prop(ImplicitSyncEnv const *env, FluxMotionTween *tw, float target, FluxMotionPropMask bit, double dur) {
 	bool an = env->animate && ((env->st->cfg.enabled_mask & ( uint32_t ) bit) != 0u);
-	flux_motion_tween_set(tw, target, env->now, dur, kImpCP1X, kImpCP1Y, kImpCP2X, kImpCP2Y, an);
+	flux_motion_tweenset(tw, target, env->now, dur, kImpCP1X, kImpCP1Y, kImpCP2X, kImpCP2Y, an);
 }
 
 static void sync_color_prop(
   ImplicitSyncEnv const *env, FluxMotionColorTween *tw, FluxColor target, FluxMotionPropMask bit, double dur
 ) {
 	bool an = env->animate && ((env->st->cfg.enabled_mask & ( uint32_t ) bit) != 0u);
-	flux_motion_color_set(tw, target, env->now, dur, an);
+	flux_motion_colorset(tw, target, env->now, dur, an);
 }
 
 static void resolve_implicit_durations(FluxImplicitCfg const *cfg, double *op_d, double *tr_d, double *br_d) {
@@ -66,11 +66,11 @@ static void resolve_implicit_durations(FluxImplicitCfg const *cfg, double *op_d,
 	*br_d = cfg->brush_duration > 0.0 ? cfg->brush_duration : kDefaultBrushDur;
 }
 
-void flux_motion_sync_implicit(FluxStore *store, XentNodeId node, FluxNodeData *nd, bool snap_only) {
+void flux_motion_syncimplicit(FluxStore *store, XentNodeId node, FluxNodeRec *nd, bool snap_only) {
 	if (!nd || !nd->motion) return;
 	struct FluxMotionState  *st  = nd->motion;
-	struct FluxMotionSystem *sys = flux_motion_ensure_system(store, flux_store_ctx(store));
-	flux_motion_track_node(store, node);
+	struct FluxMotionSystem *sys = flux_motion_ensuresystem(store, flux_store_ctx(store));
+	flux_motion_tracknode(store, node);
 	double          now = flux_motion_now(sys);
 	bool            en  = sys ? sys->anims_enabled : flux_animations_enabled();
 	ImplicitSyncEnv env = {.st = st, .now = now, .animate = !snap_only && en};
@@ -111,19 +111,19 @@ static bool step_implicit_tweens(struct FluxMotionState *st, double now, bool an
 		return false;
 	}
 	bool act  = false;
-	act      |= flux_motion_tween_step(&st->opacity, now);
-	act      |= flux_motion_tween_step(&st->tx, now);
-	act      |= flux_motion_tween_step(&st->ty, now);
-	act      |= flux_motion_tween_step(&st->sx, now);
-	act      |= flux_motion_tween_step(&st->sy, now);
-	act      |= flux_motion_tween_step(&st->rotation, now);
-	act      |= flux_motion_tween_step(&st->corner_radius, now);
-	act      |= flux_motion_color_step(&st->background, now);
-	act      |= flux_motion_color_step(&st->border_color, now);
+	act      |= flux_motion_tweenstep(&st->opacity, now);
+	act      |= flux_motion_tweenstep(&st->tx, now);
+	act      |= flux_motion_tweenstep(&st->ty, now);
+	act      |= flux_motion_tweenstep(&st->sx, now);
+	act      |= flux_motion_tweenstep(&st->sy, now);
+	act      |= flux_motion_tweenstep(&st->rotation, now);
+	act      |= flux_motion_tweenstep(&st->corner_radius, now);
+	act      |= flux_motion_colorstep(&st->background, now);
+	act      |= flux_motion_colorstep(&st->border_color, now);
 	return act;
 }
 
-bool flux_motion_step_implicit(struct FluxMotionState *st, FluxNodeData *nd, double now, bool animate) {
+bool flux_motion_stepimplicit(struct FluxMotionState *st, FluxNodeRec *nd, double now, bool animate) {
 	bool act               = step_implicit_tweens(st, now, animate);
 	nd->motion_opacity     = st->opacity.initialized ? st->opacity.current : 1.0f;
 	nd->motion_translate_x = st->tx.initialized ? st->tx.current : 0.0f;
@@ -134,7 +134,7 @@ bool flux_motion_step_implicit(struct FluxMotionState *st, FluxNodeData *nd, dou
 	return act;
 }
 
-void flux_motion_patch_snap(FluxNodeData const *nd, FluxRenderSnap *snap) {
+void flux_motion_patchsnap(FluxNodeRec const *nd, FluxRenderSnap *snap) {
 	struct FluxMotionState const *st = nd ? nd->motion : NULL;
 	if (!st) return;
 	if (st->background.active) snap->background = st->background.current;
@@ -142,47 +142,47 @@ void flux_motion_patch_snap(FluxNodeData const *nd, FluxRenderSnap *snap) {
 	if (st->corner_radius.active) snap->corner_radius = st->corner_radius.current;
 }
 
-void flux_motion_set_implicit(FluxStore *store, XentNodeId node, FluxImplicitCfg const *cfg) {
-	struct FluxMotionState *st = flux_motion_ensure_state(store, node);
+void flux_motion_setimplicit(FluxStore *store, XentNodeId node, FluxImplicitCfg const *cfg) {
+	struct FluxMotionState *st = flux_motion_ensurestate(store, node);
 	if (!st) return;
 	if (cfg) st->cfg = *cfg;
 	else st->cfg.enabled_mask = 0u;
-	FluxNodeData *nd = flux_store_find(store, node);
-	flux_motion_sync_implicit(store, node, nd, false);
+	FluxNodeRec *nd = flux_store_find(store, node);
+	flux_motion_syncimplicit(store, node, nd, false);
 }
 
-void flux_motion_set_opacity(FluxStore *store, XentNodeId node, float value) {
-	struct FluxMotionState *st = flux_motion_ensure_state(store, node);
+void flux_motion_setopacity(FluxStore *store, XentNodeId node, float value) {
+	struct FluxMotionState *st = flux_motion_ensurestate(store, node);
 	if (!st) return;
 	st->target_opacity = value;
-	flux_motion_sync_implicit(store, node, flux_store_find(store, node), false);
+	flux_motion_syncimplicit(store, node, flux_store_find(store, node), false);
 }
 
-void flux_motion_set_translation(FluxStore *store, XentNodeId node, float x, float y) {
-	struct FluxMotionState *st = flux_motion_ensure_state(store, node);
+void flux_motion_settranslation(FluxStore *store, XentNodeId node, float x, float y) {
+	struct FluxMotionState *st = flux_motion_ensurestate(store, node);
 	if (!st) return;
 	st->target_tx = x;
 	st->target_ty = y;
-	flux_motion_sync_implicit(store, node, flux_store_find(store, node), false);
+	flux_motion_syncimplicit(store, node, flux_store_find(store, node), false);
 }
 
-void flux_motion_set_scale(FluxStore *store, XentNodeId node, float sx, float sy) {
-	struct FluxMotionState *st = flux_motion_ensure_state(store, node);
+void flux_motion_setscale(FluxStore *store, XentNodeId node, float sx, float sy) {
+	struct FluxMotionState *st = flux_motion_ensurestate(store, node);
 	if (!st) return;
 	st->target_sx = sx;
 	st->target_sy = sy;
-	flux_motion_sync_implicit(store, node, flux_store_find(store, node), false);
+	flux_motion_syncimplicit(store, node, flux_store_find(store, node), false);
 }
 
-void flux_motion_set_rotation(FluxStore *store, XentNodeId node, float degrees) {
-	struct FluxMotionState *st = flux_motion_ensure_state(store, node);
+void flux_motion_setrotation(FluxStore *store, XentNodeId node, float degrees) {
+	struct FluxMotionState *st = flux_motion_ensurestate(store, node);
 	if (!st) return;
 	st->target_rot = degrees;
-	flux_motion_sync_implicit(store, node, flux_store_find(store, node), false);
+	flux_motion_syncimplicit(store, node, flux_store_find(store, node), false);
 }
 
-void flux_motion_set_pivot(FluxStore *store, XentNodeId node, float px, float py) {
-	FluxNodeData *nd = flux_store_find(store, node);
+void flux_motion_setpivot(FluxStore *store, XentNodeId node, float px, float py) {
+	FluxNodeRec *nd = flux_store_find(store, node);
 	if (!nd) return;
 	nd->render_pivot_x = px;
 	nd->render_pivot_y = py;

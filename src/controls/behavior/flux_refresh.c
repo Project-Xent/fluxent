@@ -1,5 +1,5 @@
 #include "controls/factory/flux_factory.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 #include "controls/draw/flux_control_draw.h"
 #include "runtime/flux_anim_driver.h"
 
@@ -7,7 +7,7 @@
 #include "fluxent/flux_host.h"
 #include "fluxent/flux_window.h"
 #include "controls/behavior/flux_refresh_internal.h"
-#include "controls/data/flux_scroll_data.h"
+#include "controls/state/flux_scroll_state.h"
 #include <xtk/xtk_catalog.h>
 
 #include <math.h>
@@ -18,13 +18,13 @@
   #define FLUX_PI 3.14159265358979323846f
 #endif
 
-static FluxRefreshData *refresh_data(FluxStore *store, XentNodeId id) {
-	FluxNodeData *nd = flux_store_find(store, id);
+static FluxRefreshCtrl *refresh_data(FluxStore *store, XentNodeId id) {
+	FluxNodeRec *nd = flux_store_find(store, id);
 	if (!nd || nd->component_type != FLUX_CONTROL_REFRESH) return NULL;
-	return ( FluxRefreshData * ) nd->component_data;
+	return ( FluxRefreshCtrl * ) nd->component_data;
 }
 
-static void refresh_repaint(FluxRefreshData *d) {
+static void refresh_repaint(FluxRefreshCtrl *d) {
 	HWND h = d->window ? flux_window_hwnd(d->window) : NULL;
 	if (h) InvalidateRect(h, NULL, FALSE);
 }
@@ -35,8 +35,8 @@ static float refresh_offset_sign(FluxPullDirection dir) {
 	return (dir == FLUX_PULL_BOTTOM_TO_TOP || dir == FLUX_PULL_RIGHT_TO_LEFT) ? -1.0f : 1.0f;
 }
 
-static void refresh_apply_content_offset(FluxRefreshData *d, float offset) {
-	FluxNodeData *nd  = flux_store_find(d->store, d->scroll_child);
+static void refresh_apply_content_offset(FluxRefreshCtrl *d, float offset) {
+	FluxNodeRec *nd   = flux_store_find(d->store, d->scroll_child);
 	d->content_offset = offset;
 	if (!nd) return;
 
@@ -53,13 +53,13 @@ static float refresh_start_angle(FluxPullDirection dir) {
 	return 0.0f;
 }
 
-static bool refresh_pop_active(FluxRefreshData const *d, unsigned long now) {
+static bool refresh_pop_active(FluxRefreshCtrl const *d, unsigned long now) {
 	if (d->state != FLUX_REFRESH_PENDING || d->pop_start_tick == 0) return false;
 	return ( float ) (now - d->pop_start_tick) < FLUX_REFRESH_POP_MS;
 }
 
 static bool refresh_step(void *ctx, unsigned long now) {
-	FluxRefreshData *d         = ( FluxRefreshData * ) ctx;
+	FluxRefreshCtrl *d         = ( FluxRefreshCtrl * ) ctx;
 	bool             animating = false;
 	if (d->offset_animating) {
 		float elapsed = ( float ) (now - d->offset_start_tick);
@@ -75,12 +75,12 @@ static bool refresh_step(void *ctx, unsigned long now) {
 	return animating;
 }
 
-static void refresh_anim_start(FluxRefreshData *d) {
+static void refresh_anim_start(FluxRefreshCtrl *d) {
 	d->anim_registered = true;
 	flux_anim_register(d, refresh_step);
 }
 
-static void refresh_animate_content_offset(FluxRefreshData *d, float target) {
+static void refresh_animate_content_offset(FluxRefreshCtrl *d, float target) {
 	d->offset_from       = d->content_offset;
 	d->offset_to         = target;
 	d->offset_start_tick = flux_anim_now();
@@ -89,7 +89,7 @@ static void refresh_animate_content_offset(FluxRefreshData *d, float target) {
 	else refresh_apply_content_offset(d, target);
 }
 
-static void refresh_enter_state(FluxRefreshData *d, int state) {
+static void refresh_enter_state(FluxRefreshCtrl *d, int state) {
 	if (d->state == state) return;
 	d->state = state;
 	if (state == FLUX_REFRESH_PENDING) {
@@ -103,7 +103,7 @@ static void refresh_enter_state(FluxRefreshData *d, int state) {
 	refresh_repaint(d);
 }
 
-static void refresh_report(FluxRefreshData *d, XtkEventCause cause) {
+static void refresh_report(FluxRefreshCtrl *d, XtkEventCause cause) {
 	XtkHost *host = flux_store_host(d->store);
 	if (host) {
 		XtkEvent event = {
@@ -120,7 +120,7 @@ static void refresh_report(FluxRefreshData *d, XtkEventCause cause) {
 	if (d->on_refresh) d->on_refresh(d->userdata, ( int ) d->direction);
 }
 
-static void refresh_begin_refresh(FluxRefreshData *d, XtkEventCause cause) {
+static void refresh_begin_refresh(FluxRefreshCtrl *d, XtkEventCause cause) {
 	d->interacting_for_refresh = false;
 	d->pull_tracking           = false;
 	refresh_enter_state(d, FLUX_REFRESH_REFRESHING);
@@ -128,14 +128,14 @@ static void refresh_begin_refresh(FluxRefreshData *d, XtkEventCause cause) {
 	if (cause) refresh_report(d, cause);
 }
 
-static void refresh_complete(FluxRefreshData *d) {
+static void refresh_complete(FluxRefreshCtrl *d) {
 	d->interaction_ratio = 0.0f;
 	d->was_at_zero       = true;
 	refresh_enter_state(d, FLUX_REFRESH_IDLE);
 	refresh_animate_content_offset(d, 0.0f);
 }
 
-static int refresh_armed_next_state(FluxRefreshData const *d, float r, bool zero) {
+static int refresh_armed_next_state(FluxRefreshCtrl const *d, float r, bool zero) {
 	float thr = d->threshold_ratio;
 	switch (d->state) {
 	case FLUX_REFRESH_IDLE :
@@ -152,7 +152,7 @@ static int refresh_armed_next_state(FluxRefreshData const *d, float r, bool zero
 	}
 }
 
-static void refresh_on_ratio(FluxRefreshData *d, float r) {
+static void refresh_on_ratio(FluxRefreshCtrl *d, float r) {
 	r = refresh_clamp01(r);
 
 	if (d->interacting_for_refresh) refresh_enter_state(d, refresh_armed_next_state(d, r, d->was_at_zero));
@@ -166,7 +166,7 @@ static void refresh_on_ratio(FluxRefreshData *d, float r) {
 	refresh_repaint(d);
 }
 
-static void refresh_on_lift(FluxRefreshData *d) {
+static void refresh_on_lift(FluxRefreshCtrl *d) {
 	int state                  = d->state;
 	d->interacting_for_refresh = false;
 	d->pull_tracking           = false;
@@ -186,9 +186,9 @@ static void refresh_setup_root(XentCtx *ctx, XentNodeId root) {
 	xent_sem_setrole(ctx, root, XENT_SEM_ROLE_CONTAINER);
 }
 
-static FluxRefreshData *refresh_make_runtime(FluxRefreshContainerDesc const *info, XentNodeId root, XentNodeId scroll) {
-	FluxNodeData    *root_nd = flux_store_find(info->store, root);
-	FluxRefreshData *d       = root_nd ? ( FluxRefreshData * ) calloc(1, sizeof(*d)) : NULL;
+static FluxRefreshCtrl *refresh_make_runtime(FluxRefreshContainerDesc const *info, XentNodeId root, XentNodeId scroll) {
+	FluxNodeRec     *root_nd = flux_store_find(info->store, root);
+	FluxRefreshCtrl *d       = root_nd ? ( FluxRefreshCtrl * ) calloc(1, sizeof(*d)) : NULL;
 	if (!root_nd || !d) {
 		free(d);
 		return NULL;
@@ -218,13 +218,13 @@ static FluxRefreshData *refresh_make_runtime(FluxRefreshContainerDesc const *inf
 XentNodeId flux_refresh_init(FluxRefreshContainerDesc const *info) {
 	if (!info || !info->ctx || !info->store) return XENT_NODE_INVALID;
 
-	XentNodeId root = flux_factory_create_node(info->ctx, info->store, info->parent, FLUX_CONTROL_REFRESH);
+	XentNodeId root = flux_factory_createnode(info->ctx, info->store, info->parent, FLUX_CONTROL_REFRESH);
 	if (root == XENT_NODE_INVALID) return XENT_NODE_INVALID;
 
 	XentNodeId scroll = flux_scroll_init(&(FluxContainerDesc) {info->ctx, info->store, root});
 	if (scroll == XENT_NODE_INVALID) return root;
 
-	FluxRefreshData *d = refresh_make_runtime(info, root, scroll);
+	FluxRefreshCtrl *d = refresh_make_runtime(info, root, scroll);
 	if (!d) return root;
 
 	refresh_setup_root(info->ctx, root);
@@ -233,13 +233,13 @@ XentNodeId flux_refresh_init(FluxRefreshContainerDesc const *info) {
 	return root;
 }
 
-XentNodeId flux_refresh_content_node(FluxStore *store, XentNodeId id) {
-	FluxRefreshData *d = refresh_data(store, id);
+XentNodeId flux_refresh_contentnode(FluxStore *store, XentNodeId id) {
+	FluxRefreshCtrl *d = refresh_data(store, id);
 	return d ? d->scroll_child : XENT_NODE_INVALID;
 }
 
-void flux_refresh_set_direction(FluxStore *store, XentNodeId id, FluxPullDirection dir) {
-	FluxRefreshData *d = refresh_data(store, id);
+void flux_refresh_setdirection(FluxStore *store, XentNodeId id, FluxPullDirection dir) {
+	FluxRefreshCtrl *d = refresh_data(store, id);
 	if (!d || d->direction == dir) return;
 	float offset = d->content_offset;
 	refresh_apply_content_offset(d, 0.0f);
@@ -249,18 +249,18 @@ void flux_refresh_set_direction(FluxStore *store, XentNodeId id, FluxPullDirecti
 	refresh_repaint(d);
 }
 
-void flux_refresh_set_visualizer_size(FluxStore *store, XentNodeId id, float size) {
-	FluxRefreshData *d = refresh_data(store, id);
+void flux_refresh_setvisualizersize(FluxStore *store, XentNodeId id, float size) {
+	FluxRefreshCtrl *d = refresh_data(store, id);
 	if (d && size > 0.0f) d->visualizer_size = size;
 }
 
-void flux_refresh_set_threshold_ratio(FluxStore *store, XentNodeId id, float ratio) {
-	FluxRefreshData *d = refresh_data(store, id);
+void flux_refresh_setthresholdratio(FluxStore *store, XentNodeId id, float ratio) {
+	FluxRefreshCtrl *d = refresh_data(store, id);
 	if (d && ratio > 0.0f) d->threshold_ratio = ratio;
 }
 
-void flux_refresh_set_refreshing(FluxStore *store, XentNodeId id, bool refreshing) {
-	FluxRefreshData *d = refresh_data(store, id);
+void flux_refresh_setrefreshing(FluxStore *store, XentNodeId id, bool refreshing) {
+	FluxRefreshCtrl *d = refresh_data(store, id);
 	if (!d) return;
 	if (refreshing) {
 		if (d->state != FLUX_REFRESH_REFRESHING) refresh_begin_refresh(d, 0);
@@ -268,7 +268,7 @@ void flux_refresh_set_refreshing(FluxStore *store, XentNodeId id, bool refreshin
 	else if (d->state == FLUX_REFRESH_REFRESHING) { refresh_complete(d); }
 }
 
-static float refresh_overpull_px(FluxRefreshData const *d, float new_sx, float new_sy, float max_x, float max_y) {
+static float refresh_overpull_px(FluxRefreshCtrl const *d, float new_sx, float new_sy, float max_x, float max_y) {
 	switch (d->direction) {
 	case FLUX_PULL_TOP_TO_BOTTOM : return new_sy < 0.0f ? -new_sy : 0.0f;
 	case FLUX_PULL_BOTTOM_TO_TOP : return new_sy > max_y ? new_sy - max_y : 0.0f;
@@ -278,8 +278,8 @@ static float refresh_overpull_px(FluxRefreshData const *d, float new_sx, float n
 	}
 }
 
-bool flux_refresh_touch_pull(FluxStore *store, XentNodeId id, float new_sx, float new_sy, float max_x, float max_y) {
-	FluxRefreshData *d = refresh_data(store, id);
+bool flux_refresh_touchpull(FluxStore *store, XentNodeId id, float new_sx, float new_sy, float max_x, float max_y) {
+	FluxRefreshCtrl *d = refresh_data(store, id);
 	if (!d || d->state == FLUX_REFRESH_REFRESHING) return false;
 
 	float overpull = refresh_overpull_px(d, new_sx, new_sy, max_x, max_y);
@@ -296,13 +296,13 @@ bool flux_refresh_touch_pull(FluxStore *store, XentNodeId id, float new_sx, floa
 	return false;
 }
 
-void flux_refresh_touch_release(FluxStore *store, XentNodeId id) {
-	FluxRefreshData *d = refresh_data(store, id);
+void flux_refresh_touchrelease(FluxStore *store, XentNodeId id) {
+	FluxRefreshCtrl *d = refresh_data(store, id);
 	if (d && d->pull_tracking) refresh_on_lift(d);
 }
 
-void flux_refresh_touch_cancel(FluxStore *store, XentNodeId id) {
-	FluxRefreshData *d = refresh_data(store, id);
+void flux_refresh_touchcancel(FluxStore *store, XentNodeId id) {
+	FluxRefreshCtrl *d = refresh_data(store, id);
 	if (!d || !d->pull_tracking) return;
 	d->interacting_for_refresh = false;
 	d->pull_tracking           = false;

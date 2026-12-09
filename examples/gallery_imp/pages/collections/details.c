@@ -111,7 +111,7 @@ bool page_details_build(PageBuild *b) {
 		.fith = true,
 	  }
 	));
-	XtkNodeRef header = xtk_ref_local(xtk_colheader_create(b->txn, top, &(XtkLayoutProps) {0}));
+	XtkNodeRef header = xtk_ref_local(xtk_colheader_create(b->txn, top, &(XtkColHeaderProps) {0}));
 	for (int p = 0; p < DET_COLS; p++) {
 		det_built [p] = m->det_order [p];
 		det_column(b, header, p, m->det_order [p]);

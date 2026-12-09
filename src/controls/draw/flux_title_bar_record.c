@@ -1,6 +1,6 @@
 #include "controls/draw/flux_control_record_internal.h"
 
-#include "controls/data/flux_title_bar_data.h"
+#include "controls/state/flux_title_bar_state.h"
 
 static bool titlebar_hit(float hx, float hy, FluxRect const *r) {
 	return hx >= r->x && hx < r->x + r->w && hy >= r->y && hy < r->y + r->h;
@@ -30,13 +30,13 @@ static bool titlebar_nav_button(
 	bool                hover = enabled && titlebar_hit(pointer.x, pointer.y, lr);
 	wchar_t             g [2] = {glyph, 0};
 	FluxRecButtonColors c     = titlebar_button_colors(t, inactive, enabled, hover, pressed_here);
-	return flux_rec_fill_rounded(b, &r, FLUX_CORNER_RADIUS, c.fill)
-	    && flux_rec_arrow_wc(b, &r, g, 16.0f, c.text)
-	    && (!enabled || !focused || flux_rec_focus_rect(b, t, &r, FLUX_CORNER_RADIUS));
+	return flux_rec_fillrounded(b, &r, FLUX_CORNER_RADIUS, c.fill)
+	    && flux_rec_arrowwc(b, &r, g, 16.0f, c.text)
+	    && (!enabled || !focused || flux_rec_focusrect(b, t, &r, FLUX_CORNER_RADIUS));
 }
 
 static bool titlebar_draw_icon(
-  XentDlBuilder *b, FluxRect const *bounds, FluxRect const *ir, FluxTitleBarSnapshot const *tb, FluxThemeColors const *t
+  XentDlBuilder *b, FluxRect const *bounds, FluxRect const *ir, FluxTitleBarSnap const *tb, FluxThemeColors const *t
 ) {
 	char const *glyph = tb->icon_glyph;
 	if (!glyph || !glyph [0]) return true;
@@ -47,10 +47,10 @@ static bool titlebar_draw_icon(
 	  .h_align     = 1u,
 	  .v_align     = 1u,
 	  .flags       = XENT_DL_TEXT_ICON,
-	  .font_family = flux_icon_font_family(),
+	  .font_family = flux_icon_fontfamily(),
 	};
 	if (tb->inactive && !xent_dl_pushopacity(b, 0.5f)) return false;
-	bool ok = flux_rec_text_ex(b, &r, glyph, &style, t->text_primary);
+	bool ok = flux_rec_textex(b, &r, glyph, &style, t->text_primary);
 	return (!tb->inactive || xent_dl_popopacity(b)) && ok;
 }
 
@@ -64,13 +64,13 @@ static FluxColor titlebar_title_ink(FluxThemeColors const *t, bool inactive, boo
 }
 
 static bool titlebar_draw_text(
-  XentDlBuilder *b, FluxRect const *bounds, FluxTitleBarLayout const *layout, FluxTitleBarSnapshot const *tb,
+  XentDlBuilder *b, FluxRect const *bounds, FluxTitleBarLayout const *layout, FluxTitleBarSnap const *tb,
   FluxThemeColors const *t, bool subtitle
 ) {
 	char const *text = subtitle ? tb->subtitle : tb->title;
 	if (tb->frame.compact_text || !text || !text [0]) return true;
 	float    width = subtitle ? tb->subtitle_w : tb->title_w;
-	FluxRect r = flux_titlebar_text_rect(layout, bounds->h, tb->title_w, width, tb->title && tb->title [0], subtitle);
+	FluxRect r = flux_titlebar_textrect(layout, bounds->h, tb->title_w, width, tb->title && tb->title [0], subtitle);
 	if (r.w <= 0.0f) return true;
 	r.x                 += bounds->x;
 	r.y                 += bounds->y;
@@ -79,7 +79,7 @@ static bool titlebar_draw_text(
 	  .font_weight = 400u,
 	  .v_align     = 1u,
 	  .trim        = r.w < width ? XENT_TEXT_TRIM_CHAR_ELLIPSIS : XENT_TEXT_TRIM_NONE};
-	return flux_rec_text_ex(b, &r, text, &style, titlebar_title_ink(t, tb->inactive, subtitle));
+	return flux_rec_textex(b, &r, text, &style, titlebar_title_ink(t, tb->inactive, subtitle));
 }
 
 static bool titlebar_caption_button(
@@ -89,16 +89,16 @@ static bool titlebar_caption_button(
 	if (hover || press) {
 		FluxColor fill = close ? (press ? flux_color_rgba(0xc4, 0x2b, 0x1c, 0xe0) : flux_color_rgb(0xc4, 0x2b, 0x1c))
 		                       : (press ? t->subtle_fill_tertiary : t->subtle_fill_secondary);
-		if (!flux_rec_fill_rect(b, r, fill)) return false;
+		if (!flux_rec_fillrect(b, r, fill)) return false;
 		if (close) glyph_col = flux_color_rgb(255, 255, 255);
 	}
 	wchar_t g [2] = {glyph, 0};
-	return flux_rec_glyph_wc(b, r, g, 10.0f, glyph_col);
+	return flux_rec_glyphwc(b, r, g, 10.0f, glyph_col);
 }
 
 static bool titlebar_draw_caption(
-  XentDlBuilder *b, FluxRect const *bounds, FluxTitleBarLayout const *l, FluxTitleBarSnapshot const *tb,
-  FluxPoint pointer, FluxThemeColors const *t
+  XentDlBuilder *b, FluxRect const *bounds, FluxTitleBarLayout const *l, FluxTitleBarSnap const *tb, FluxPoint pointer,
+  FluxThemeColors const *t
 ) {
 	struct {
 		FluxRect const *lr;
@@ -125,13 +125,13 @@ bool flux_rec_titlebar(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds,
   FluxControlState const *state
 ) {
-	FluxThemeColors const      *t     = flux_rec_theme(rc);
-	FluxTitleBarSnapshot const *tb    = &snap->u.title_bar;
-	FluxRect                    local = {0.0f, 0.0f, bounds->w, bounds->h};
-	FluxTitleBarLayout          l     = flux_titlebar_layout(
+	FluxThemeColors const  *t     = flux_rec_theme(rc);
+	FluxTitleBarSnap const *tb    = &snap->u.title_bar;
+	FluxRect                local = {0.0f, 0.0f, bounds->w, bounds->h};
+	FluxTitleBarLayout      l     = flux_titlebar_layout(
 	  &local, tb->show_back, tb->show_pane_toggle, tb->icon_glyph && tb->icon_glyph [0], &tb->frame
 	);
-	if (!flux_rec_fill_bg(b, snap, bounds)) return false;
+	if (!flux_rec_fillbg(b, snap, bounds)) return false;
 	FluxPoint pointer = {state->hovered ? snap->hover_local_x : -1.0f, snap->hover_local_y};
 
 	if (l.has_back

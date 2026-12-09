@@ -1,5 +1,5 @@
 #include "controls/flux_module.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 #include "host/flux_limit.h"
 
 #include <string.h>
@@ -19,7 +19,7 @@ FluxControlModule const *flux_module_get(FluxControlType type) {
 }
 
 FluxControlModule const *flux_module_of(FluxStore *store, XentNodeId node) {
-	FluxNodeData const *nd = flux_store_find(store, node);
+	FluxNodeRec const *nd = flux_store_find(store, node);
 	return nd ? flux_module_get(nd->component_type) : NULL;
 }
 
@@ -34,7 +34,7 @@ FluxInputHooks const *flux_module_input(FluxStore *store, XentNodeId node) {
 }
 
 FluxUiaHooks const *flux_module_uia(FluxStore *store, XentNodeId node) {
-	FluxNodeData const *nd = flux_store_find(store, node);
+	FluxNodeRec const *nd = flux_store_find(store, node);
 	if (nd && nd->uia) return nd->uia;
 	FluxControlModule const *m = flux_module_of(store, node);
 	return m ? m->uia : NULL;

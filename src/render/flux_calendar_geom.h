@@ -24,13 +24,13 @@ typedef struct FluxCalendarGeom {
 	float    col_w, row_h;
 } FluxCalendarGeom;
 
-static float inline flux_calendar_row_h(FluxCalendarData const *d) {
+static float inline flux_calendar_rowh(FluxCalendarState const *d) {
 	float header = 6.0f + 7.0f + 7.0f + 8.0f + d->header_line;
 	float nav    = 6.0f + 7.0f + 23.0f + d->nav_line;
 	return header > nav ? header : nav;
 }
 
-static float inline flux_calendar_weekday_h(FluxCalendarData const *d) {
+static float inline flux_calendar_weekdayh(FluxCalendarState const *d) {
 	return 1.0f + 12.0f + d->caption_line + 12.0f + 1.0f;
 }
 
@@ -41,7 +41,7 @@ static int inline flux_calendar_fit(float extent, float item) {
 }
 
 static void inline flux_calendar_dims(
-  FluxCalendarData const *d, int view, FluxRect const *viewport, int *cols, int *rows
+  FluxCalendarState const *d, int view, FluxRect const *viewport, int *cols, int *rows
 ) {
 	if (view == FLUX_CAL_MONTH) {
 		*cols = 7;
@@ -52,12 +52,12 @@ static void inline flux_calendar_dims(
 	*rows = flux_calendar_fit(viewport->h, d->item [view].h);
 }
 
-static FluxCalendarGeom inline flux_calendar_layout(FluxCalendarData const *d, int view, FluxRect const *bounds) {
+static FluxCalendarGeom inline flux_calendar_layout(FluxCalendarState const *d, int view, FluxRect const *bounds) {
 	FluxCalendarGeom g     = {0};
 	FluxRect         inner = {
 	  bounds->x + FLUX_CAL_BORDER, bounds->y + FLUX_CAL_BORDER, bounds->w - 2.0f * FLUX_CAL_BORDER,
 	  bounds->h - 2.0f * FLUX_CAL_BORDER};
-	float row   = flux_calendar_row_h(d);
+	float row   = flux_calendar_rowh(d);
 	float nav_w = 12.0f + 12.0f + FLUX_CAL_NAV_GLYPH;
 	float right = inner.x + inner.w;
 	g.next      = ( FluxRect ) {right - 7.0f - nav_w, inner.y + 6.0f, nav_w, row - 13.0f};
@@ -66,7 +66,7 @@ static FluxCalendarGeom inline flux_calendar_layout(FluxCalendarData const *d, i
 	g.rule_y    = inner.y + row;
 	g.views     = ( FluxRect ) {inner.x, g.rule_y + 1.0f, inner.w, inner.y + inner.h - g.rule_y - 1.0f};
 	float top   = g.views.y + 2.0f;
-	g.weekdays  = ( FluxRect ) {g.views.x + 2.0f, top, g.views.w - 4.0f, flux_calendar_weekday_h(d)};
+	g.weekdays  = ( FluxRect ) {g.views.x + 2.0f, top, g.views.w - 4.0f, flux_calendar_weekdayh(d)};
 	if (view == FLUX_CAL_MONTH) top = g.weekdays.y + g.weekdays.h + 2.0f;
 	g.viewport = ( FluxRect ) {g.views.x + 2.0f, top, g.views.w - 4.0f, g.views.y + g.views.h - 2.0f - top};
 	flux_calendar_dims(d, view, &g.viewport, &g.cols, &g.rows);
@@ -75,13 +75,13 @@ static FluxCalendarGeom inline flux_calendar_layout(FluxCalendarData const *d, i
 	return g;
 }
 
-static XentSize inline flux_calendar_desired(FluxCalendarData const *d) {
+static XentSize inline flux_calendar_desired(FluxCalendarState const *d) {
 	float w = 2.0f * FLUX_CAL_BORDER + 4.0f + 7.0f * FLUX_CAL_DAY_CELL;
 	float h = 2.0f * FLUX_CAL_BORDER
-	        + flux_calendar_row_h(d)
+	        + flux_calendar_rowh(d)
 	        + 1.0f
 	        + 2.0f
-	        + flux_calendar_weekday_h(d)
+	        + flux_calendar_weekdayh(d)
 	        + 2.0f
 	        + FLUX_CAL_WEEKS * FLUX_CAL_DAY_CELL
 	        + 2.0f;

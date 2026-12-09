@@ -7,7 +7,7 @@
 #include "fluxent/flux_input.h"
 #include "fluxent/flux_window.h"
 #include "render/flux_picker_geom.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 #include "popup/flux_popup_tree.h"
 
 #include <stdlib.h>
@@ -32,7 +32,7 @@ struct FluxPickerFlyout {
 	XentNodeId           accept, dismiss;
 	XentNodeId           wheel [FLUX_PICKER_COLUMNS];
 	PflyColumn           column [FLUX_PICKER_COLUMNS];
-	FluxPickerCardData   geom;
+	FluxPickerCardState  geom;
 	XentNodeId           return_focus;
 	bool                 shown;
 };
@@ -87,11 +87,11 @@ static XentNodeId pfly_make_button(FluxPickerFlyout *fly, char const *icon, void
 	XentNodeId node = flux_button_init(&(FluxButtonDesc) {
 	  .ctx = fly->desc.ctx, .store = fly->desc.store, .parent = fly->card, .on_click = click, .userdata = fly});
 	if (node == XENT_NODE_INVALID) return node;
-	flux_prop_button_style(fly->desc.store, node, FLUX_BUTTON_SUBTLE);
-	flux_prop_button_icon(fly->desc.store, node, icon);
-	FluxNodeData *nd = flux_store_find(fly->desc.store, node);
+	flux_prop_buttonstyle(fly->desc.store, node, FLUX_BUTTON_SUBTLE);
+	flux_prop_buttonicon(fly->desc.store, node, icon);
+	FluxNodeRec *nd = flux_store_find(fly->desc.store, node);
 	if (nd && nd->component_data) {
-		FluxButtonData *bd       = ( FluxButtonData * ) nd->component_data;
+		FluxButtonState *bd      = ( FluxButtonState * ) nd->component_data;
 		bd->font_size            = PFLY_BUTTON_FONT / 1.14f;
 		bd->picker_flyout_button = true;
 	}
@@ -102,9 +102,9 @@ static bool pfly_build(FluxPickerFlyout *fly) {
 	XentCtx   *ctx   = fly->desc.ctx;
 	FluxStore *store = fly->desc.store;
 
-	fly->scrim       = flux_factory_create_node(ctx, store, XENT_NODE_INVALID, FLUX_CONTROL_CONTAINER);
+	fly->scrim       = flux_factory_createnode(ctx, store, XENT_NODE_INVALID, FLUX_CONTROL_CONTAINER);
 	if (fly->scrim == XENT_NODE_INVALID) return false;
-	fly->card = flux_factory_create_node(ctx, store, fly->scrim, FLUX_CONTROL_PICKER_FLYOUT);
+	fly->card = flux_factory_createnode(ctx, store, fly->scrim, FLUX_CONTROL_PICKER_FLYOUT);
 	if (fly->card == XENT_NODE_INVALID) return false;
 	FluxControlType owner = flux_node_type(store, fly->desc.owner);
 	flux_uia_settext(
@@ -115,8 +115,8 @@ static bool pfly_build(FluxPickerFlyout *fly) {
 	xent_setproto(ctx, fly->scrim, XENT_PROTOCOL_ABSOLUTE);
 	xent_setproto(ctx, fly->card, XENT_PROTOCOL_ABSOLUTE);
 
-	FluxNodeData *scrim = flux_store_find(store, fly->scrim);
-	FluxNodeData *card  = flux_store_find(store, fly->card);
+	FluxNodeRec *scrim = flux_store_find(store, fly->scrim);
+	FluxNodeRec *card  = flux_store_find(store, fly->card);
 	if (!scrim || !card) return false;
 	card->behavior.on_pointer_down = pfly_press_noop;
 	card->component_data           = &fly->geom;
@@ -183,7 +183,7 @@ int flux_pflyout_addcolumn(FluxPickerFlyout *fly, FluxPickerColumnSpec const *sp
 	if (fly->accept != XENT_NODE_INVALID) xent_node_move(fly->desc.ctx, fly->card, wheel, fly->accept);
 	flux_uia_settext(fly->desc.store, wheel, FLUX_A11Y_NAME, spec->name);
 	flux_uia_settext(fly->desc.store, wheel, FLUX_A11Y_ID, spec->automation_id);
-	FluxNodeData *nd = flux_store_find(fly->desc.store, wheel);
+	FluxNodeRec *nd = flux_store_find(fly->desc.store, wheel);
 	if (nd) {
 		fly->column [index].wheel_key     = nd->behavior.on_key;
 		fly->column [index].wheel_key_ctx = nd->behavior.on_key_ctx;

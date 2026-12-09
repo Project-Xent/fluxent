@@ -1,5 +1,5 @@
 #include "controls/factory/flux_factory.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 #include "render/flux_icon.h"
 #include "runtime/flux_str.h"
 
@@ -18,18 +18,18 @@
 #include <string.h>
 #include <windows.h>
 
-static FluxBreadcrumbBarData *bc_data(FluxStore *store, XentNodeId bar) {
-	FluxNodeData *nd = flux_store_find(store, bar);
+static FluxBreadcrumbBarState *bc_data(FluxStore *store, XentNodeId bar) {
+	FluxNodeRec *nd = flux_store_find(store, bar);
 	if (!nd || nd->component_type != FLUX_CONTROL_BREADCRUMB_BAR) return NULL;
-	return ( FluxBreadcrumbBarData * ) nd->component_data;
+	return ( FluxBreadcrumbBarState * ) nd->component_data;
 }
 
-static void bc_repaint(FluxBreadcrumbBarData *d) {
+static void bc_repaint(FluxBreadcrumbBarState *d) {
 	HWND h = d->window ? flux_window_hwnd(d->window) : NULL;
 	if (h) InvalidateRect(h, NULL, FALSE);
 }
 
-static float bc_text_w(FluxBreadcrumbBarData *d, char const *s, float font_size) {
+static float bc_text_w(FluxBreadcrumbBarState *d, char const *s, float font_size) {
 	if (!s || !s [0]) return 0.0f;
 	if (!d->text) return 10.0f * ( float ) strlen(s);
 	FluxTextStyle ts = {0};
@@ -38,13 +38,13 @@ static float bc_text_w(FluxBreadcrumbBarData *d, char const *s, float font_size)
 	return flux_text_measure(d->text, s, &ts, FLT_MAX).w;
 }
 
-static float bc_glyph_w(FluxBreadcrumbBarData *d, wchar_t const *glyph, float font_size) {
+static float bc_glyph_w(FluxBreadcrumbBarState *d, wchar_t const *glyph, float font_size) {
 	char utf8 [8];
-	flux_icon_to_utf8(glyph, utf8, sizeof(utf8));
+	flux_icon_toutf8(glyph, utf8, sizeof(utf8));
 	return bc_text_w(d, utf8, font_size);
 }
 
-static void bc_measure(FluxBreadcrumbBarData *d) {
+static void bc_measure(FluxBreadcrumbBarState *d) {
 	d->chevron_cell_w = 2.0f * FLUX_BREADCRUMB_CHEVRON_PAD
 	                  + ceilf(bc_glyph_w(d, FLUX_BREADCRUMB_CHEVRON_LTR, FLUX_BREADCRUMB_CHEVRON_FONT));
 	d->widths [0]     = 2.0f * FLUX_BREADCRUMB_ELLIPSIS_PAD
@@ -64,19 +64,19 @@ static void bc_measure(FluxBreadcrumbBarData *d) {
 	d->arrange_dirty = true;
 }
 
-static void bc_place(FluxBreadcrumbBarData *d, int elem, float x, float w) {
+static void bc_place(FluxBreadcrumbBarState *d, int elem, float x, float w) {
 	xent_setpos(d->ctx, d->nodes [elem], (XentPoint) {x, 0.0f});
 	xent_setsize(d->ctx, d->nodes [elem], (XentSize) {w, FLUX_BREADCRUMB_ITEM_H});
-	xent_set_focusable(d->ctx, d->nodes [elem], !d->disabled);
+	xent_setfocusable(d->ctx, d->nodes [elem], !d->disabled);
 }
 
-static void bc_hide(FluxBreadcrumbBarData *d, int elem) {
+static void bc_hide(FluxBreadcrumbBarState *d, int elem) {
 	xent_setpos(d->ctx, d->nodes [elem], (XentPoint) {0.0f, 0.0f});
 	xent_setsize(d->ctx, d->nodes [elem], (XentSize) {0.0f, 0.0f});
-	xent_set_focusable(d->ctx, d->nodes [elem], false);
+	xent_setfocusable(d->ctx, d->nodes [elem], false);
 }
 
-static int bc_first_to_render(FluxBreadcrumbBarData const *d, float avail) {
+static int bc_first_to_render(FluxBreadcrumbBarState const *d, float avail) {
 	int   n     = d->count;
 	float accum = d->widths [n] + d->widths [0];
 	for (int i = n - 1; i >= 0; i--) {
@@ -87,7 +87,7 @@ static int bc_first_to_render(FluxBreadcrumbBarData const *d, float avail) {
 	return 0;
 }
 
-static void bc_arrange(FluxBreadcrumbBarData *d, float avail) {
+static void bc_arrange(FluxBreadcrumbBarState *d, float avail) {
 	int   n           = d->count;
 	float accumulated = 0.0f;
 	for (int i = 1; i <= n; i++) accumulated += d->widths [i];
@@ -118,10 +118,10 @@ static void bc_arrange(FluxBreadcrumbBarData *d, float avail) {
 	d->arrange_dirty = false;
 }
 
-void flux_breadcrumb_sync(XentCtx *ctx, XentNodeId bar, struct FluxNodeData *nd) {
+void flux_breadcrumb_sync(XentCtx *ctx, XentNodeId bar, struct FluxNodeRec *nd) {
 	( void ) bar;
-	FluxBreadcrumbBarData *d    = ( FluxBreadcrumbBarData * ) nd->component_data;
-	XentRect               rect = {0};
+	FluxBreadcrumbBarState *d    = ( FluxBreadcrumbBarState * ) nd->component_data;
+	XentRect                rect = {0};
 	if (!d || !xent_layout_rect(ctx, d->root, &rect)) return;
 
 	if (d->widths_dirty) bc_measure(d);
@@ -131,7 +131,7 @@ void flux_breadcrumb_sync(XentCtx *ctx, XentNodeId bar, struct FluxNodeData *nd)
 	bc_repaint(d);
 }
 
-static void bc_select(FluxBreadcrumbBarData *d, int index) {
+static void bc_select(FluxBreadcrumbBarState *d, int index) {
 	if (d->disabled || index < 0 || index >= d->count) return;
 	FluxStore *store = d->store;
 	XentNodeId root  = d->root;
@@ -155,7 +155,7 @@ static void bc_flyout_click(void *ctx) {
 	bc_select(slot->bar, slot->index);
 }
 
-static bool bc_prepare_flyout(FluxBreadcrumbBarData *d) {
+static bool bc_prepare_flyout(FluxBreadcrumbBarState *d) {
 	if (d->flyout) return true;
 	d->flyout = flux_menu_create(d->window);
 	if (!d->flyout) return false;
@@ -166,7 +166,7 @@ static bool bc_prepare_flyout(FluxBreadcrumbBarData *d) {
 	return true;
 }
 
-static bool bc_fill_flyout(FluxBreadcrumbBarData *d) {
+static bool bc_fill_flyout(FluxBreadcrumbBarState *d) {
 	flux_menu_clear(d->flyout);
 	for (int index = d->first_rendered - 2; index >= 0; index--) {
 		d->fly_slots [index] = (FluxBreadcrumbFlyoutSlot) {d, index};
@@ -188,32 +188,32 @@ static bool bc_fill_flyout(FluxBreadcrumbBarData *d) {
 }
 
 static void bc_open_flyout(FluxBreadcrumbItem *it, FluxMenuInputKind input) {
-	FluxBreadcrumbBarData *d = it->bar;
+	FluxBreadcrumbBarState *d = it->bar;
 	if (!d->window || !d->ellipsis_rendered || !bc_prepare_flyout(d)) return;
 	if (flux_menu_visible(d->flyout) || !bc_fill_flyout(d)) return;
-	FluxRect anchor = flux_binding_screen_anchor(d->window, d->ctx, d->store, it->node);
+	FluxRect anchor = flux_binding_screenanchor(d->window, d->ctx, d->store, it->node);
 	flux_menu_setrtl(d->flyout, xent_resolved_dir(d->ctx, it->node) == XENT_DIRECTION_RTL);
 	flux_menu_bind(d->flyout, d->store, it->node);
 	flux_menu_showinput(d->flyout, anchor, FLUX_PLACEMENT_BOTTOM, input);
 }
 
 static void bc_invoke(FluxBreadcrumbItem *it, FluxMenuInputKind input) {
-	FluxBreadcrumbBarData *d = it->bar;
+	FluxBreadcrumbBarState *d = it->bar;
 	if (d->disabled) return;
 	if (it->elem == 0) bc_open_flyout(it, input);
 	else bc_select(d, it->elem - 1);
 }
 
 static void bc_item_click(void *ctx) {
-	FluxBreadcrumbItem    *it        = ( FluxBreadcrumbItem * ) ctx;
-	FluxBreadcrumbBarData *d         = it->bar;
-	FluxNodeData          *nd        = flux_store_find(d->store, it->node);
-	float                  content_w = d->widths [it->elem] - (it->elem == d->count ? 0.0f : d->chevron_cell_w);
+	FluxBreadcrumbItem     *it        = ( FluxBreadcrumbItem * ) ctx;
+	FluxBreadcrumbBarState *d         = it->bar;
+	FluxNodeRec            *nd        = flux_store_find(d->store, it->node);
+	float                   content_w = d->widths [it->elem] - (it->elem == d->count ? 0.0f : d->chevron_cell_w);
 	if (nd && nd->hover_local_x >= 0.0f && nd->hover_local_x > content_w) return;
 	bc_invoke(it, FLUX_MENU_INPUT_MOUSE);
 }
 
-static int bc_key_left_target(FluxBreadcrumbBarData const *d, int elem) {
+static int bc_key_left_target(FluxBreadcrumbBarState const *d, int elem) {
 	if (elem == 0) return -1;
 	if (d->ellipsis_rendered && elem == d->first_rendered) return 0;
 	return elem > 1 ? elem - 1 : -1;
@@ -221,8 +221,8 @@ static int bc_key_left_target(FluxBreadcrumbBarData const *d, int elem) {
 
 static bool bc_item_key(void *ctx, FluxKey key, bool down) {
 	if (!down) return false;
-	FluxBreadcrumbItem    *it = ( FluxBreadcrumbItem * ) ctx;
-	FluxBreadcrumbBarData *d  = it->bar;
+	FluxBreadcrumbItem     *it = ( FluxBreadcrumbItem * ) ctx;
+	FluxBreadcrumbBarState *d  = it->bar;
 	switch (key) {
 	case FLUX_KEY_ENTER :
 	case FLUX_KEY_SPACE : bc_invoke(it, FLUX_MENU_INPUT_KEYBOARD); return true;
@@ -240,15 +240,15 @@ static bool bc_item_key(void *ctx, FluxKey key, bool down) {
 	}
 }
 
-static XentNodeId bc_make_item(FluxBreadcrumbBarData *d, int elem) {
-	XentNodeId node = flux_factory_create_node(d->ctx, d->store, d->root, FLUX_CONTROL_BREADCRUMB_ITEM);
+static XentNodeId bc_make_item(FluxBreadcrumbBarState *d, int elem) {
+	XentNodeId node = flux_factory_createnode(d->ctx, d->store, d->root, FLUX_CONTROL_BREADCRUMB_ITEM);
 	if (node == XENT_NODE_INVALID) return XENT_NODE_INVALID;
 
-	FluxNodeData       *ind = flux_store_find(d->store, node);
+	FluxNodeRec        *ind = flux_store_find(d->store, node);
 	FluxBreadcrumbItem *it  = ind ? ( FluxBreadcrumbItem * ) calloc(1, sizeof(*it)) : NULL;
 	if (!ind || !it) {
 		free(it);
-		return flux_factory_fail_node(d->ctx, d->store, node);
+		return flux_factory_failnode(d->ctx, d->store, node);
 	}
 	it->bar                     = d;
 	it->node                    = node;
@@ -266,11 +266,11 @@ static XentNodeId bc_make_item(FluxBreadcrumbBarData *d, int elem) {
 	xent_sem_setenabled(d->ctx, node, !d->disabled);
 	xent_setpos(d->ctx, node, (XentPoint) {0.0f, 0.0f});
 	xent_setsize(d->ctx, node, (XentSize) {0.0f, 0.0f});
-	xent_set_focusable(d->ctx, node, false);
+	xent_setfocusable(d->ctx, node, false);
 	return node;
 }
 
-static void bc_clear_items(FluxBreadcrumbBarData *d) {
+static void bc_clear_items(FluxBreadcrumbBarState *d) {
 	int elems = d->nodes ? d->count + 1 : 0;
 	for (int e = 0; e < elems; e++)
 		if (d->nodes [e] != XENT_NODE_INVALID) flux_tree_drop(d->store, d->nodes [e]);
@@ -287,7 +287,7 @@ static void bc_clear_items(FluxBreadcrumbBarData *d) {
 	d->count     = 0;
 }
 
-static bool bc_assign_items(FluxBreadcrumbBarData *d, char const *const *items, int count) {
+static bool bc_assign_items(FluxBreadcrumbBarState *d, char const *const *items, int count) {
 	if (count < 0 || !items) count = 0;
 	bc_clear_items(d);
 
@@ -313,7 +313,7 @@ static bool bc_assign_items(FluxBreadcrumbBarData *d, char const *const *items, 
 }
 
 static void bc_destroy(void *component_data) {
-	FluxBreadcrumbBarData *d = ( FluxBreadcrumbBarData * ) component_data;
+	FluxBreadcrumbBarState *d = ( FluxBreadcrumbBarState * ) component_data;
 	if (!d) return;
 	if (d->flyout) flux_menu_destroy(d->flyout);
 	if (d->labels)
@@ -328,14 +328,14 @@ static void bc_destroy(void *component_data) {
 XentNodeId flux_breadcrumb_init(FluxBreadcrumbBarDesc const *info) {
 	if (!info || !info->ctx || !info->store) return XENT_NODE_INVALID;
 
-	XentNodeId root = flux_factory_create_node(info->ctx, info->store, info->parent, FLUX_CONTROL_BREADCRUMB_BAR);
+	XentNodeId root = flux_factory_createnode(info->ctx, info->store, info->parent, FLUX_CONTROL_BREADCRUMB_BAR);
 	if (root == XENT_NODE_INVALID) return XENT_NODE_INVALID;
 
-	FluxNodeData          *nd = flux_store_find(info->store, root);
-	FluxBreadcrumbBarData *d  = nd ? ( FluxBreadcrumbBarData * ) calloc(1, sizeof(*d)) : NULL;
+	FluxNodeRec            *nd = flux_store_find(info->store, root);
+	FluxBreadcrumbBarState *d  = nd ? ( FluxBreadcrumbBarState * ) calloc(1, sizeof(*d)) : NULL;
 	if (!nd || !d) {
 		free(d);
-		return flux_factory_fail_node(info->ctx, info->store, root);
+		return flux_factory_failnode(info->ctx, info->store, root);
 	}
 	d->ctx                     = info->ctx;
 	d->store                   = info->store;
@@ -360,8 +360,8 @@ XentNodeId flux_breadcrumb_init(FluxBreadcrumbBarDesc const *info) {
 	return root;
 }
 
-void flux_breadcrumb_set_items(FluxStore *store, XentNodeId bar, char const *const *items, int count) {
-	FluxBreadcrumbBarData *d = bc_data(store, bar);
+void flux_breadcrumb_setitems(FluxStore *store, XentNodeId bar, char const *const *items, int count) {
+	FluxBreadcrumbBarState *d = bc_data(store, bar);
 	if (!d) return;
 	if (d->flyout) flux_menu_dismiss(d->flyout);
 	bc_assign_items(d, items, count);
@@ -369,8 +369,8 @@ void flux_breadcrumb_set_items(FluxStore *store, XentNodeId bar, char const *con
 	bc_repaint(d);
 }
 
-void flux_breadcrumb_set_disabled(FluxStore *store, XentNodeId bar, bool disabled) {
-	FluxBreadcrumbBarData *d = bc_data(store, bar);
+void flux_breadcrumb_setdisabled(FluxStore *store, XentNodeId bar, bool disabled) {
+	FluxBreadcrumbBarState *d = bc_data(store, bar);
 	if (!d || d->disabled == disabled) return;
 	d->disabled = disabled;
 	for (int e = 0; e <= d->count; e++)

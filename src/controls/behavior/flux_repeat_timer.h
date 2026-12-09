@@ -13,12 +13,12 @@ typedef struct FluxRepeatTimer {
 	struct FluxRepeatTimer *next;
 } FluxRepeatTimer;
 
-void flux_repeat_timer_start(
+void flux_repeat_timerstart(
   FluxRepeatTimer *timer, uint32_t delay_ms, uint32_t interval_ms, void (*tick)(void *ctx), void *ctx
 );
 
-void flux_repeat_timer_stop(FluxRepeatTimer *timer);
+void flux_repeat_timerstop(FluxRepeatTimer *timer);
 
-bool flux_repeat_timer_running(FluxRepeatTimer const *timer);
+bool flux_repeat_timerrunning(FluxRepeatTimer const *timer);
 
 #endif

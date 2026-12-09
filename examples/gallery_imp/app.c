@@ -99,7 +99,7 @@ static void apply_pending_message(GalleryApp *g, XtkMsg msg) {
 		  &g->scene, g->nav, g->model.nav_style ? XTK_NAV_PANE_TOP : XTK_NAV_PANE_AUTO, (XtkChangeStamp) {0}
 		);
 		break;
-	case MSG_MOTION_REDUCED : flux_set_animations_override(g->model.motion_reduced_override); break;
+	case MSG_MOTION_REDUCED : flux_anim_override(g->model.motion_reduced_override); break;
 	default                 : break;
 	}
 }
@@ -182,7 +182,7 @@ static bool shell_build(GalleryApp *g) {
 	g->control_search = gallery_result_ctrl(result, search);
 	g->page_frame     = gallery_result_ctrl(result, frame);
 	xtk_batchresult_destroy(result);
-	if (g->nav != XTK_CTRL_INVALID) xtk_nav_setsettings_visible(&g->scene, g->nav, false, (XtkChangeStamp) {0});
+	if (g->nav != XTK_CTRL_INVALID) xtk_nav_setsettingsvisible(&g->scene, g->nav, false, (XtkChangeStamp) {0});
 	return g->nav != XTK_CTRL_INVALID && g->control_search != XTK_CTRL_INVALID && g->page_frame != XTK_CTRL_INVALID;
 }
 

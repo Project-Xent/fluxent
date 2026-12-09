@@ -53,6 +53,6 @@ void        flux_uia_settext(FluxStore *store, XentNodeId node, int slot, char c
 void        flux_uia_setnum(FluxStore *store, XentNodeId node, int slot, int32_t value);
 char const *flux_uia_apptext(FluxStore *store, XentNodeId node, int slot);
 bool        flux_uia_appnum(FluxStore *store, XentNodeId node, int slot, int32_t *out);
-void        flux_uia_props_free(FluxUiaProps *props);
+void        flux_uia_propsfree(FluxUiaProps *props);
 
 #endif

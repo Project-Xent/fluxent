@@ -16,7 +16,7 @@ typedef struct FluxUiaContext {
 	FluxText  *text;
 } FluxUiaContext;
 
-void                       *flux_uia_provider_create(FluxUiaContext const *info);
+void                       *flux_uia_providercreate(FluxUiaContext const *info);
 
 void                        flux_uia_raisefocus(FluxUiaContext const *info, XentNodeId node, int sub);
 int                         flux_uia_focussub(FluxUiaContext const *info, XentNodeId node);
@@ -24,15 +24,15 @@ int                         flux_uia_focussub(FluxUiaContext const *info, XentNo
 typedef struct FluxUiaTip   FluxUiaTip;
 typedef struct FluxUiaWatch FluxUiaWatch;
 
-FluxUiaWatch               *flux_uia_watch_create(void);
-void                        flux_uia_watch_destroy(FluxUiaWatch *watch);
-void                        flux_uia_watch_flush(FluxUiaContext const *info);
-void                        flux_uia_watch_pump(FluxUiaWatch *watch, FluxUiaContext const *info);
+FluxUiaWatch               *flux_uiawatch_create(void);
+void                        flux_uiawatch_destroy(FluxUiaWatch *watch);
+void                        flux_uiawatch_flush(FluxUiaContext const *info);
+void                        flux_uiawatch_pump(FluxUiaWatch *watch, FluxUiaContext const *info);
 
-FluxUiaTip                 *flux_uia_tip_create(void);
-void                        flux_uia_tip_release(FluxUiaTip *tip);
-void                        flux_uia_tip_update(FluxUiaTip *tip, HWND hwnd, char const *text);
-LRESULT                     flux_uia_tip_object(void *ctx, HWND hwnd, WPARAM wp, LPARAM lp);
-void                        flux_uia_tip_raise(FluxUiaTip *tip, bool opened);
+FluxUiaTip                 *flux_uiatip_create(void);
+void                        flux_uiatip_release(FluxUiaTip *tip);
+void                        flux_uiatip_update(FluxUiaTip *tip, HWND hwnd, char const *text);
+LRESULT                     flux_uiatip_object(void *ctx, HWND hwnd, WPARAM wp, LPARAM lp);
+void                        flux_uiatip_raise(FluxUiaTip *tip, bool opened);
 
 #endif

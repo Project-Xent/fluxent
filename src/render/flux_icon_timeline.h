@@ -23,7 +23,7 @@ typedef struct FluxIconPlayback {
 	bool    initialized;
 } FluxIconPlayback;
 
-float flux_icon_timeline_frame(
+float flux_icon_timelineframe(
   FluxIconTimeline const *timeline, FluxIconPlayback *p, uint8_t state, double now, bool animate, bool *playing
 );
 

@@ -1,9 +1,9 @@
-#include "controls/data/flux_image_data.h"
+#include "controls/state/flux_image_state.h"
 #include "controls/flux_module.h"
 #include "render/flux_image.h"
 #include "runtime/flux_time.h"
 #include "fluxent/flux_host.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 
 #include <math.h>
 
@@ -25,8 +25,8 @@ static void image_fit(FluxImageStretch stretch, float *sx, float *sy) {
 }
 
 static bool image_measure(void *userdata, XentExtMeasureReq const *rq, XentSize *out) {
-	FluxImageData const *im = ( FluxImageData const * ) userdata;
-	float                w = 0.0f, h = 0.0f;
+	FluxImageState const *im = ( FluxImageState const * ) userdata;
+	float                 w = 0.0f, h = 0.0f;
 	*out = (XentSize) {0.0f, 0.0f};
 	if (!flux_image_size(im->image, &w, &h) || w <= 0.0f || h <= 0.0f) return true;
 	float sx = image_scale(rq->available_w, rq->width_mode, w);
@@ -36,7 +36,7 @@ static bool image_measure(void *userdata, XentExtMeasureReq const *rq, XentSize 
 	return true;
 }
 
-void flux_image_bind(XentCtx *ctx, XentNodeId node, FluxImageData *im) {
+void flux_image_bind(XentCtx *ctx, XentNodeId node, FluxImageState *im) {
 	im->image  = flux_image_get(im->source);
 	im->seen_w = im->seen_h = 0.0f;
 	im->start               = 0.0;
@@ -44,7 +44,7 @@ void flux_image_bind(XentCtx *ctx, XentNodeId node, FluxImageData *im) {
 	xent_node_setmeasure(ctx, node, image_measure, im);
 }
 
-static void image_report(FluxStore *store, XentNodeId node, FluxImageData *im) {
+static void image_report(FluxStore *store, XentNodeId node, FluxImageState *im) {
 	bool     failed = flux_image_failed(im->image);
 	XtkHost *host   = flux_store_host(store);
 	if (im->reported || !(failed || flux_image_ready(im->image))) return;
@@ -61,10 +61,10 @@ static void image_report(FluxStore *store, XentNodeId node, FluxImageData *im) {
 	flux_host_route(host, &event);
 }
 
-uint32_t flux_image_sync(XentCtx *ctx, FluxStore *store, XentNodeId node, FluxNodeData *nd) {
-	FluxImageData *im = ( FluxImageData * ) nd->component_data;
-	float          w = 0.0f, h = 0.0f;
-	double         now = flux_perf_seconds(flux_perf_now());
+uint32_t flux_image_sync(XentCtx *ctx, FluxStore *store, XentNodeId node, FluxNodeRec *nd) {
+	FluxImageState *im = ( FluxImageState * ) nd->component_data;
+	float           w = 0.0f, h = 0.0f;
+	double          now = flux_perf_seconds(flux_perf_now());
 	if (flux_image_size(im->image, &w, &h) && (w != im->seen_w || h != im->seen_h)) {
 		im->seen_w = w;
 		im->seen_h = h;

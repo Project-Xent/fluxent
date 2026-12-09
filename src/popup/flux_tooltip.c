@@ -1,5 +1,5 @@
 #include "fluxent/flux_tooltip.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 #include "fluxent/flux_gfx.h"
 #include "graphics/flux_graphics_compose.h"
 #include "controls/draw/flux_control_record_internal.h"
@@ -58,8 +58,8 @@ FluxTooltip         *flux_tooltip_create(FluxWindow *owner) {
 	flux_popup_setdismissoutside(tt->popup, false);
 	flux_popup_onpaint(tt->popup, tooltip_paint, tt);
 	flux_popup_setanim(tt->popup, FLUX_POPUP_ANIM_TOOLTIP);
-	tt->uia = flux_uia_tip_create();
-	if (tt->uia) flux_popup_onobject(tt->popup, flux_uia_tip_object, tt->uia);
+	tt->uia = flux_uiatip_create();
+	if (tt->uia) flux_popup_onobject(tt->popup, flux_uiatip_object, tt->uia);
 
 	return tt;
 }
@@ -74,7 +74,7 @@ void flux_tooltip_destroy(FluxTooltip *tt) {
 		tt->brush = NULL;
 	}
 	if (tt->popup) flux_popup_destroy(tt->popup);
-	flux_uia_tip_release(tt->uia);
+	flux_uiatip_release(tt->uia);
 
 	flux_str_free(tt->tooltip_text);
 	free(tt);
@@ -120,14 +120,14 @@ static bool tooltip_str_eq(char const *a, char const *b) {
 	return strcmp(a, b) == 0;
 }
 
-static char const *tooltip_text_at(FluxNodeData const *nd) {
+static char const *tooltip_text_at(FluxNodeRec const *nd) {
 	if (!nd) return NULL;
 	if (nd->behavior.tooltip_at)
 		return nd->behavior.tooltip_at(nd->behavior.tooltip_at_ctx, nd->hover_local_x, nd->hover_local_y);
 	return nd->tooltip_text && nd->tooltip_text [0] ? nd->tooltip_text : NULL;
 }
 
-void flux_tooltip_hover(FluxTooltip *tt, XentNodeId hovered, FluxNodeData const *nd, FluxRect const *screen_bounds) {
+void flux_tooltip_hover(FluxTooltip *tt, XentNodeId hovered, FluxNodeRec const *nd, FluxRect const *screen_bounds) {
 	if (!tt) return;
 
 	char const *new_text = tooltip_text_at(nd);
@@ -184,8 +184,8 @@ static FluxSize tooltip_measure_content(FluxTooltip *tt) {
 
 static void tooltip_opened(FluxTooltip *tt) {
 	tt->is_visible = true;
-	flux_uia_tip_update(tt->uia, flux_popup_hwnd(tt->popup), tt->tooltip_text);
-	flux_uia_tip_raise(tt->uia, true);
+	flux_uiatip_update(tt->uia, flux_popup_hwnd(tt->popup), tt->tooltip_text);
+	flux_uiatip_raise(tt->uia, true);
 }
 
 static void tooltip_show(FluxTooltip *tt) {
@@ -202,7 +202,7 @@ static void tooltip_show(FluxTooltip *tt) {
 static void tooltip_hide(FluxTooltip *tt) {
 	if (!tt) return;
 	flux_popup_dismiss(tt->popup);
-	if (tt->is_visible) flux_uia_tip_raise(tt->uia, false);
+	if (tt->is_visible) flux_uiatip_raise(tt->uia, false);
 	tt->is_visible        = false;
 	tt->last_dismiss_tick = GetTickCount64();
 }
@@ -256,7 +256,7 @@ static void tooltip_ensure_brush(FluxTooltip *tt, FluxGfx *gfx, ID2D1DeviceConte
 static void tooltip_resolve_colors(FluxTooltip const *tt, FluxColor *bg, FluxColor *border, FluxColor *text_color) {
 	FluxThemeColors const *theme = tt->theme;
 	if (flux_theme_systemcontrast()) {
-		FluxContrastColors p = flux_theme_contrast_colors();
+		FluxContrastColors p = flux_theme_contrastcolors();
 		*bg                  = p.window;
 		*border              = p.window_text;
 		*text_color          = p.window_text;
@@ -287,10 +287,10 @@ static XentDl *
 tooltip_record(FluxTooltip *tt, FluxRect const *bounds, FluxColor bg, FluxColor border, FluxColor text_color) {
 	XentDlBuilder *b = xent_dl_begin();
 	if (!b) return NULL;
-	bool     ok    = flux_rec_fill_rounded(b, bounds, FLUX_TOOLTIP_CORNER_RADIUS, bg);
+	bool     ok    = flux_rec_fillrounded(b, bounds, FLUX_TOOLTIP_CORNER_RADIUS, bg);
 	float    half  = FLUX_TOOLTIP_BORDER_WIDTH * 0.5f;
 	FluxRect inset = {bounds->x + half, bounds->y + half, bounds->w - half * 2.0f, bounds->h - half * 2.0f};
-	if (ok) ok = flux_rec_stroke_rounded(b, &inset, FLUX_TOOLTIP_CORNER_RADIUS, border, FLUX_TOOLTIP_BORDER_WIDTH);
+	if (ok) ok = flux_rec_strokerounded(b, &inset, FLUX_TOOLTIP_CORNER_RADIUS, border, FLUX_TOOLTIP_BORDER_WIDTH);
 	if (ok && tt->tooltip_text) {
 		FluxRect text_rect = {
 		  FLUX_TOOLTIP_PAD_LEFT, FLUX_TOOLTIP_PAD_TOP, bounds->w - FLUX_TOOLTIP_PAD_LEFT - FLUX_TOOLTIP_PAD_RIGHT,
@@ -300,7 +300,7 @@ tooltip_record(FluxTooltip *tt, FluxRect const *bounds, FluxColor bg, FluxColor 
 		  .font_weight = FLUX_FONT_REGULAR,
 		  .flags       = XENT_DL_TEXT_WRAP,
 		};
-		ok = flux_rec_text_ex(b, &text_rect, tt->tooltip_text, &style, text_color);
+		ok = flux_rec_textex(b, &text_rect, tt->tooltip_text, &style, text_color);
 	}
 	return flux_rec_finish(b, ok);
 }
@@ -330,7 +330,7 @@ static void tooltip_paint(void *ctx, FluxPopup *popup) {
 	XentDl       *list       = tooltip_record(tt, &bounds, bg, border, text_color);
 	if (list && flux_popup_rtl(popup)) xent_dl_mirror(list, popup_size.w);
 	if (list) {
-		flux_xtk_replay_rc(&rc, list);
+		flux_xtk_replayrc(&rc, list);
 		xent_dl_free(list);
 	}
 }
@@ -353,7 +353,7 @@ void flux_tooltip_showat(FluxTooltip *tt, char const *text, FluxRect anchor, Flu
 	if (open) {
 		flux_popup_setanchor(tt->popup, anchor, placement);
 		if (same) return;
-		flux_uia_tip_update(tt->uia, flux_popup_hwnd(tt->popup), tt->tooltip_text);
+		flux_uiatip_update(tt->uia, flux_popup_hwnd(tt->popup), tt->tooltip_text);
 		InvalidateRect(flux_popup_hwnd(tt->popup), NULL, FALSE);
 		return;
 	}

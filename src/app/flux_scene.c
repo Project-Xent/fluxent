@@ -1,5 +1,5 @@
 #include "app/flux_scene.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 
 #include <stdlib.h>
 
@@ -22,7 +22,7 @@ static XentNodeId scene_make_layer(FluxScene *scene, XentProtocol proto) {
 	xent_setproto(scene->ctx, n, proto);
 	xent_setpos(scene->ctx, n, (XentPoint) {0.0f, 0.0f});
 	xent_setsizepct(scene->ctx, n, (XentSize) {1.0f, 1.0f});
-	FluxNodeData *nd = flux_store_ensure(scene->store, n);
+	FluxNodeRec *nd = flux_store_ensure(scene->store, n);
 	if (nd) nd->component_type = FLUX_CONTROL_CONTAINER;
 	return n;
 }
@@ -56,7 +56,7 @@ FluxScene *flux_scene_create(uint32_t initial_capacity) {
 
 	xent_setproto(scene->ctx, scene->root, XENT_PROTOCOL_ABSOLUTE);
 
-	FluxNodeData *nd = flux_store_ensure(scene->store, scene->root);
+	FluxNodeRec *nd = flux_store_ensure(scene->store, scene->root);
 	if (nd) nd->component_type = FLUX_CONTROL_CONTAINER;
 
 	scene->content = scene_make_layer(scene, XENT_PROTOCOL_FLEX);

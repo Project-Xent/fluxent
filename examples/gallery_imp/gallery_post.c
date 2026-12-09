@@ -22,6 +22,11 @@ static XtkMsg event_pair_msg(XtkMsg msg, XtkEventPayload const *p) {
 		msg.i = p->u.move.from;
 		msg.d = p->u.move.to;
 		break;
+	case XTK_EVENT_PAYLOAD_RANGES :
+		msg.ptr = ( void * ) p->u.ranges.data;
+		msg.i   = ( int32_t ) p->u.ranges.count;
+		msg.d   = ( double ) p->u.ranges.lead;
+		break;
 	default : break;
 	}
 	return msg;

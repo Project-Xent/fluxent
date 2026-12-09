@@ -183,12 +183,12 @@ static float chevron_frame(FluxIconTimeline const *timeline, FluxRenderCtx const
 	BOOL              enabled   = TRUE;
 	SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0);
 	bool  playing;
-	float frame = flux_icon_timeline_frame(timeline, p, state, rc ? rc->now : 0.0, enabled, &playing);
-	flux_rec_note_animating(rc, playing);
+	float frame = flux_icon_timelineframe(timeline, p, state, rc ? rc->now : 0.0, enabled, &playing);
+	flux_rec_noteanimating(rc, playing);
 	return frame;
 }
 
-bool flux_rec_up_down_chevron(
+bool flux_rec_updownchevron(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *box,
   FluxControlState const *state, bool expanded, FluxColor fg
 ) {
@@ -228,7 +228,7 @@ static FluxColor combo_chevron_color(FluxThemeColors const *theme, FluxControlSt
 	return theme->text_secondary;
 }
 
-bool flux_rec_combo_chevron(
+bool flux_rec_combochevron(
   XentDlBuilder *b, FluxRenderCtx const *rc, uint64_t id, FluxRect const *box, FluxControlState const *state
 ) {
 	static FluxIconSegment const down_segments [] = {
@@ -243,5 +243,5 @@ bool flux_rec_combo_chevron(
 	float                         frame     = chevron_frame(&timeline, rc, id, chevron_down_state(state));
 	FluxRect                      draw      = *box;
 	draw.y                                 += chevron_down_offset(frame) * 0.25f;
-	return flux_rec_fill_shape(b, FLUX_SHAPE_DOWN_CHEVRON, &draw, combo_chevron_color(flux_rec_theme(rc), state));
+	return flux_rec_fillshape(b, FLUX_SHAPE_DOWN_CHEVRON, &draw, combo_chevron_color(flux_rec_theme(rc), state));
 }

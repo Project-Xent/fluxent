@@ -50,7 +50,7 @@ static void shape_set_fill(FluxShapeRect *s, WUC_Comp *comp) {
 
 static bool shape_build_visual(FluxShapeRect *s, WUC_Comp *comp, float w, float h) {
 	if (FAILED(wuc_comp_create_shape_visual(comp, &s->visual))) return false;
-	s->base = flux_compose_as_visual(s->visual);
+	s->base = flux_compose_asvisual(s->visual);
 	if (!s->base) return false;
 	WFN_Vector_2 vsize = {w, h};
 	( void ) wuc_visual_put__size(s->base, vsize);
@@ -66,7 +66,7 @@ static bool shape_build_visual(FluxShapeRect *s, WUC_Comp *comp, float w, float 
 	return true;
 }
 
-FluxShapeRect *flux_shape_rect_create(FluxCompositor *c, float w, float h, float radius) {
+FluxShapeRect *flux_shape_rectcreate(FluxCompositor *c, float w, float h, float radius) {
 	WUC_Comp *comp = flux_compositor_comp(c);
 	if (!comp) return NULL;
 
@@ -80,11 +80,11 @@ FluxShapeRect *flux_shape_rect_create(FluxCompositor *c, float w, float h, float
 	return s;
 
 fail:
-	flux_shape_rect_destroy(s);
+	flux_shape_rectdestroy(s);
 	return NULL;
 }
 
-void flux_shape_rect_destroy(FluxShapeRect *s) {
+void flux_shape_rectdestroy(FluxShapeRect *s) {
 	if (!s) return;
 	if (s->stroke) (( IUnknown * ) s->stroke)->lpVtbl->Release(( IUnknown * ) s->stroke);
 	if (s->fill) (( IUnknown * ) s->fill)->lpVtbl->Release(( IUnknown * ) s->fill);
@@ -113,4 +113,4 @@ void flux_shape_setfillbrush(FluxShapeRect *s, WUC_Brush *brush) {
 	( void ) wuc_composition_sprite_shape_put__fill_brush(s->shape, brush);
 }
 
-WUC_Visual *flux_shape_rect_visual(FluxShapeRect *s) { return s ? s->base : NULL; }
+WUC_Visual *flux_shape_rectvisual(FluxShapeRect *s) { return s ? s->base : NULL; }

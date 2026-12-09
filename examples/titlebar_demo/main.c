@@ -30,7 +30,7 @@ static XtkEl *view(XtkUi *ui, void *model) {
     },
 	  (XtkEl *[]) {
 		xtk_titlebar(
-		  ui, "Fluxent TitleBar Demo",
+		  ui, "FluXent TitleBar Demo",
 		  (XtkTitleBarDesc) {
 			.subtitle         = "Preview",
 			.icon             = "Home",
@@ -66,7 +66,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmdLine, int showCmd)
 	flux_controls_use(&flux_ctrl_text);
 	static DemoModel model = {0};
 	FluxAppCfg       cfg   = {
-	  .title    = L"Fluxent TitleBar Demo",
+	  .title    = L"FluXent TitleBar Demo",
 	  .width    = 900,
 	  .height   = 600,
 	  .backdrop = FLUX_BACKDROP_MICA,

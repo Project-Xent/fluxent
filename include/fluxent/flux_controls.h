@@ -107,5 +107,11 @@ extern FLUX_DATA FluxControlModule const flux_ctrl_cmdovfrow;
 extern FLUX_DATA FluxControlModule const flux_ctrl_navslot;
 extern FLUX_DATA FluxControlModule const flux_ctrl_frame;
 extern FLUX_DATA FluxControlModule const flux_ctrl_fonticon;
+extern FLUX_DATA FluxControlModule const flux_ctrl_rectangle;
+extern FLUX_DATA FluxControlModule const flux_ctrl_ellipse;
+extern FLUX_DATA FluxControlModule const flux_ctrl_line;
+extern FLUX_DATA FluxControlModule const flux_ctrl_polyline;
+extern FLUX_DATA FluxControlModule const flux_ctrl_polygon;
+extern FLUX_DATA FluxControlModule const flux_ctrl_path;
 
 #endif

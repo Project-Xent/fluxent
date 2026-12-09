@@ -15,9 +15,9 @@ typedef enum FluxEaseId
 	FLUX_EASE_COUNT,
 } FluxEaseId;
 
-FluxAnimKit *flux_anim_kit_create(FluxCompositor *c);
+FluxAnimKit *flux_anim_kitcreate(FluxCompositor *c);
 
-void         flux_anim_kit_destroy(FluxAnimKit *kit);
+void         flux_anim_kitdestroy(FluxAnimKit *kit);
 
 HRESULT
 flux_anim_scalar(FluxAnimKit *kit, void *target, wchar_t const *prop, float to, double seconds, FluxEaseId ease);

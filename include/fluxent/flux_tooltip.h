@@ -30,7 +30,7 @@ void                        flux_tooltip_settext(FluxTooltip *tt, FluxText *tr);
 
 void                        flux_tooltip_settheme(FluxTooltip *tt, FluxThemeColors const *theme, bool is_dark);
 
-void flux_tooltip_hover(FluxTooltip *tt, XentNodeId hovered, FluxNodeData const *nd, FluxRect const *screen_bounds);
+void flux_tooltip_hover(FluxTooltip *tt, XentNodeId hovered, FluxNodeRec const *nd, FluxRect const *screen_bounds);
 
 void flux_tooltip_dismiss(FluxTooltip *tt);
 

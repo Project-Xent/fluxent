@@ -1,10 +1,10 @@
 #include "flux_internal.h"
 
-#include <controls/data/flux_checkbox_data.h>
-#include <controls/data/flux_nav_view_data.h>
+#include <controls/state/flux_checkbox_state.h>
+#include <controls/state/flux_nav_view_state.h>
 #include <fluxent/flux_host.h>
 #include <fluxent/flux_node_store.h>
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 #include "a11y/flux_uia_ids.h"
 #include "controls/flux_module.h"
 #include <xtk/xtk_catalog.h>
@@ -20,7 +20,7 @@ typedef struct ActivationState {
 	bool       handled;
 } ActivationState;
 
-void flux_input_route_event(
+void flux_input_routeevent(
   XtkHost *host, XentNodeId node, XtkEventId id, XtkEventPayload payload, XtkEventCause cause
 ) {
 	if (!host || node == XENT_NODE_INVALID) return;
@@ -36,24 +36,24 @@ void flux_input_route_event(
 	flux_host_route(host, &event);
 }
 
-static void route_check_activation(XtkHost *host, XentNodeId node, FluxNodeData *data, XtkEventCause cause) {
-	FluxCheckboxData *check = data ? ( FluxCheckboxData * ) data->component_data : NULL;
+static void route_check_activation(XtkHost *host, XentNodeId node, FluxNodeRec *data, XtkEventCause cause) {
+	FluxCheckboxState *check = data ? ( FluxCheckboxState * ) data->component_data : NULL;
 	bool checked = check ? check->state == FLUX_CHECK_CHECKED : xent_sem_checked(flux_host_context(host), node) == 1;
 	if (check) {
 		xent_sem_setchecked(flux_host_context(host), node, check->state == FLUX_CHECK_INDETERMINATE ? 2 : checked);
 		if (check->on_change) check->on_change(check->on_change_ctx, check->state);
 	}
-	flux_input_route_event(
+	flux_input_routeevent(
 	  host, node, XTK_EVENT_CHANGE_BOOL, (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_BOOL, .u.b = checked}, cause
 	);
 	if (!check || data->component_type != FLUX_CONTROL_CHECKBOX) return;
-	flux_input_route_event(
+	flux_input_routeevent(
 	  host, node, XTK_EVENT_CHANGE_I32, (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_I32, .u.i32 = check->state}, cause
 	);
 }
 
-void flux_input_route_invoke(XtkHost *host, XentNodeId node, XtkEventCause cause) {
-	flux_input_route_event(host, node, XTK_EVENT_INVOKE, (XtkEventPayload) {0}, cause);
+void flux_input_routeinvoke(XtkHost *host, XentNodeId node, XtkEventCause cause) {
+	flux_input_routeevent(host, node, XTK_EVENT_INVOKE, (XtkEventPayload) {0}, cause);
 }
 
 static void route_nav_select(XtkHost *host, XentNodeId root, XentNodeId item, int index, XtkEventCause cause) {
@@ -69,12 +69,12 @@ static void route_nav_select(XtkHost *host, XentNodeId root, XentNodeId item, in
 	flux_host_route(host, &event);
 }
 
-static FluxNavViewItem *activation_nav_item(FluxNodeData *data) {
+static FluxNavViewItem *activation_nav_item(FluxNodeRec *data) {
 	if (!data || data->component_type != FLUX_CONTROL_NAV_VIEW_ITEM) return NULL;
 	return ( FluxNavViewItem * ) data->component_data;
 }
 
-static ActivationState activation_state(FluxNodeData *data) {
+static ActivationState activation_state(FluxNodeRec *data) {
 	FluxNavViewItem *item = activation_nav_item(data);
 	return (ActivationState) {
 	  .nav_root     = item && item->nav ? item->nav->root : XENT_NODE_INVALID,
@@ -84,8 +84,7 @@ static ActivationState activation_state(FluxNodeData *data) {
 	};
 }
 
-static bool
-activation_route_nav(XtkHost *host, FluxNodeData *data, ActivationState const *before, XtkEventCause cause) {
+static bool activation_route_nav(XtkHost *host, FluxNodeRec *data, ActivationState const *before, XtkEventCause cause) {
 	FluxNavViewItem *item = activation_nav_item(data);
 	if (!item
 	    || !item->nav
@@ -97,9 +96,9 @@ activation_route_nav(XtkHost *host, FluxNodeData *data, ActivationState const *b
 	return true;
 }
 
-void flux_input_route_activation(XtkHost *host, FluxStore *store, XentNodeId node, XtkEventCause cause) {
+void flux_input_routeactivation(XtkHost *host, FluxStore *store, XentNodeId node, XtkEventCause cause) {
 	if (!host || !store || node == XENT_NODE_INVALID) return;
-	FluxNodeData       *data   = flux_store_find(store, node);
+	FluxNodeRec        *data   = flux_store_find(store, node);
 	ActivationState     before = activation_state(data);
 	FluxUiaHooks const *uia    = flux_module_uia(store, node);
 	if (uia && uia->invoked) flux_uia_note(store, node, -1, FLUX_UIA_EVT_INVOKED);
@@ -110,5 +109,5 @@ void flux_input_route_activation(XtkHost *host, FluxStore *store, XentNodeId nod
 		route_check_activation(host, node, data, cause);
 		return;
 	}
-	if (!before.handled) flux_input_route_invoke(host, node, cause);
+	if (!before.handled) flux_input_routeinvoke(host, node, cause);
 }

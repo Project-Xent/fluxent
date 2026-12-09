@@ -235,7 +235,7 @@ static void canvas_finish(Canvas *c, FluxImagePixels *out, bool ok) {
 	out->frames = c->frames;
 	out->nframe = c->nframe;
 	if (ok && c->nframe) return;
-	flux_image_pixels_free(out);
+	flux_image_pixelsfree(out);
 }
 
 static bool gif_frame(Canvas *c, IWICBitmapDecoder *d, UINT i) {
@@ -498,7 +498,7 @@ bool flux_image_decode(IWICImagingFactory *wic, wchar_t const *path, FluxImagePi
 	return out->svg && svg_size(out->svg, &out->w, &out->h);
 }
 
-void flux_image_pixels_free(FluxImagePixels *px) {
+void flux_image_pixelsfree(FluxImagePixels *px) {
 	for (int i = 0; i < px->nframe; i++)
 		if (px->frames [i].bitmap) IWICBitmap_Release(px->frames [i].bitmap);
 	free(px->frames);

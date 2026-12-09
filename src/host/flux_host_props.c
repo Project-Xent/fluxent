@@ -1,4 +1,5 @@
 #include "flux_host_internal.h"
+#include "controls/behavior/flux_list_internal.h"
 
 enum
 {
@@ -32,14 +33,14 @@ static bool clone_bytes(XtkValue *dst, XtkValue const *src) {
 	return true;
 }
 
-void flux_host_value_clear(XtkValue *v) {
+void flux_host_valueclear(XtkValue *v) {
 	if (!v) return;
 	if (v->kind == XTK_VALUE_STRING) xtk_alloc_free(v->u.string.data);
 	if (v->kind == XTK_VALUE_BYTES) xtk_alloc_free(v->u.bytes.data);
 	*v = (XtkValue) {.kind = XTK_VALUE_NONE};
 }
 
-bool flux_host_value_clone(XtkValue *dst, XtkValue const *src) {
+bool flux_host_valueclone(XtkValue *dst, XtkValue const *src) {
 	*dst = *src;
 	if (src->kind == XTK_VALUE_STRING) return clone_string(dst, src);
 	if (src->kind == XTK_VALUE_BYTES) return clone_bytes(dst, src);
@@ -69,11 +70,11 @@ static PropEntry *prop_probe(FluxHostState const *R, XtkCtrl control, XtkPropert
 	return NULL;
 }
 
-PropEntry *flux_host_prop_find(FluxHostState *R, XtkCtrl control, XtkPropertyId id) {
+PropEntry *flux_host_propfind(FluxHostState *R, XtkCtrl control, XtkPropertyId id) {
 	return prop_probe(R, control, id);
 }
 
-PropEntry const *flux_host_prop_findc(FluxHostState const *R, XtkCtrl control, XtkPropertyId id) {
+PropEntry const *flux_host_propfindc(FluxHostState const *R, XtkCtrl control, XtkPropertyId id) {
 	return prop_probe(R, control, id);
 }
 
@@ -109,13 +110,13 @@ static bool prop_ensure_cap(FluxHostState *R) {
 }
 
 static void prop_erase(FluxHostState *R, PropEntry *e) {
-	flux_host_value_clear(&e->value);
+	flux_host_valueclear(&e->value);
 	e->live       = false;
 	e->slot_state = PROP_TOMB;
 	if (R->prop_count > 0u) R->prop_count--;
 }
 
-PropEntry *flux_host_prop_put(FluxHostState *R, XtkCtrl control, XtkPropertyId id) {
+PropEntry *flux_host_propput(FluxHostState *R, XtkCtrl control, XtkPropertyId id) {
 	if (!R || control == XTK_CTRL_INVALID || !prop_ensure_cap(R)) return NULL;
 	uint32_t   mask  = R->prop_cap - 1u;
 	uint32_t   slot  = prop_hash(control, id) & mask;
@@ -136,50 +137,50 @@ PropEntry *flux_host_prop_put(FluxHostState *R, XtkCtrl control, XtkPropertyId i
 	return NULL;
 }
 
-void flux_host_clear_props(FluxHostState *R, XtkCtrl control) {
+void flux_host_clearprops(FluxHostState *R, XtkCtrl control) {
 	for (uint32_t i = 0; i < R->prop_cap; i++) {
 		if (R->props [i].slot_state != PROP_LIVE || R->props [i].control != control) continue;
 		prop_erase(R, &R->props [i]);
 	}
 }
 
-void flux_host_rollback_prop(FluxHostState *R, UndoProp *prop) {
-	PropEntry *e = flux_host_prop_find(R, prop->control, prop->id);
+void flux_host_rollbackprop(FluxHostState *R, UndoProp *prop) {
+	PropEntry *e = flux_host_propfind(R, prop->control, prop->id);
 	if (!prop->had_value) {
 		if (e) prop_erase(R, e);
 		return;
 	}
 	if (!e) return;
-	flux_host_value_clear(&e->value);
+	flux_host_valueclear(&e->value);
 	e->value             = prop->old_value;
 	e->change            = prop->old_change;
 	prop->old_value.kind = XTK_VALUE_NONE;
 }
 
-bool flux_host_stale_echo(FluxHostState const *R, XtkCtrl control, XtkPropPatch const *patch) {
+bool flux_host_staleecho(FluxHostState const *R, XtkCtrl control, XtkPropPatch const *patch) {
 	if (patch->change.source != ( XtkSourceId ) control) return false;
-	PropEntry const *e = flux_host_prop_findc(R, control, patch->id);
+	PropEntry const *e = flux_host_propfindc(R, control, patch->id);
 	return e && e->user_revision > patch->change.revision;
 }
 
 static PropEntry *prop_entry(FluxHostState *R, XtkCtrl control, XtkPropertyId id) {
-	return flux_host_prop_put(R, control, id);
+	return flux_host_propput(R, control, id);
 }
 
-void flux_host_mark_user(FluxHostState *R, XtkEvent *event) {
+void flux_host_markuser(FluxHostState *R, XtkEvent *event) {
 	if (event->cause != XTK_EVENT_CAUSE_USER || event->change.source != XTK_SOURCE_INVALID) return;
 	event->change = (XtkChangeStamp) {.source = ( XtkSourceId ) event->target, .revision = ++R->user_revision};
 	XtkPropertyId ids [XTK_MIRROR_MAX];
-	uint32_t      n = xtk_catalog_mirrors(flux_host_types_get(R, flux_host_as_node(event->target)), event->id, ids);
+	uint32_t      n = xtk_catalog_mirrors(flux_host_typesget(R, flux_host_asnode(event->target)), event->id, ids);
 	for (uint32_t i = 0; i < n; i++) {
 		PropEntry *e = prop_entry(R, event->target, ids [i]);
 		if (e) e->user_revision = event->change.revision;
 	}
 }
 
-XtkBatchError flux_host_apply_prop(Prepare *P, XtkCtrl control, XtkPropPatch const *patch) {
+XtkBatchError flux_host_applyprop(Prepare *P, XtkCtrl control, XtkPropPatch const *patch) {
 	FluxHostState *R   = P->R;
-	PropEntry     *old = flux_host_prop_find(R, control, patch->id);
+	PropEntry     *old = flux_host_propfind(R, control, patch->id);
 	Undo           u   = {
 	  .kind = UNDO_PROP, .u.prop = {.control = control, .id = patch->id, .had_value = old != NULL}
     };
@@ -188,33 +189,33 @@ XtkBatchError flux_host_apply_prop(Prepare *P, XtkCtrl control, XtkPropPatch con
 		u.u.prop.old_change = old->change;
 		old->value.kind     = XTK_VALUE_NONE;
 	}
-	if (!flux_host_undo_push(P, u)) {
+	if (!flux_host_undopush(P, u)) {
 		if (old) old->value = u.u.prop.old_value;
 		return XTK_BATCH_ERR_OOM;
 	}
 
-	PropEntry *e = old ? old : flux_host_prop_put(R, control, patch->id);
-	if (!e || !flux_host_value_clone(&e->value, &patch->value)) return XTK_BATCH_ERR_OOM;
+	PropEntry *e = old ? old : flux_host_propput(R, control, patch->id);
+	if (!e || !flux_host_valueclone(&e->value, &patch->value)) return XTK_BATCH_ERR_OOM;
 	e->control    = control;
 	e->id         = patch->id;
 	e->change     = patch->change;
 	e->slot_state = PROP_LIVE;
 	e->live       = true;
-	return flux_host_stage_prop_invalidation(P, control, patch->id) ? XTK_BATCH_OK : XTK_BATCH_ERR_OOM;
+	return flux_host_stagepropinvalidation(P, control, patch->id) ? XTK_BATCH_OK : XTK_BATCH_ERR_OOM;
 }
 
-bool flux_host_value_view(XtkValue const *v, XtkValueView *out) {
+bool flux_host_valueview(XtkValue const *v, XtkValueView *out) {
 	if (v->kind == XTK_VALUE_NONE || v->kind > XTK_VALUE_BYTES) return false;
 	out->kind = v->kind;
 	memcpy(&out->u, &v->u, sizeof(out->u));
 	return true;
 }
 
-bool flux_host_get_property(
+bool flux_host_property(
   XtkHost const *host, XtkCtrl control, XtkPropertyId property, XtkValueView *out_value, XtkChangeStamp *out_change
 ) {
-	FluxHostState const *R = flux_host_state_c(host);
-	if (!R || !out_value || !flux_host_is_live(host, control)) return false;
+	FluxHostState const *R = flux_host_statec(host);
+	if (!R || !out_value || !flux_host_live(host, control)) return false;
 	if (property == XTK_PROP_COMPONENT_PROPS && R->comp) {
 		size_t      sz   = 0u;
 		void const *blob = xtk_comp_props(R->comp, control, &sz);
@@ -225,8 +226,21 @@ bool flux_host_get_property(
         };
 		return xtk_comp_hasinst(R->comp, control);
 	}
-	PropEntry const *e = flux_host_prop_findc(R, control, property);
+	if (property == XTK_PROP_SELECTED_RANGES) {
+		XtkCtrlId type = flux_host_typesget(( FluxHostState * ) R, flux_host_asnode(control));
+		if (xtk_ctrl_islist(type)) {
+			uint32_t           count  = 0u;
+			XtkSelRange const *ranges = flux_list_selranges(R->store, flux_host_asnode(control), &count);
+			if (out_change) *out_change = (XtkChangeStamp) {0};
+			*out_value = (XtkValueView) {
+			  .kind    = XTK_VALUE_BYTES,
+			  .u.bytes = {.data = ( uint8_t const * ) ranges, .len = count * ( uint32_t ) sizeof(XtkSelRange)},
+			};
+			return true;
+		}
+	}
+	PropEntry const *e = flux_host_propfindc(R, control, property);
 	if (!e) return false;
 	if (out_change) *out_change = e->change;
-	return flux_host_value_view(&e->value, out_value);
+	return flux_host_valueview(&e->value, out_value);
 }

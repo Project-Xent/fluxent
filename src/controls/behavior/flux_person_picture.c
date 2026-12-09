@@ -1,6 +1,6 @@
 #include "controls/flux_control_uia.h"
 #include "controls/factory/flux_factory.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 #include "render/flux_icon.h"
 #include "runtime/flux_str.h"
 #include "controls/factory/flux_init_media.h"
@@ -9,10 +9,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-static FluxPersonPictureData *pp_data(FluxStore *store, XentNodeId id) {
-	FluxNodeData *nd = flux_store_find(store, id);
+static FluxPersonPictureState *pp_data(FluxStore *store, XentNodeId id) {
+	FluxNodeRec *nd = flux_store_find(store, id);
 	if (!nd || nd->component_type != FLUX_CONTROL_PERSON_PICTURE || !nd->component_data) return NULL;
-	return ( FluxPersonPictureData * ) nd->component_data;
+	return ( FluxPersonPictureState * ) nd->component_data;
 }
 
 static int pp_cp_len(char const *s) {
@@ -40,7 +40,7 @@ static void pp_append_initial(char *out, int *len, int cap, char const *word) {
 	}
 }
 
-static void pp_copy_initials(FluxPersonPictureData *d) {
+static void pp_copy_initials(FluxPersonPictureState *d) {
 	size_t n = strlen(d->initials);
 	if (n >= sizeof(d->resolved)) n = sizeof(d->resolved) - 1;
 	memcpy(d->resolved, d->initials, n);
@@ -59,7 +59,7 @@ static char const *pp_last_word(char const *first) {
 	return last;
 }
 
-static void pp_resolve_initials(FluxPersonPictureData *d) {
+static void pp_resolve_initials(FluxPersonPictureState *d) {
 	d->resolved [0] = '\0';
 	if (d->initials && d->initials [0]) {
 		pp_copy_initials(d);
@@ -77,7 +77,7 @@ static void pp_resolve_initials(FluxPersonPictureData *d) {
 	d->resolved [len] = '\0';
 }
 
-static void pp_set_badge_glyph(FluxPersonPictureData *d, char const *name) {
+static void pp_set_badge_glyph(FluxPersonPictureState *d, char const *name) {
 	flux_str_free(d->badge_glyph);
 	flux_str_free(d->badge_image_path);
 	flux_str_free(d->badge_text);
@@ -85,12 +85,12 @@ static void pp_set_badge_glyph(FluxPersonPictureData *d, char const *name) {
 	if (!name || !name [0]) return;
 	wchar_t const *cp = flux_icon_lookup(name);
 	char           utf8 [8];
-	if (cp && flux_icon_to_utf8(cp, utf8, sizeof(utf8)) > 0) d->badge_glyph = flux_str_dup(utf8);
+	if (cp && flux_icon_toutf8(cp, utf8, sizeof(utf8)) > 0) d->badge_glyph = flux_str_dup(utf8);
 	else d->badge_glyph = flux_str_dup(name);
 }
 
 static void pp_destroy(void *component_data) {
-	FluxPersonPictureData *d = ( FluxPersonPictureData * ) component_data;
+	FluxPersonPictureState *d = ( FluxPersonPictureState * ) component_data;
 	if (!d) return;
 	flux_str_free(d->display_name);
 	flux_str_free(d->initials);
@@ -102,14 +102,14 @@ static void pp_destroy(void *component_data) {
 XentNodeId flux_avatar_init(FluxPersonPictureDesc const *info) {
 	if (!info || !info->ctx || !info->store) return XENT_NODE_INVALID;
 
-	XentNodeId node = flux_factory_create_node(info->ctx, info->store, info->parent, FLUX_CONTROL_PERSON_PICTURE);
+	XentNodeId node = flux_factory_createnode(info->ctx, info->store, info->parent, FLUX_CONTROL_PERSON_PICTURE);
 	if (node == XENT_NODE_INVALID) return XENT_NODE_INVALID;
 
-	FluxNodeData          *nd = flux_store_find(info->store, node);
-	FluxPersonPictureData *d  = nd ? ( FluxPersonPictureData * ) calloc(1, sizeof(*d)) : NULL;
+	FluxNodeRec            *nd = flux_store_find(info->store, node);
+	FluxPersonPictureState *d  = nd ? ( FluxPersonPictureState * ) calloc(1, sizeof(*d)) : NULL;
 	if (!nd || !d) {
 		free(d);
-		return flux_factory_fail_node(info->ctx, info->store, node);
+		return flux_factory_failnode(info->ctx, info->store, node);
 	}
 
 	d->ctx          = info->ctx;
@@ -133,65 +133,65 @@ XentNodeId flux_avatar_init(FluxPersonPictureDesc const *info) {
 }
 
 void flux_avatar_setname(FluxStore *store, XentNodeId pp, char const *display_name) {
-	FluxPersonPictureData *d = pp_data(store, pp);
+	FluxPersonPictureState *d = pp_data(store, pp);
 	if (!d) return;
 	flux_str_free(d->display_name);
 	d->display_name = display_name ? flux_str_dup(display_name) : NULL;
 	pp_resolve_initials(d);
 }
 
-void flux_avatar_set_initials(FluxStore *store, XentNodeId pp, char const *initials) {
-	FluxPersonPictureData *d = pp_data(store, pp);
+void flux_avatar_setinitials(FluxStore *store, XentNodeId pp, char const *initials) {
+	FluxPersonPictureState *d = pp_data(store, pp);
 	if (!d) return;
 	flux_str_free(d->initials);
 	d->initials = (initials && initials [0]) ? flux_str_dup(initials) : NULL;
 	pp_resolve_initials(d);
 }
 
-void flux_avatar_set_image(FluxStore *store, XentNodeId pp, char const *image_path) {
-	FluxPersonPictureData *d = pp_data(store, pp);
+void flux_avatar_setimage(FluxStore *store, XentNodeId pp, char const *image_path) {
+	FluxPersonPictureState *d = pp_data(store, pp);
 	if (!d) return;
 	flux_str_free(d->image_path);
 	d->image_path = (image_path && image_path [0]) ? flux_str_dup(image_path) : NULL;
 }
 
-void flux_avatar_set_badge(FluxStore *store, XentNodeId pp, char const *badge_glyph, int badge_number) {
-	FluxPersonPictureData *d = pp_data(store, pp);
+void flux_avatar_setbadge(FluxStore *store, XentNodeId pp, char const *badge_glyph, int badge_number) {
+	FluxPersonPictureState *d = pp_data(store, pp);
 	if (!d) return;
 	pp_set_badge_glyph(d, badge_glyph);
 	d->badge_number = badge_number;
 }
 
-void flux_avatar_set_group(FluxStore *store, XentNodeId pp, bool is_group) {
-	FluxPersonPictureData *d = pp_data(store, pp);
+void flux_avatar_setgroup(FluxStore *store, XentNodeId pp, bool is_group) {
+	FluxPersonPictureState *d = pp_data(store, pp);
 	if (d) d->is_group = is_group;
 }
 
-void flux_avatar_set_badge_image(FluxStore *store, XentNodeId pp, char const *path) {
-	FluxPersonPictureData *d = pp_data(store, pp);
+void flux_avatar_setbadgeimage(FluxStore *store, XentNodeId pp, char const *path) {
+	FluxPersonPictureState *d = pp_data(store, pp);
 	if (d) flux_str_replace(&d->badge_image_path, path && path [0] ? path : NULL);
 }
 
-void flux_avatar_set_badge_text(FluxStore *store, XentNodeId pp, char const *text) {
-	FluxPersonPictureData *d = pp_data(store, pp);
+void flux_avatar_setbadgetext(FluxStore *store, XentNodeId pp, char const *text) {
+	FluxPersonPictureState *d = pp_data(store, pp);
 	if (d) flux_str_replace(&d->badge_text, text && text [0] ? text : NULL);
 }
 
-static char const *pp_uia_person(FluxPersonPictureData const *d) {
+static char const *pp_uia_person(FluxPersonPictureState const *d) {
 	if (d->is_group) return "Group";
 	if (d->display_name && d->display_name [0]) return d->display_name;
 	if (d->initials && d->initials [0]) return d->initials;
 	return "Person";
 }
 
-static char const *pp_uia_badge_text(FluxPersonPictureData const *d) {
+static char const *pp_uia_badge_text(FluxPersonPictureState const *d) {
 	if (d->badge_text) return d->badge_text;
 	if (d->badge_number <= 0) return "icon";
 	return d->badge_number == 1 ? "item" : "items";
 }
 
-void flux_avatar_uia_name(FluxStore *store, XentNodeId node, char *out, size_t size) {
-	FluxPersonPictureData const *d = pp_data(store, node);
+void flux_avatar_uianame(FluxStore *store, XentNodeId node, char *out, size_t size) {
+	FluxPersonPictureState const *d = pp_data(store, node);
 	if (!d) return;
 	char const *who = pp_uia_person(d);
 	if (d->badge_number > 0) snprintf(out, size, "%s, %d %s", who, d->badge_number, pp_uia_badge_text(d));

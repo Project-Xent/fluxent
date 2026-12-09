@@ -1,7 +1,7 @@
 #ifndef FLUX_LIFT_H
 #define FLUX_LIFT_H
 
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 
 typedef struct FluxLiftPlace {
 	XentNodeId layer;

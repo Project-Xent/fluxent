@@ -93,6 +93,25 @@ static int         contact_names(void) {
 	return count;
 }
 
+static char const *multi_status(XtkUi *ui, Model const *m) {
+	if (m->multi_nrange <= 0)
+		return m->multi_lead >= 0 ? xtk_fmt(ui, "Lead: row %d | Selected: 0", m->multi_lead)
+		                          : "Selection is control-retained; drag or click rows to read intervals.";
+	char buf [160];
+	int  pos = 0;
+	for (int i = 0; i < m->multi_nrange && pos < ( int ) sizeof(buf) - 16; i++) {
+		XtkSelRange r = m->multi_ranges [i];
+		if (i > 0) pos += snprintf(buf + pos, sizeof(buf) - ( size_t ) pos, ", ");
+		if (r.first == r.last) pos += snprintf(buf + pos, sizeof(buf) - ( size_t ) pos, "%d", r.first);
+		else pos += snprintf(buf + pos, sizeof(buf) - ( size_t ) pos, "%d..%d", r.first, r.last);
+	}
+	bool has2 = xtk_selranges_has(m->multi_ranges, ( uint32_t ) m->multi_nrange, 2);
+	return xtk_fmt(
+	  ui, "Lead: %d | Selected: %d | Ranges: [%s] | contains(2): %s", m->multi_lead, m->multi_count, buf,
+	  has2 ? "true" : "false"
+	);
+}
+
 XtkEl *page_listview(XtkUi *ui, Model const *m) {
 	char const *status = m->list_sel >= 0 ? xtk_fmt(ui, "Selected row: %d", m->list_sel) : "Nothing selected yet.";
 	return xtk_column(
@@ -138,22 +157,27 @@ XtkEl *page_listview(XtkUi *ui, Model const *m) {
 				xtk_list(
 				  ui,
 				  (XtkListDesc) {
-					.nitem       = 12,
-					.itemh       = 40.0f,
-					.item        = list_row,
-					.sel_mode    = XTK_LIST_SELECT_EXTENDED,
-					.rect_select = true,
-					.select      = xtk_msg(MSG_MULTI_SELECT),
+					.nitem         = 12,
+					.itemh         = 40.0f,
+					.item          = list_row,
+					.sel_mode      = XTK_LIST_SELECT_EXTENDED,
+					.rect_select   = true,
+					.select        = xtk_msg(MSG_MULTI_SELECT),
+					.sel_ranges    = m->multi_nrange > 0 ? m->multi_ranges : NULL,
+					.nsel_range    = m->multi_nrange,
+					.select_ranges = xtk_msg(MSG_MULTI_RANGES),
 				  }
 				),
 				NAN, 600.0f
 			  ),
-			  xtk_text(
-				ui,
-				m->multi_lead >= 0 ? xtk_fmt(ui, "Lead selection: row %d", m->multi_lead)
-				                   : "Selection is control-retained; the lead index posts here.",
-				(XtkTextDesc) {.size = 13}
-			  )
+			  xtk_row(
+				ui, (XtkStackDesc) {.gap = 8},
+				xtk_kids(
+				  xtk_button(ui, "Select [1..3, 6..7]", (XtkButtonDesc) {.click = xtk_msg_i(MSG_MULTI_PRESET, 1)}),
+				  xtk_button(ui, "Clear selection", (XtkButtonDesc) {.click = xtk_msg_i(MSG_MULTI_PRESET, 0)})
+				)
+			  ),
+			  xtk_text(ui, multi_status(ui, m), (XtkTextDesc) {.size = 13})
 			)
 		  )
 		),

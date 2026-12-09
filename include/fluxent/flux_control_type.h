@@ -102,5 +102,11 @@ typedef XtkCtrlType FluxControlType;
 #define FLUX_CONTROL_NAV_SLOT            XTK_CTRL_NAVSLOT
 #define FLUX_CONTROL_FRAME               XTK_CTRL_FRAME
 #define FLUX_CONTROL_FONT_ICON           XTK_CTRL_FONTICON
+#define FLUX_CONTROL_RECTANGLE           XTK_CTRL_RECTANGLE
+#define FLUX_CONTROL_ELLIPSE             XTK_CTRL_ELLIPSE
+#define FLUX_CONTROL_LINE                XTK_CTRL_LINE
+#define FLUX_CONTROL_POLYLINE            XTK_CTRL_POLYLINE
+#define FLUX_CONTROL_POLYGON             XTK_CTRL_POLYGON
+#define FLUX_CONTROL_PATH                XTK_CTRL_PATH
 
 #endif

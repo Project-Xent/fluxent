@@ -95,57 +95,57 @@ static bool cal_item_texts(XentDlBuilder *b, FluxRect const *item, int view, int
 	FluxRect text
 	  = {item->x + 1.0f, item->y + 1.0f + (day ? 3.0f : 0.0f), item->w - 2.0f, item->h - 2.0f - (day ? 7.0f : 0.0f)};
 	XentTextStyle style = {.font_size = 14.0f, .font_weight = 400u, .h_align = 1u, .v_align = 1u};
-	if (!flux_rec_text_ex(b, &text, main, &style, color)) return false;
+	if (!flux_rec_textex(b, &text, main, &style, color)) return false;
 	if (!sub [0]) return true;
 	FluxRect      top = {item->x + 1.0f, item->y + 1.0f + (day ? 2.0f : 9.0f), item->w - 2.0f, item->h - 2.0f};
 	XentTextStyle lab = {.font_size = 8.0f, .font_weight = 400u, .h_align = 1u, .v_align = 0u};
-	return flux_rec_text_ex(b, &top, sub, &lab, color);
+	return flux_rec_textex(b, &top, sub, &lab, color);
 }
 
 typedef struct CalPaint {
-	FluxRenderCtx const    *rc;
-	FluxThemeColors const  *t;
-	FluxCalendarData const *d;
-	FluxControlState const *state;
-	double                  now;
+	FluxRenderCtx const     *rc;
+	FluxThemeColors const   *t;
+	FluxCalendarState const *d;
+	FluxControlState const  *state;
+	double                   now;
 } CalPaint;
 
 static CalItemState cal_item_state(CalPaint const *p, int view, int index, int date) {
 	bool live = view == p->d->view;
 	return (CalItemState) {
-	  .today        = p->d->today_highlighted && flux_calendar_is_today(view, date),
-	  .selected     = view == FLUX_CAL_MONTH && flux_calendar_is_selected(p->d, date),
+	  .today        = p->d->today_highlighted && flux_calendar_today(view, date),
+	  .selected     = view == FLUX_CAL_MONTH && flux_calendar_selected(p->d, date),
 	  .hovered      = live && p->d->hover == index,
 	  .pressed      = live && p->d->pressed == index && p->d->hover == index,
-	  .out_of_scope = flux_calendar_out_of_scope(p->d, view, index, p->now),
+	  .out_of_scope = flux_calendar_outofscope(p->d, view, index, p->now),
 	  .enabled      = p->state->enabled != 0};
 }
 
 static bool cal_record_day_focus(XentDlBuilder *b, FluxContrastColors const *p, FluxRect const *item, float radius) {
 	FluxRect outer = {item->x - 3.0f, item->y - 3.0f, item->w + 6.0f, item->h + 6.0f};
 	FluxRect inner = {item->x - 1.0f, item->y - 1.0f, item->w + 2.0f, item->h + 2.0f};
-	return flux_rec_stroke_rounded(b, &outer, radius + 2.0f, p->window_text, 2.0f)
-	    && flux_rec_stroke_rounded(b, &inner, radius + 0.5f, p->window, 1.0f);
+	return flux_rec_strokerounded(b, &outer, radius + 2.0f, p->window_text, 2.0f)
+	    && flux_rec_strokerounded(b, &inner, radius + 0.5f, p->window, 1.0f);
 }
 
 static bool cal_record_item(XentDlBuilder *b, CalPaint const *p, int view, int index, FluxRect const *cell) {
-	int           date   = flux_calendar_date_at(p->d, view, index);
+	int           date   = flux_calendar_dateat(p->d, view, index);
 	CalItemState  s      = cal_item_state(p, view, index, date);
 	FluxRect      item   = flux_calendar_item(cell, view);
 	float         radius = flux_calendar_radius(&item);
 	CalItemColors colors = cal_item_colors(p->t, &s);
-	bool          ok     = flux_rec_fill_rounded(b, &item, radius, colors.fill);
-	ok                   = ok && flux_rec_stroke_rounded(b, &item, radius - 0.5f, colors.border, 1.0f);
+	bool          ok     = flux_rec_fillrounded(b, &item, radius, colors.fill);
+	ok                   = ok && flux_rec_strokerounded(b, &item, radius - 0.5f, colors.border, 1.0f);
 	if (ok && s.today && s.selected) {
 		FluxRect  inner = {item.x + 1.0f, item.y + 1.0f, item.w - 2.0f, item.h - 2.0f};
 		FluxColor ink   = p->t->contrast.active ? p->t->contrast.highlight_text : p->t->text_on_accent_primary;
-		ok              = flux_rec_stroke_rounded(b, &inner, radius - 1.5f, ink, 1.0f);
+		ok              = flux_rec_strokerounded(b, &inner, radius - 1.5f, ink, 1.0f);
 	}
 	ok = ok && cal_item_texts(b, &item, view, date, p->d->group_label, colors.text);
 	if (!ok || view != p->d->view || p->d->focus != index || !p->d->focus_visual || !p->state->focused) return ok;
 	if (p->t->contrast.active && view == FLUX_CAL_MONTH) return cal_record_day_focus(b, &p->t->contrast, &item, radius);
 	FluxRect ring = {item.x - 1.0f, item.y - 1.0f, item.w + 2.0f, item.h + 2.0f};
-	return flux_rec_focus_rect(b, p->t, &ring, radius + 1.0f);
+	return flux_rec_focusrect(b, p->t, &ring, radius + 1.0f);
 }
 
 static bool cal_record_panel(XentDlBuilder *b, CalPaint const *p, int view, FluxCalendarGeom const *g) {
@@ -172,7 +172,7 @@ static bool cal_record_weekdays(XentDlBuilder *b, CalPaint const *p, FluxRect co
 	bool                      ok       = true;
 	for (int i = 0; ok && i < 7; ++i) {
 		FluxRect col = {row->x + ( float ) i * w, row->y, w, row->h};
-		ok           = flux_rec_text_ex(b, &col, p->d->weekday [(p->d->first_day + i) % 7], &style, color);
+		ok           = flux_rec_textex(b, &col, p->d->weekday [(p->d->first_day + i) % 7], &style, color);
 	}
 	return ok;
 }
@@ -205,7 +205,7 @@ static bool cal_record_views(XentDlBuilder *b, CalPaint const *p, FluxRect const
 		ok = ok && cal_record_view(b, p, p->d->view, bounds);
 		return xent_dl_popclip(b) && ok;
 	}
-	flux_rec_note_animating(p->rc, true);
+	flux_rec_noteanimating(p->rc, true);
 	bool  up    = p->d->view > p->d->old_view;
 	float leave = cal_spline(( float ) (t / CAL_VIEW_OUT_S));
 	float come  = cal_spline(( float ) ((t - CAL_VIEW_OUT_S) / (CAL_VIEW_END_S - CAL_VIEW_OUT_S)));
@@ -220,9 +220,9 @@ static bool cal_record_views(XentDlBuilder *b, CalPaint const *p, FluxRect const
 static bool cal_record_frame(XentDlBuilder *b, FluxThemeColors const *t, FluxRect const *bounds, float rule_y) {
 	FluxColor fill   = t->contrast.active ? t->contrast.button_face : t->ctrl_fill_input_active;
 	FluxColor stroke = t->contrast.active ? t->contrast.button_text : t->ctrl_stroke_default;
-	bool      ok     = flux_rec_fill_rounded(b, bounds, FLUX_CORNER_RADIUS, fill);
-	ok               = ok && flux_rec_stroke_rounded(b, bounds, FLUX_CORNER_RADIUS, stroke, FLUX_CAL_BORDER);
-	return ok && flux_rec_fill_rect(b, &(FluxRect) {bounds->x + 1.0f, rule_y, bounds->w - 2.0f, 1.0f}, stroke);
+	bool      ok     = flux_rec_fillrounded(b, bounds, FLUX_CORNER_RADIUS, fill);
+	ok               = ok && flux_rec_strokerounded(b, bounds, FLUX_CORNER_RADIUS, stroke, FLUX_CAL_BORDER);
+	return ok && flux_rec_fillrect(b, &(FluxRect) {bounds->x + 1.0f, rule_y, bounds->w - 2.0f, 1.0f}, stroke);
 }
 
 typedef struct CalButton {
@@ -254,23 +254,22 @@ static bool cal_record_button(XentDlBuilder *b, CalPaint const *p, CalButton con
 	bool      pressed = hovered && p->d->pressed == btn->part;
 	FluxColor fill    = cal_button_fill(p->t, hovered, pressed);
 	FluxColor fg      = cal_button_fg(p->t, btn, hovered, pressed);
-	bool      ok      = flux_rec_fill_rounded(b, &btn->rect, FLUX_CORNER_RADIUS, fill);
+	bool      ok      = flux_rec_fillrounded(b, &btn->rect, FLUX_CORNER_RADIUS, fill);
 	if (btn->part == FLUX_CAL_HEADER) {
 		FluxRect      text  = {btn->rect.x + 8.0f, btn->rect.y + 7.0f, btn->rect.w - 16.0f, btn->rect.h - 15.0f};
 		XentTextStyle style = {.font_size = 14.0f, .font_weight = 600u, .h_align = 0u, .v_align = 1u, .max_lines = 1u};
 		ok                  = ok
 		                   && xent_dl_pushopacity(b, alpha)
-		                   && flux_rec_text_ex(b, &text, btn->text, &style, fg)
+		                   && flux_rec_textex(b, &text, btn->text, &style, fg)
 		                   && xent_dl_popopacity(b);
 	}
 	else
-		ok = ok
-		  && flux_rec_glyph_wc(
-			b, &btn->rect, btn->part == FLUX_CAL_PREV ? L"\xEDDB" : L"\xEDDC", FLUX_CAL_NAV_GLYPH, fg
-		  );
+		ok
+		  = ok
+		 && flux_rec_glyphwc(b, &btn->rect, btn->part == FLUX_CAL_PREV ? L"\xEDDB" : L"\xEDDC", FLUX_CAL_NAV_GLYPH, fg);
 	if (!ok || p->d->focus != btn->part || !p->d->focus_visual || !p->state->focused) return ok;
 	FluxRect ring = {btn->rect.x + 1.0f, btn->rect.y + 1.0f, btn->rect.w - 2.0f, btn->rect.h - 2.0f};
-	return flux_rec_focus_rect(b, p->t, &ring, FLUX_CORNER_RADIUS - 1.0f);
+	return flux_rec_focusrect(b, p->t, &ring, FLUX_CORNER_RADIUS - 1.0f);
 }
 
 static bool cal_record_buttons(XentDlBuilder *b, CalPaint const *p, FluxCalendarGeom const *g) {
@@ -286,7 +285,7 @@ static bool cal_record_buttons(XentDlBuilder *b, CalPaint const *p, FluxCalendar
 	  {FLUX_CAL_PREV,   g->prev,   enabled && before,                        NULL  },
 	  {FLUX_CAL_NEXT,   g->next,   enabled && after,                         NULL  },
 	};
-	flux_rec_note_animating(p->rc, alpha < 1.0f);
+	flux_rec_noteanimating(p->rc, alpha < 1.0f);
 	bool ok = true;
 	for (int i = 0; ok && i < 3; ++i) ok = cal_record_button(b, p, &btns [i], alpha);
 	return ok;
@@ -295,12 +294,12 @@ static bool cal_record_buttons(XentDlBuilder *b, CalPaint const *p, FluxCalendar
 XentDl *flux_calendar_record(
   FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
 ) {
-	FluxCalendarData const *d = snap->u.calendar.data;
-	XentDlBuilder          *b = xent_dl_begin();
+	FluxCalendarState const *d = snap->u.calendar.data;
+	XentDlBuilder           *b = xent_dl_begin();
 	if (!b || !d) return flux_rec_finish(b, false);
 	CalPaint p = {rc, flux_rec_theme(rc), d, state, rc ? rc->now : 0.0};
 	if (d->scroll.start >= 0.0 || d->wheel_free)
-		flux_rec_note_animating(rc, d->wheel_free || p.now - d->scroll.start < 0.25);
+		flux_rec_noteanimating(rc, d->wheel_free || p.now - d->scroll.start < 0.25);
 	FluxCalendarGeom g  = flux_calendar_layout(d, d->view, bounds);
 	bool             ok = cal_record_frame(b, p.t, bounds, g.rule_y);
 	ok                  = ok && cal_record_buttons(b, &p, &g);

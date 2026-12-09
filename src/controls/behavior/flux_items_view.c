@@ -1,7 +1,7 @@
 #include "controls/behavior/flux_list_internal.h"
 #include "controls/factory/flux_factory.h"
-#include "store/flux_node_data.h"
-#include "controls/data/flux_items_view_data.h"
+#include "store/flux_node_rec.h"
+#include "controls/state/flux_items_view_state.h"
 #include "controls/factory/flux_init_container.h"
 #include "controls/factory/flux_init_items.h"
 #include "fluxent/flux_input.h"
@@ -15,7 +15,7 @@ static FluxUiaHooks const items_uia_presenter = {.role = FLUX_UIA_PANE, .pattern
 static FluxUiaHooks const items_uia_repeater  = {.role = FLUX_UIA_GROUP, .klass = L""};
 
 static void               items_view_data_destroy(void *component_data) {
-	FluxItemsViewData *d = ( FluxItemsViewData * ) component_data;
+	FluxItemsViewState *d = ( FluxItemsViewState * ) component_data;
 	if (!d) return;
 	flux_list_release(&d->list);
 	free(d);
@@ -24,28 +24,31 @@ static void               items_view_data_destroy(void *component_data) {
 XentNodeId flux_itemsview_init(FluxItemsViewDesc const *info) {
 	if (!info || !info->ctx || !info->store) return XENT_NODE_INVALID;
 
-	XentNodeId root = flux_factory_create_node(info->ctx, info->store, info->parent, FLUX_CONTROL_ITEMS_VIEW);
+	XentNodeId root = flux_factory_createnode(info->ctx, info->store, info->parent, FLUX_CONTROL_ITEMS_VIEW);
 	if (root == XENT_NODE_INVALID) return XENT_NODE_INVALID;
 
-	FluxNodeData      *nd = flux_store_find(info->store, root);
-	FluxItemsViewData *d  = nd ? ( FluxItemsViewData * ) calloc(1, sizeof(FluxItemsViewData)) : NULL;
+	FluxNodeRec        *nd = flux_store_find(info->store, root);
+	FluxItemsViewState *d  = nd ? ( FluxItemsViewState * ) calloc(1, sizeof(FluxItemsViewState)) : NULL;
 	if (!nd || !d) {
 		free(d);
-		return flux_factory_fail_node(info->ctx, info->store, root);
+		return flux_factory_failnode(info->ctx, info->store, root);
 	}
-	FluxListViewData *ld = &d->list;
+	FluxListViewState *ld = &d->list;
 
 	xent_setproto(info->ctx, root, XENT_PROTOCOL_FLEX);
 	xent_setflexdir(info->ctx, root, XENT_FLEX_COLUMN);
 	xent_setitems(info->ctx, root, XENT_FLEX_ALIGN_STRETCH);
 
-	XentNodeId scroll = flux_scroll_init(&(FluxContainerDesc) {info->ctx, info->store, root});
-	XentNodeId host   = scroll != XENT_NODE_INVALID
-	                    ? flux_factory_create_node(info->ctx, info->store, scroll, FLUX_CONTROL_CONTAINER)
-	                    : XENT_NODE_INVALID;
+	XentNodeId       scroll = flux_scroll_init(&(FluxContainerDesc) {info->ctx, info->store, root});
+	FluxNodeRec     *snd    = scroll != XENT_NODE_INVALID ? flux_store_find(info->store, scroll) : NULL;
+	FluxScrollState *sd     = snd ? ( FluxScrollState * ) snd->component_data : NULL;
+	if (sd) sd->reports = 1;
+	XentNodeId host = scroll != XENT_NODE_INVALID
+	                  ? flux_factory_createnode(info->ctx, info->store, scroll, FLUX_CONTROL_CONTAINER)
+	                  : XENT_NODE_INVALID;
 	if (host == XENT_NODE_INVALID) {
 		free(d);
-		return flux_factory_fail_node(info->ctx, info->store, root);
+		return flux_factory_failnode(info->ctx, info->store, root);
 	}
 
 	xent_setgrow(info->ctx, scroll, 1.0f);
@@ -54,8 +57,8 @@ XentNodeId flux_itemsview_init(FluxItemsViewDesc const *info) {
 	xent_setwpct(info->ctx, host, 1.0f);
 	xent_seth(info->ctx, host, 0.0f);
 	xent_setshrink(info->ctx, host, 0.0f);
-	flux_uia_part_hooks(info->store, scroll, &items_uia_presenter);
-	flux_uia_part_hooks(info->store, host, &items_uia_repeater);
+	flux_uia_parthooks(info->store, scroll, &items_uia_presenter);
+	flux_uia_parthooks(info->store, host, &items_uia_repeater);
 
 	ld->ctx                  = info->ctx;
 	ld->store                = info->store;
@@ -88,12 +91,10 @@ XentNodeId flux_itemsview_init(FluxItemsViewDesc const *info) {
 	return root;
 }
 
-XentNodeId flux_itemsview_content_node(FluxStore *store, XentNodeId view) {
-	return flux_list_content_node(store, view);
-}
+XentNodeId flux_itemsview_contentnode(FluxStore *store, XentNodeId view) { return flux_list_contentnode(store, view); }
 
-void flux_itemsview_set_extent(
+void       flux_itemsview_setextent(
   FluxStore *store, XentNodeId view, int count, float item_height, float item_width, int columns
 ) {
-	flux_list_set_extent(store, view, count, item_height, item_width, columns);
+	flux_list_setextent(store, view, count, item_height, item_width, columns);
 }

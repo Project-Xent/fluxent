@@ -4,7 +4,7 @@
 
 #include "controls/behavior/flux_nav_internal.h"
 #include "controls/factory/flux_factory.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 #include "bridge/flux_internal.h"
 #include "controls/draw/flux_control_record_internal.h"
 #include "render/flux_anim.h"
@@ -16,14 +16,14 @@
 #include "controls/factory/flux_init_popup.h"
 #include "controls/factory/flux_init_textbox.h"
 #include "controls/factory/flux_init_container.h"
-#include "controls/data/flux_scroll_data.h"
+#include "controls/state/flux_scroll_state.h"
 #include "controls/draw/flux_control_draw.h"
 #include "controls/flux_control_uia.h"
 #include "controls/flux_module.h"
 #include "a11y/flux_uia_app.h"
 #include "a11y/flux_uia_ids.h"
 #include "popup/flux_popup_tree.h"
-#include "render/flux_render_snapshot.h"
+#include "render/flux_render_snap.h"
 #include "fluxent/flux_app.h"
 #include "fluxent/flux_popup.h"
 #include "fluxent/flux_window.h"
@@ -97,7 +97,7 @@ struct FluxAsbRuntime {
 static void            asb_uia_parts(FluxAsbRuntime *rt);
 
 static FluxAsbRuntime *asb_runtime(FluxStore *store, XentNodeId id) {
-	FluxNodeData *nd = flux_store_find(store, id);
+	FluxNodeRec *nd = flux_store_find(store, id);
 	if (!nd || nd->component_type != FLUX_CONTROL_AUTO_SUGGEST || !nd->component_data) return NULL;
 	return ( FluxAsbRuntime * ) nd->component_data;
 }
@@ -106,7 +106,7 @@ static void asb_notify_text(FluxAsbRuntime *rt, char const *text) {
 	void  (*notify)(void *, char const *) = rt->on_text;
 	void *notify_ctx                      = rt->text_ctx;
 	if (!text) text = "";
-	flux_input_route_event(
+	flux_input_routeevent(
 	  flux_store_host(rt->store), rt->root, XTK_EVENT_CHANGE_STRING,
 	  (XtkEventPayload) {
 		.kind     = XTK_EVENT_PAYLOAD_STRING,
@@ -120,7 +120,7 @@ static void asb_notify_text(FluxAsbRuntime *rt, char const *text) {
 static void asb_notify_chosen(FluxAsbRuntime *rt, int index) {
 	void  (*notify)(void *, int) = rt->on_chosen;
 	void *notify_ctx             = rt->chosen_ctx;
-	flux_input_route_event(
+	flux_input_routeevent(
 	  flux_store_host(rt->store), rt->root, XTK_EVENT_SELECT,
 	  (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_I32, .u.i32 = index}, XTK_EVENT_CAUSE_USER
 	);
@@ -131,7 +131,7 @@ static void asb_notify_query(FluxAsbRuntime *rt, char const *text, int index) {
 	void  (*notify)(void *, char const *) = rt->on_query;
 	void *notify_ctx                      = rt->query_ctx;
 	if (!text) text = "";
-	flux_input_route_event(
+	flux_input_routeevent(
 	  flux_store_host(rt->store), rt->root, XTK_EVENT_QUERY,
 	  (XtkEventPayload) {
 		.kind    = XTK_EVENT_PAYLOAD_QUERY,
@@ -140,7 +140,7 @@ static void asb_notify_query(FluxAsbRuntime *rt, char const *text, int index) {
 	  XTK_EVENT_CAUSE_USER
 	);
 	if (notify) notify(notify_ctx, text);
-	flux_nav_on_query(rt->store, rt->root, index);
+	flux_nav_onquery(rt->store, rt->root, index);
 }
 
 static void asb_notify_chosen_query(FluxAsbRuntime *rt, char const *text, int index) {
@@ -151,11 +151,11 @@ static void asb_notify_chosen_query(FluxAsbRuntime *rt, char const *text, int in
 	void       (*query)(void *, char const *) = rt->on_query;
 	void      *query_ctx                      = rt->query_ctx;
 	if (!text) text = "";
-	flux_input_route_event(
+	flux_input_routeevent(
 	  host, root, XTK_EVENT_SELECT, (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_I32, .u.i32 = index},
 	  XTK_EVENT_CAUSE_USER
 	);
-	flux_input_route_event(
+	flux_input_routeevent(
 	  host, root, XTK_EVENT_QUERY,
 	  (XtkEventPayload) {
 		.kind    = XTK_EVENT_PAYLOAD_QUERY,
@@ -165,37 +165,37 @@ static void asb_notify_chosen_query(FluxAsbRuntime *rt, char const *text, int in
 	);
 	if (chosen) chosen(chosen_ctx, index);
 	if (query) query(query_ctx, text);
-	flux_nav_on_query(rt->store, root, index);
+	flux_nav_onquery(rt->store, root, index);
 }
 
 static char const *asb_box_text(FluxAsbRuntime const *rt) {
-	FluxNodeData *nd = flux_store_find(rt->store, rt->textbox);
+	FluxNodeRec *nd = flux_store_find(rt->store, rt->textbox);
 	if (!nd || !nd->component_data) return NULL;
-	return (( FluxTextBoxData * ) nd->component_data)->content;
+	return (( FluxTextBoxState * ) nd->component_data)->content;
 }
 
 static void asb_write_box(FluxAsbRuntime *rt, char const *text) {
 	rt->ignore_text = true;
-	flux_prop_textbox_content(rt->store, rt->textbox, text ? text : "");
+	flux_prop_textboxcontent(rt->store, rt->textbox, text ? text : "");
 	rt->ignore_text = false;
 }
 
-static float           asb_viewport_h(FluxAsbRuntime const *rt) { return rt->height - 2.0f * (ASB_BORDER + ASB_PAD_Y); }
+static float asb_viewport_h(FluxAsbRuntime const *rt) { return rt->height - 2.0f * (ASB_BORDER + ASB_PAD_Y); }
 
-static void            asb_repaint(FluxAsbRuntime *rt);
+static void  asb_repaint(FluxAsbRuntime *rt);
 
-static FluxScrollData *asb_scroll(FluxAsbRuntime const *rt) {
-	FluxNodeData *nd = rt->list_scroll ? flux_store_find(rt->store, rt->list_scroll) : NULL;
-	return nd ? ( FluxScrollData * ) nd->component_data : NULL;
+static FluxScrollState *asb_scroll(FluxAsbRuntime const *rt) {
+	FluxNodeRec *nd = rt->list_scroll ? flux_store_find(rt->store, rt->list_scroll) : NULL;
+	return nd ? ( FluxScrollState * ) nd->component_data : NULL;
 }
 
 static float asb_scroll_y(FluxAsbRuntime const *rt) {
-	FluxScrollData const *sd = asb_scroll(rt);
+	FluxScrollState const *sd = asb_scroll(rt);
 	return sd ? sd->scroll_y : 0.0f;
 }
 
 static void asb_scroll_set(FluxAsbRuntime *rt, float y) {
-	FluxScrollData *sd = asb_scroll(rt);
+	FluxScrollState *sd = asb_scroll(rt);
 	if (!sd) return;
 	sd->scroll_y   = y;
 	sd->reported_y = y;
@@ -306,12 +306,12 @@ static SuggestRowColors asb_row_colors(FluxThemeColors const *t, FluxControlStat
 }
 
 static bool
-asb_row_chrome(XentDlBuilder *b, FluxRect const *row, FluxSuggestItemSnapshot const *s, SuggestRowColors colors) {
-	if (flux_color_af(colors.fill) > 0.0f && !flux_rec_fill_rounded(b, row, 4.0f, asb_fade(colors.fill, s->alpha)))
+asb_row_chrome(XentDlBuilder *b, FluxRect const *row, FluxSuggestItemSnap const *s, SuggestRowColors colors) {
+	if (flux_color_af(colors.fill) > 0.0f && !flux_rec_fillrounded(b, row, 4.0f, asb_fade(colors.fill, s->alpha)))
 		return false;
 	if (!s->highlight) return true;
 	FluxRect pill = {row->x, row->y + (row->h - 16.0f) * 0.5f, 3.0f, 16.0f};
-	return flux_rec_fill_rounded(b, &pill, 1.5f, asb_fade(colors.indicator, s->alpha));
+	return flux_rec_fillrounded(b, &pill, 1.5f, asb_fade(colors.indicator, s->alpha));
 }
 
 XentDl *flux_suggestitem_record(
@@ -319,23 +319,23 @@ XentDl *flux_suggestitem_record(
 ) {
 	XentDlBuilder *b = xent_dl_begin();
 	if (!b) return NULL;
-	FluxThemeColors const         *t      = flux_rec_theme(rc);
-	FluxSuggestItemSnapshot const *s      = &snap->u.suggest_item;
-	float                          y      = bounds->y + s->slide;
-	FluxRect                       row    = {bounds->x + 4.0f, y + 2.0f, bounds->w - 8.0f, bounds->h - 4.0f};
-	SuggestRowColors               colors = asb_row_colors(t, state, s->highlight);
-	bool                           ok     = asb_row_chrome(b, &row, s, colors);
+	FluxThemeColors const     *t      = flux_rec_theme(rc);
+	FluxSuggestItemSnap const *s      = &snap->u.suggest_item;
+	float                      y      = bounds->y + s->slide;
+	FluxRect                   row    = {bounds->x + 4.0f, y + 2.0f, bounds->w - 8.0f, bounds->h - 4.0f};
+	SuggestRowColors           colors = asb_row_colors(t, state, s->highlight);
+	bool                       ok     = asb_row_chrome(b, &row, s, colors);
 	FluxRect tr = {bounds->x + ASB_TEXT_PAD_L, y, bounds->w - ASB_TEXT_PAD_L - ASB_TEXT_PAD_R, bounds->h};
 	if (ok && s->label && tr.w > 0.0f) {
 		XentTextStyle style
 		  = {.font_size = FLUX_FONT_SIZE_DEFAULT, .font_weight = FLUX_FONT_REGULAR, .h_align = 0u, .v_align = 1u};
-		ok = flux_rec_text_ex(b, &tr, s->label, &style, asb_fade(colors.text, s->alpha));
+		ok = flux_rec_textex(b, &tr, s->label, &style, asb_fade(colors.text, s->alpha));
 	}
 	return flux_rec_finish(b, ok);
 }
 
 static FluxAsbItem const *asb_item_of(FluxStore *store, XentNodeId node) {
-	FluxNodeData *nd = flux_store_find(store, node);
+	FluxNodeRec *nd = flux_store_find(store, node);
 	return nd && nd->component_type == FLUX_CONTROL_SUGGEST_ITEM ? ( FluxAsbItem const * ) nd->component_data : NULL;
 }
 
@@ -345,7 +345,7 @@ void flux_snap_suggestitem(FluxSnapCtx const *ctx) {
 	bool                  ok    = rt && it->index < rt->count;
 	float                 alpha = 1.0f, slide = 0.0f;
 	if (rt) asb_popin_params(rt, &alpha, &slide);
-	ctx->snap->u.suggest_item = (FluxSuggestItemSnapshot) {
+	ctx->snap->u.suggest_item = (FluxSuggestItemSnap) {
 	  .label     = ok ? rt->items [it->index] : NULL,
 	  .highlight = ok && it->index == rt->highlight,
 	  .alpha     = alpha,
@@ -382,8 +382,8 @@ static void asb_rows_clear(FluxAsbRuntime *rt) {
 }
 
 static bool asb_row_make(FluxAsbRuntime *rt, int i) {
-	XentNodeId    n  = flux_factory_create_node(rt->ctx, rt->store, rt->list_scroll, FLUX_CONTROL_SUGGEST_ITEM);
-	FluxNodeData *nd = n ? flux_store_find(rt->store, n) : NULL;
+	XentNodeId   n  = flux_factory_createnode(rt->ctx, rt->store, rt->list_scroll, FLUX_CONTROL_SUGGEST_ITEM);
+	FluxNodeRec *nd = n ? flux_store_find(rt->store, n) : NULL;
 	if (!nd) return false;
 	rt->rows [i]              = n;
 	rt->row_data [i]          = (FluxAsbItem) {rt, i};
@@ -405,7 +405,7 @@ static void asb_rows_sync(FluxAsbRuntime *rt) {
 
 static void asb_list_layout(FluxAsbRuntime *rt) {
 	FluxThemeColors const *t    = rt->theme ? flux_theme_colors(rt->theme) : flux_theme_defaults();
-	FluxNodeData          *root = flux_store_find(rt->store, rt->list_root);
+	FluxNodeRec           *root = flux_store_find(rt->store, rt->list_root);
 	if (!root) return;
 	root->visuals.background
 	  = t->contrast.active ? t->contrast.button_face : flux_popup_acrylictint(rt->popup, t->flyout_background);
@@ -421,8 +421,8 @@ static void asb_list_layout(FluxAsbRuntime *rt) {
 }
 
 static bool asb_list_build(FluxAsbRuntime *rt) {
-	rt->list_root      = flux_factory_create_node(rt->ctx, rt->store, XENT_NODE_INVALID, FLUX_CONTROL_CONTAINER);
-	FluxNodeData *root = rt->list_root ? flux_store_find(rt->store, rt->list_root) : NULL;
+	rt->list_root     = flux_factory_createnode(rt->ctx, rt->store, XENT_NODE_INVALID, FLUX_CONTROL_CONTAINER);
+	FluxNodeRec *root = rt->list_root ? flux_store_find(rt->store, rt->list_root) : NULL;
 	if (!root) return false;
 	root->focus_passive = true;
 	xent_setproto(rt->ctx, rt->list_root, XENT_PROTOCOL_ABSOLUTE);
@@ -459,7 +459,7 @@ static void asb_open_if_ready(FluxAsbRuntime *rt) {
 	}
 
 	rt->open         = true;
-	FluxRect anchor  = flux_binding_screen_anchor(rt->window, rt->ctx, rt->store, rt->root);
+	FluxRect anchor  = flux_binding_screenanchor(rt->window, rt->ctx, rt->store, rt->root);
 	anchor.h        += ASB_GAP;
 	flux_popup_setrtl(rt->popup, xent_resolved_dir(rt->ctx, rt->root) == XENT_DIRECTION_RTL);
 	flux_popup_show(rt->popup, anchor, FLUX_PLACEMENT_BOTTOM);
@@ -564,12 +564,12 @@ static void asb_destroy(void *component_data) {
 }
 
 static void asb_reserve_query(FluxAsbRuntime *rt, float width) {
-	FluxNodeData    *nd = flux_store_find(rt->store, rt->textbox);
-	FluxTextBoxData *tb = nd ? nd->component_data : NULL;
+	FluxNodeRec      *nd = flux_store_find(rt->store, rt->textbox);
+	FluxTextBoxState *tb = nd ? nd->component_data : NULL;
 	if (tb) tb->query_reserve = width;
 }
 
-void flux_suggest_sync(XentCtx *ctx, XentNodeId node, FluxNodeData *nd) {
+void flux_suggest_sync(XentCtx *ctx, XentNodeId node, FluxNodeRec *nd) {
 	( void ) node;
 	FluxAsbRuntime *rt = nd->component_data;
 	XentRect        r  = {0};
@@ -584,17 +584,17 @@ static void asb_make_query_button(FluxAsbRuntime *rt, char const *icon) {
 	rt->button = flux_button_init(&(FluxButtonDesc) {rt->ctx, rt->store, rt->textbox, NULL, asb_query_click, rt});
 	if (rt->button == XENT_NODE_INVALID) return;
 
-	flux_prop_button_icon(rt->store, rt->button, icon);
-	flux_prop_button_style(rt->store, rt->button, 1);
-	flux_prop_button_enabled(rt->store, rt->button, xent_sem_enabled(rt->ctx, rt->textbox));
+	flux_prop_buttonicon(rt->store, rt->button, icon);
+	flux_prop_buttonstyle(rt->store, rt->button, 1);
+	flux_prop_buttonenabled(rt->store, rt->button, xent_sem_enabled(rt->ctx, rt->textbox));
 	flux_uia_setnum(rt->store, rt->button, FLUX_A11Y_VIEW, 2);
-	xent_set_focusable(rt->ctx, rt->button, false);
+	xent_setfocusable(rt->ctx, rt->button, false);
 	xent_setproto(rt->ctx, rt->textbox, XENT_PROTOCOL_ABSOLUTE);
 	xent_setminsize(rt->ctx, rt->button, (XentSize) {0.0f, ASB_QUERY_H});
 	xent_setsize(rt->ctx, rt->button, (XentSize) {ASB_QUERY_W, ASB_QUERY_H});
 	asb_reserve_query(rt, ASB_QUERY_W + ASB_QUERY_END + ASB_QUERY_GAP);
-	FluxNodeData   *bnd = flux_store_find(rt->store, rt->button);
-	FluxButtonData *bd  = bnd ? ( FluxButtonData * ) bnd->component_data : NULL;
+	FluxNodeRec     *bnd = flux_store_find(rt->store, rt->button);
+	FluxButtonState *bd  = bnd ? ( FluxButtonState * ) bnd->component_data : NULL;
 	if (!bd) return;
 	bnd->focus_passive = true;
 	bd->font_size      = 12.0f;
@@ -616,13 +616,13 @@ static void asb_popup_setup(FluxAsbRuntime *rt) {
 XentNodeId flux_suggest_init(FluxAutoSuggestDesc const *info) {
 	if (!info || !info->ctx || !info->store || !info->app) return XENT_NODE_INVALID;
 
-	XentNodeId root = flux_factory_create_node(info->ctx, info->store, info->parent, FLUX_CONTROL_AUTO_SUGGEST);
+	XentNodeId root = flux_factory_createnode(info->ctx, info->store, info->parent, FLUX_CONTROL_AUTO_SUGGEST);
 	if (root == XENT_NODE_INVALID) return XENT_NODE_INVALID;
 
-	FluxNodeData *nd = flux_store_find(info->store, root);
-	if (!nd) return flux_factory_fail_node(info->ctx, info->store, root);
+	FluxNodeRec *nd = flux_store_find(info->store, root);
+	if (!nd) return flux_factory_failnode(info->ctx, info->store, root);
 	FluxAsbRuntime *rt = calloc(1, sizeof(*rt));
-	if (!rt) return flux_factory_fail_node(info->ctx, info->store, root);
+	if (!rt) return flux_factory_failnode(info->ctx, info->store, root);
 
 	xent_setproto(info->ctx, root, XENT_PROTOCOL_FLEX);
 	xent_setflexdir(info->ctx, root, XENT_FLEX_ROW);
@@ -645,17 +645,17 @@ XentNodeId flux_suggest_init(FluxAutoSuggestDesc const *info) {
 	rt->chosen_ctx = info->chosen_ctx;
 
 	rt->textbox
-	  = flux_app_create_textbox(&(FluxAppTextBoxDesc) {info->app, root, info->placeholder, asb_text_changed, rt});
+	  = flux_app_createtextbox(&(FluxAppTextBoxDesc) {info->app, root, info->placeholder, asb_text_changed, rt});
 	if (rt->textbox == XENT_NODE_INVALID) {
 		free(rt);
-		return flux_factory_fail_node(info->ctx, info->store, root);
+		return flux_factory_failnode(info->ctx, info->store, root);
 	}
 	xent_setgrow(info->ctx, rt->textbox, 1.0f);
 	xent_setbasis(info->ctx, rt->textbox, 0.0f);
 
-	FluxNodeData *tnd = flux_store_find(info->store, rt->textbox);
+	FluxNodeRec *tnd = flux_store_find(info->store, rt->textbox);
 	if (tnd) {
-		FluxTextBoxData *textbox   = tnd->component_data;
+		FluxTextBoxState *textbox  = tnd->component_data;
 		textbox->suggest_editor    = true;
 		textbox->query_reserve     = ASB_QUERY_END;
 		rt->tb_on_key              = tnd->behavior.on_key;
@@ -698,7 +698,7 @@ static char const **asb_items_dup(char const *const *items, int count) {
 	return copy;
 }
 
-void flux_suggest_set_suggestions(FluxStore *store, XentNodeId asb, char const *const *items, int count) {
+void flux_suggest_setsuggestions(FluxStore *store, XentNodeId asb, char const *const *items, int count) {
 	FluxAsbRuntime *rt = asb_runtime(store, asb);
 	if (!rt) return;
 
@@ -717,7 +717,7 @@ void flux_suggest_set_suggestions(FluxStore *store, XentNodeId asb, char const *
 	if (rt->open) asb_repaint(rt);
 }
 
-void flux_suggest_set_content(FluxStore *store, XentNodeId asb, char const *text) {
+void flux_suggest_setcontent(FluxStore *store, XentNodeId asb, char const *text) {
 	FluxAsbRuntime *rt = asb_runtime(store, asb);
 	if (!rt) return;
 	char const *current = asb_box_text(rt);
@@ -726,20 +726,20 @@ void flux_suggest_set_content(FluxStore *store, XentNodeId asb, char const *text
 	asb_write_box(rt, text);
 }
 
-void flux_suggest_set_placeholder(FluxStore *store, XentNodeId asb, char const *placeholder) {
+void flux_suggest_setplaceholder(FluxStore *store, XentNodeId asb, char const *placeholder) {
 	FluxAsbRuntime *rt = asb_runtime(store, asb);
-	if (rt) flux_prop_textbox_placeholder(store, rt->textbox, placeholder);
+	if (rt) flux_prop_textboxplaceholder(store, rt->textbox, placeholder);
 }
 
-void flux_suggest_set_enabled(FluxStore *store, XentNodeId asb, bool enabled) {
+void flux_suggest_setenabled(FluxStore *store, XentNodeId asb, bool enabled) {
 	FluxAsbRuntime *rt = asb_runtime(store, asb);
 	if (!rt) return;
-	flux_prop_textbox_enabled(store, rt->textbox, enabled);
-	if (rt->button != XENT_NODE_INVALID) flux_prop_button_enabled(store, rt->button, enabled);
+	flux_prop_textboxenabled(store, rt->textbox, enabled);
+	if (rt->button != XENT_NODE_INVALID) flux_prop_buttonenabled(store, rt->button, enabled);
 	if (!enabled) asb_close(rt);
 }
 
-void flux_suggest_set_query_icon(FluxStore *store, XentNodeId asb, char const *icon) {
+void flux_suggest_setqueryicon(FluxStore *store, XentNodeId asb, char const *icon) {
 	FluxAsbRuntime *rt = asb_runtime(store, asb);
 	if (!rt) return;
 	if (!icon || !icon [0]) {
@@ -749,7 +749,7 @@ void flux_suggest_set_query_icon(FluxStore *store, XentNodeId asb, char const *i
 		return;
 	}
 	if (rt->button == XENT_NODE_INVALID) asb_make_query_button(rt, icon);
-	else flux_prop_button_icon(store, rt->button, icon);
+	else flux_prop_buttonicon(store, rt->button, icon);
 }
 
 static FluxUiaHooks const asb_uia_hidden = {.role = FLUX_UIA_HIDDEN};
@@ -757,9 +757,9 @@ static FluxUiaHooks const asb_uia_list
   = {.role = FLUX_UIA_LIST, .patterns = FLUX_UIA_P_SELECTION, .klass = L"ListView"};
 
 static void asb_uia_parts(FluxAsbRuntime *rt) {
-	FluxNodeData *list   = flux_store_find(rt->store, rt->list_root);
-	FluxNodeData *scroll = flux_store_find(rt->store, rt->list_scroll);
-	FluxNodeData *button = flux_store_find(rt->store, rt->button);
+	FluxNodeRec *list   = flux_store_find(rt->store, rt->list_root);
+	FluxNodeRec *scroll = flux_store_find(rt->store, rt->list_scroll);
+	FluxNodeRec *button = flux_store_find(rt->store, rt->button);
 	if (list) list->uia = &asb_uia_list;
 	if (scroll) scroll->uia = &asb_uia_hidden;
 	if (button) button->uia = &asb_uia_hidden;
@@ -770,7 +770,7 @@ static FluxAsbRuntime *asb_of_box(FluxStore *store, XentNodeId box) {
 	return rt && rt->textbox == box ? rt : NULL;
 }
 
-bool flux_suggest_uia_invoke(FluxStore *store, XentNodeId node) {
+bool flux_suggest_uiainvoke(FluxStore *store, XentNodeId node) {
 	FluxAsbRuntime *rt = asb_runtime(store, node);
 	if (!rt) return false;
 	asb_close(rt);
@@ -778,26 +778,26 @@ bool flux_suggest_uia_invoke(FluxStore *store, XentNodeId node) {
 	return true;
 }
 
-XentNodeId flux_suggest_uia_controls(FluxStore *store, XentNodeId box) {
+XentNodeId flux_suggest_uiacontrols(FluxStore *store, XentNodeId box) {
 	FluxAsbRuntime *rt = asb_of_box(store, box);
 	return rt && rt->open ? rt->list_root : XENT_NODE_INVALID;
 }
 
-void flux_suggest_uia_boxname(FluxStore *store, XentNodeId box, char *out, size_t size) {
+void flux_suggest_uiaboxname(FluxStore *store, XentNodeId box, char *out, size_t size) {
 	FluxAsbRuntime *rt    = asb_of_box(store, box);
 	char const     *name  = rt ? flux_uia_apptext(store, rt->root, FLUX_A11Y_NAME) : NULL;
 	char const     *label = name ? name : rt ? xent_sem_label(rt->ctx, rt->root) : NULL;
 	if (label) snprintf(out, size, "%s", label);
 }
 
-bool flux_suggestitem_uia_invoke(FluxStore *store, XentNodeId node) {
+bool flux_suggestitem_uiainvoke(FluxStore *store, XentNodeId node) {
 	FluxAsbItem const *it = asb_item_of(store, node);
 	if (!it || it->index >= it->rt->count) return false;
 	asb_choose(it->rt, it->index);
 	return true;
 }
 
-bool flux_suggestitem_uia_setinfo(FluxStore *store, XentNodeId node, int *pos, int *size, int *level) {
+bool flux_suggestitem_uiasetinfo(FluxStore *store, XentNodeId node, int *pos, int *size, int *level) {
 	( void ) level;
 	FluxAsbItem const *it = asb_item_of(store, node);
 	if (!it || !it->rt) return false;
@@ -806,18 +806,18 @@ bool flux_suggestitem_uia_setinfo(FluxStore *store, XentNodeId node, int *pos, i
 	return true;
 }
 
-bool flux_suggestitem_uia_selected(FluxStore *store, XentNodeId node) {
+bool flux_suggestitem_uiaselected(FluxStore *store, XentNodeId node) {
 	FluxAsbItem const *it = asb_item_of(store, node);
 	return it && it->index == it->rt->highlight;
 }
 
-XentNodeId flux_suggest_focus_textbox(FluxStore *store, XentNodeId id) {
-	FluxNodeData *nd = flux_store_find(store, id);
+XentNodeId flux_suggest_focustextbox(FluxStore *store, XentNodeId id) {
+	FluxNodeRec *nd = flux_store_find(store, id);
 	if (!nd || nd->component_type != FLUX_CONTROL_AUTO_SUGGEST || !nd->component_data) return XENT_NODE_INVALID;
 	return (( FluxAsbRuntime * ) nd->component_data)->textbox;
 }
 
-bool flux_suggestitem_uia_select(FluxStore *store, XentNodeId node, int op) {
+bool flux_suggestitem_uiaselect(FluxStore *store, XentNodeId node, int op) {
 	FluxAsbItem const *it = asb_item_of(store, node);
 	if (!it || op == FLUX_UIA_SEL_REMOVE) return it && it->index != it->rt->highlight;
 	FluxAsbRuntime *rt = it->rt;

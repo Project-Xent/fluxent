@@ -134,82 +134,82 @@ typedef struct Prepare {
 	PendingInvalidation  invalidation_inline [FLUX_HOST_INLINE_INVALIDATIONS];
 } Prepare;
 
-static XentNodeId inline flux_host_as_node(XtkCtrl c) { return ( XentNodeId ) c; }
+static XentNodeId inline flux_host_asnode(XtkCtrl c) { return ( XentNodeId ) c; }
 
-static XtkCtrl inline flux_host_as_control(XentNodeId n) { return ( XtkCtrl ) n; }
+static XtkCtrl inline flux_host_ascontrol(XentNodeId n) { return ( XtkCtrl ) n; }
 
 static FluxHostState inline *flux_host_state(XtkHost *host) { return host ? ( FluxHostState * ) host->impl : NULL; }
 
-static FluxHostState const inline *flux_host_state_c(XtkHost const *host) {
+static FluxHostState const inline *flux_host_statec(XtkHost const *host) {
 	return host ? ( FluxHostState const * ) host->impl : NULL;
 }
 
-static bool inline flux_host_node_live(FluxHostState const *R, XtkCtrl control) {
+static bool inline flux_host_nodelive(FluxHostState const *R, XtkCtrl control) {
 	if (control == XTK_CTRL_INVALID) return false;
-	XentNodeId node = flux_host_as_node(control);
+	XentNodeId node = flux_host_asnode(control);
 	if (!xent_node_valid(R->ctx, node)) return false;
-	FluxNodeData const *nd = flux_store_find(R->store, node);
+	FluxNodeRec const *nd = flux_store_find(R->store, node);
 	return !nd || !nd->retiring;
 }
 
-void             flux_host_value_clear(XtkValue *v);
-bool             flux_host_value_clone(XtkValue *dst, XtkValue const *src);
-PropEntry       *flux_host_prop_find(FluxHostState *R, XtkCtrl control, XtkPropertyId id);
-PropEntry const *flux_host_prop_findc(FluxHostState const *R, XtkCtrl control, XtkPropertyId id);
-bool             flux_host_stale_echo(FluxHostState const *R, XtkCtrl control, XtkPropPatch const *patch);
-void             flux_host_mark_user(FluxHostState *R, XtkEvent *event);
-PropEntry       *flux_host_prop_put(FluxHostState *R, XtkCtrl control, XtkPropertyId id);
-void             flux_host_clear_props(FluxHostState *R, XtkCtrl control);
-XtkBatchError    flux_host_apply_prop(Prepare *P, XtkCtrl control, XtkPropPatch const *patch);
-void             flux_host_rollback_prop(FluxHostState *R, UndoProp *prop);
-bool             flux_host_value_view(XtkValue const *v, XtkValueView *out);
-bool             flux_host_can_project(XtkCtrlId type, XtkPropPatch const *patch);
-bool             flux_host_apply_native(FluxHostState *R, XtkCtrl control, XtkPropPatch const *patch);
+void             flux_host_valueclear(XtkValue *v);
+bool             flux_host_valueclone(XtkValue *dst, XtkValue const *src);
+PropEntry       *flux_host_propfind(FluxHostState *R, XtkCtrl control, XtkPropertyId id);
+PropEntry const *flux_host_propfindc(FluxHostState const *R, XtkCtrl control, XtkPropertyId id);
+bool             flux_host_staleecho(FluxHostState const *R, XtkCtrl control, XtkPropPatch const *patch);
+void             flux_host_markuser(FluxHostState *R, XtkEvent *event);
+PropEntry       *flux_host_propput(FluxHostState *R, XtkCtrl control, XtkPropertyId id);
+void             flux_host_clearprops(FluxHostState *R, XtkCtrl control);
+XtkBatchError    flux_host_applyprop(Prepare *P, XtkCtrl control, XtkPropPatch const *patch);
+void             flux_host_rollbackprop(FluxHostState *R, UndoProp *prop);
+bool             flux_host_valueview(XtkValue const *v, XtkValueView *out);
+bool             flux_host_canproject(XtkCtrlId type, XtkPropPatch const *patch);
+bool             flux_host_applynative(FluxHostState *R, XtkCtrl control, XtkPropPatch const *patch);
 
-void             flux_host_clear_subs(FluxHostState *R, XtkCtrl control);
-XtkBatchError    flux_host_apply_subscribe(Prepare *P, XtkBatchSubscribe const *op);
-XtkBatchError    flux_host_apply_unsubscribe(Prepare *P, XtkSubId id);
-void             flux_host_rollback_sub(FluxHostState *R, UndoSub const *sub);
-uint32_t         flux_host_dispatch_at(FluxHostState *R, XtkEvent *event);
+void             flux_host_clearsubs(FluxHostState *R, XtkCtrl control);
+XtkBatchError    flux_host_applysubscribe(Prepare *P, XtkBatchSubscribe const *op);
+XtkBatchError    flux_host_applyunsubscribe(Prepare *P, XtkSubId id);
+void             flux_host_rollbacksub(FluxHostState *R, UndoSub const *sub);
+uint32_t         flux_host_dispatchat(FluxHostState *R, XtkEvent *event);
 
-bool             flux_host_types_set(FluxHostState *R, XentNodeId node, XtkCtrlId type);
-XtkCtrlId        flux_host_types_get(FluxHostState const *R, XentNodeId node);
-XentNodeId       flux_combo_focus_editor(FluxStore *store, XentNodeId id);
-XentNodeId       flux_suggest_focus_textbox(FluxStore *store, XentNodeId id);
-XentNodeId       flux_expander_focus_header(FluxStore *store, XentNodeId id);
-bool             flux_host_note_invalidate(FluxHostState *R, XtkCtrl control, uint32_t mask);
-bool             flux_host_stage_invalidate(Prepare *P, XtkCtrl control, uint32_t mask);
-bool             flux_host_stage_prop_invalidation(Prepare *P, XtkCtrl control, XtkPropertyId id);
-bool             flux_host_stage_lifecycle(Prepare *P, XtkCtrl control, bool create);
-bool             flux_host_prepare_invalidations(Prepare *P);
-void             flux_host_publish_invalidations(Prepare *P);
-void             flux_host_purge_sidecar(FluxHostState *R, XentNodeId root);
+bool             flux_host_typesset(FluxHostState *R, XentNodeId node, XtkCtrlId type);
+XtkCtrlId        flux_host_typesget(FluxHostState const *R, XentNodeId node);
+XentNodeId       flux_combo_focuseditor(FluxStore *store, XentNodeId id);
+XentNodeId       flux_suggest_focustextbox(FluxStore *store, XentNodeId id);
+XentNodeId       flux_expander_focusheader(FluxStore *store, XentNodeId id);
+bool             flux_host_noteinvalidate(FluxHostState *R, XtkCtrl control, uint32_t mask);
+bool             flux_host_stageinvalidate(Prepare *P, XtkCtrl control, uint32_t mask);
+bool             flux_host_stagepropinvalidation(Prepare *P, XtkCtrl control, XtkPropertyId id);
+bool             flux_host_stagelifecycle(Prepare *P, XtkCtrl control, bool create);
+bool             flux_host_prepareinvalidations(Prepare *P);
+void             flux_host_publishinvalidations(Prepare *P);
+void             flux_host_purgesidecar(FluxHostState *R, XentNodeId root);
 
-bool             flux_host_undo_push(Prepare *P, Undo u);
-bool             flux_host_defer_destroy(Prepare *P, XentNodeId node);
-bool             flux_host_resolve_ref(Prepare const *P, XtkNodeRef ref, bool *ok, XtkCtrl *out);
+bool             flux_host_undopush(Prepare *P, Undo u);
+bool             flux_host_deferdestroy(Prepare *P, XentNodeId node);
+bool             flux_host_resolveref(Prepare const *P, XtkNodeRef ref, bool *ok, XtkCtrl *out);
 void             flux_host_rollback(Prepare *P);
-void             flux_host_prepare_free(Prepare *P);
+void             flux_host_preparefree(Prepare *P);
 
 XtkBatchError    flux_host_preflight(XtkHost *host, XtkBatch *batch, XtkBatchDiag *diagnostic);
 XtkBatchError    flux_host_prepare(XtkHost *host, XtkBatch *batch, XtkPrepare **out_prepare, XtkBatchDiag *diagnostic);
 XtkBatchResult  *flux_host_commit(XtkHost *host, XtkPrepare *prepare, XtkBatchDiag *diagnostic);
 void             flux_host_abort(XtkHost *host, XtkPrepare *prepare);
 
-bool             flux_host_is_live(XtkHost const *host, XtkCtrl control);
+bool             flux_host_live(XtkHost const *host, XtkCtrl control);
 uint64_t         flux_host_revision(XtkHost const *host);
-XtkCtrl          flux_host_scene_root(XtkHost const *host);
-XtkCtrlId        flux_host_control_type(XtkHost const *host, XtkCtrl control);
+XtkCtrl          flux_host_sceneroot(XtkHost const *host);
+XtkCtrlId        flux_host_controltype(XtkHost const *host, XtkCtrl control);
 XtkCtrl          flux_host_parent(XtkHost const *host, XtkCtrl control);
-XtkCtrl          flux_host_first_child(XtkHost const *host, XtkCtrl control);
-XtkCtrl          flux_host_next_sibling(XtkHost const *host, XtkCtrl control);
+XtkCtrl          flux_host_firstchild(XtkHost const *host, XtkCtrl control);
+XtkCtrl          flux_host_nextsibling(XtkHost const *host, XtkCtrl control);
 XtkCtrlDesc const *flux_host_descriptor(XtkHost const *host, XtkCtrlId type);
-bool               flux_host_get_property(
+bool               flux_host_property(
   XtkHost const *host, XtkCtrl control, XtkPropertyId property, XtkValueView *out_value, XtkChangeStamp *out_change
 );
-bool                       flux_host_res_valid(XtkHost const *host, XtkResource resource, XtkResourceTypeId type);
-bool                       flux_host_resource_retain(XtkHost *host, XtkResource resource, XtkResourceTypeId type);
-void                       flux_host_resource_release(XtkHost *host, XtkResource resource, XtkResourceTypeId type);
+bool                       flux_host_resvalid(XtkHost const *host, XtkResource resource, XtkResourceTypeId type);
+bool                       flux_host_resourceretain(XtkHost *host, XtkResource resource, XtkResourceTypeId type);
+void                       flux_host_resourcerelease(XtkHost *host, XtkResource resource, XtkResourceTypeId type);
 uint32_t                   flux_host_dispatch(XtkHost *host, XtkEvent const *event);
 
 extern XtkHostVtable const flux_host_vtable;

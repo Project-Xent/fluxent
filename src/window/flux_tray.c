@@ -88,7 +88,7 @@ void flux_tray_destroy(FluxTrayIcon *tray) {
 	free(tray);
 }
 
-void flux_tray_destroy_window(FluxWindow *win) {
+void flux_tray_destroywindow(FluxWindow *win) {
 	while (win->tray_icons) flux_tray_destroy(win->tray_icons);
 }
 

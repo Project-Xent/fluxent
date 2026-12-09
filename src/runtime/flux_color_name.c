@@ -282,7 +282,7 @@ static void name_mid(NameStep const *n, double *hsv) {
 	hsv [n->c] = name_snap_midpoint(n, (start + cur [n->c] + offset) / 2.0);
 }
 
-void flux_color_next_named(double *hsv, int c, bool lower, bool wrap, double max_hue) {
+void flux_color_nextnamed(double *hsv, int c, bool lower, bool wrap, double max_hue) {
 	NameStep n = {
 	  .c        = c,
 	  .dir      = lower ? -1.0 : 1.0,

@@ -75,14 +75,14 @@ static HRESULT demo_progress(ShellDemo *demo, int tag) {
 	if (tag == DEMO_CLEAR) {
 		demo->progress = 0;
 		demo->paused   = false;
-		( void ) flux_taskbar_set_overlay(window, NULL, NULL);
-		return flux_taskbar_set_progress(window, FLUX_TASKBAR_PROGRESS_NONE, 0, 0);
+		( void ) flux_taskbar_setoverlay(window, NULL, NULL);
+		return flux_taskbar_setprogress(window, FLUX_TASKBAR_PROGRESS_NONE, 0, 0);
 	}
 	if (tag == DEMO_ADVANCE) demo->progress = (demo->progress + 20u) % 120u;
 	if (tag == DEMO_PAUSE) demo->paused = !demo->paused;
 	HICON icon = demo->paused ? LoadIconW(NULL, IDI_WARNING) : NULL;
-	( void ) flux_taskbar_set_overlay(window, icon, L"Paused");
-	return flux_taskbar_set_progress(
+	( void ) flux_taskbar_setoverlay(window, icon, L"Paused");
+	return flux_taskbar_setprogress(
 	  window, demo->paused ? FLUX_TASKBAR_PROGRESS_PAUSED : FLUX_TASKBAR_PROGRESS_NORMAL, demo->progress, 100u
 	);
 }
@@ -133,7 +133,7 @@ static void demo_start(FluxApp *app, void *ctx) {
 	  {.icon = LoadIconW(NULL, IDI_INFORMATION), .tooltip = L"Advance progress"},
 	  {.icon = LoadIconW(NULL, IDI_WARNING),     .tooltip = L"Pause or resume" }
     };
-	( void ) flux_taskbar_set_buttons(flux_app_window(app), buttons, ARRAYSIZE(buttons), demo_taskbar_button, demo);
+	( void ) flux_taskbar_setbuttons(flux_app_window(app), buttons, ARRAYSIZE(buttons), demo_taskbar_button, demo);
 	ACCEL const keys [] = {
 	  {FVIRTKEY | FCONTROL, 'P', DEMO_ADVANCE}
     };

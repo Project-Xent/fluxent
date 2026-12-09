@@ -26,7 +26,7 @@ typedef void       (*FluxNodeFn)(FluxStore *store, XentNodeId node);
 typedef XentNodeId (*FluxContentFn)(FluxStore *store, XentNodeId node);
 typedef void       (*FluxSnapFn)(FluxSnapCtx const *ctx);
 typedef bool       (*FluxPropFn)(FluxHostState *R, XtkCtrl control, XentNodeId node, XtkValue const *v);
-typedef uint32_t   (*FluxFrameFn)(XentCtx *ctx, FluxStore *store, XentNodeId node, FluxNodeData *nd);
+typedef uint32_t   (*FluxFrameFn)(XentCtx *ctx, FluxStore *store, XentNodeId node, FluxNodeRec *nd);
 typedef void       (*FluxTouchFn)(FluxTouch *touch, XentNodeId node);
 
 enum

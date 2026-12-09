@@ -1,11 +1,11 @@
 #include "a11y/flux_uia_app.h"
 #include "runtime/flux_str.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 
 #include <stdlib.h>
 
 static FluxUiaProps *uia_app_props(FluxStore *store, XentNodeId node, bool make) {
-	FluxNodeData *nd = flux_store_find(store, node);
+	FluxNodeRec *nd = flux_store_find(store, node);
 	if (!nd) return NULL;
 	if (!nd->a11y && make) nd->a11y = ( FluxUiaProps * ) calloc(1, sizeof(FluxUiaProps));
 	return nd->a11y;
@@ -37,7 +37,7 @@ bool flux_uia_appnum(FluxStore *store, XentNodeId node, int slot, int32_t *out) 
 	return true;
 }
 
-void flux_uia_props_free(FluxUiaProps *props) {
+void flux_uia_propsfree(FluxUiaProps *props) {
 	if (!props) return;
 	for (int i = 0; i < FLUX_A11Y_TEXTS; i++) free(props->text [i]);
 	free(props);

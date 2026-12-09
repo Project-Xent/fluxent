@@ -2,7 +2,7 @@
 #define FLUX_CONTROL_BUILD_H
 
 #include "fluxent/flux_control_type.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 #include "fluxent/flux_node_store.h"
 
 #include <xtk/xtk_batch.h>

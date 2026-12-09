@@ -33,27 +33,27 @@ static void CALLBACK repeat_timer_proc(HWND hwnd, UINT msg, UINT_PTR id, DWORD e
 
 	void  (*tick)(void *) = timer->tick;
 	void *ctx             = timer->ctx;
-	flux_repeat_timer_stop(timer);
+	flux_repeat_timerstop(timer);
 	repeat_timer_arm(timer, timer->interval_ms);
 	if (tick) tick(ctx);
 }
 
-void flux_repeat_timer_start(
+void flux_repeat_timerstart(
   FluxRepeatTimer *timer, uint32_t delay_ms, uint32_t interval_ms, void (*tick)(void *ctx), void *ctx
 ) {
 	if (!timer) return;
-	flux_repeat_timer_stop(timer);
+	flux_repeat_timerstop(timer);
 	timer->interval_ms = interval_ms;
 	timer->tick        = tick;
 	timer->ctx         = ctx;
 	repeat_timer_arm(timer, delay_ms);
 }
 
-void flux_repeat_timer_stop(FluxRepeatTimer *timer) {
+void flux_repeat_timerstop(FluxRepeatTimer *timer) {
 	if (!timer || !timer->id) return;
 	repeat_timer_untrack(timer);
 	KillTimer(NULL, timer->id);
 	timer->id = 0;
 }
 
-bool flux_repeat_timer_running(FluxRepeatTimer const *timer) { return timer && timer->id != 0; }
+bool flux_repeat_timerrunning(FluxRepeatTimer const *timer) { return timer && timer->id != 0; }

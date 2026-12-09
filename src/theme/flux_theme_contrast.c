@@ -20,7 +20,7 @@ static FluxColor system_color(int index) {
 	return flux_color_rgb(GetRValue(rgb), GetGValue(rgb), GetBValue(rgb));
 }
 
-FluxContrastColors flux_theme_contrast_colors(void) {
+FluxContrastColors flux_theme_contrastcolors(void) {
 	if (!os_high_contrast()) {
 		return (FluxContrastColors) {
 		  .active         = true,
@@ -47,8 +47,8 @@ FluxContrastColors flux_theme_contrast_colors(void) {
 	};
 }
 
-void flux_theme_contrast_palette(FluxThemeColors *c) {
-	FluxContrastColors p = flux_theme_contrast_colors();
+void flux_theme_contrastpalette(FluxThemeColors *c) {
+	FluxContrastColors p = flux_theme_contrastcolors();
 	*c                   = (FluxThemeColors) {
 	  .ctrl_fill_default               = p.button_face,
 	  .ctrl_fill_secondary             = p.button_face,

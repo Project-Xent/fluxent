@@ -1,7 +1,7 @@
 #include "tb_internal.h"
 #include "tb_metrics.h"
 #include "runtime/flux_str.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 #include "controls/factory/flux_init_textbox.h"
 #include "render/flux_engine.h"
 #include <float.h>
@@ -55,15 +55,15 @@ static XentNodeId tb_create_node_with_parent(XentCtx *ctx, FluxStore *store, Xen
 
 	if (parent != XENT_NODE_INVALID) xent_node_append(ctx, parent, node);
 
-	FluxNodeData *nd = flux_store_ensure(store, node);
+	FluxNodeRec *nd = flux_store_ensure(store, node);
 	if (nd) nd->component_type = type;
-	xent_set_focusable(ctx, node, true);
+	xent_setfocusable(ctx, node, true);
 	xent_setsize(ctx, node, (XentSize) {NAN, 32.0f});
 	xent_setminsize(ctx, node, (XentSize) {64.0f, 32.0f});
 	return node;
 }
 
-static void tb_wire_behaviors(FluxNodeData *nd, FluxTextBoxInputData *tb) {
+static void tb_wire_behaviors(FluxNodeRec *nd, FluxTextBoxInputState *tb) {
 	nd->component_data                  = &tb->base;
 	nd->destroy_component_data          = tb_destroy;
 	nd->behavior.on_pointer_move        = tb_on_pointer_move;
@@ -89,12 +89,12 @@ static void tb_wire_behaviors(FluxNodeData *nd, FluxTextBoxInputData *tb) {
 }
 
 static void tb_attach_app(FluxStore *store, XentNodeId node, FluxApp *app) {
-	FluxNodeData *nd = flux_store_find(store, node);
-	if (nd && nd->component_data) (( FluxTextBoxInputData * ) nd->component_data)->app = app;
+	FluxNodeRec *nd = flux_store_find(store, node);
+	if (nd && nd->component_data) (( FluxTextBoxInputState * ) nd->component_data)->app = app;
 }
 
 void tb_destroy(void *component_data) {
-	FluxTextBoxInputData *tb = ( FluxTextBoxInputData * ) component_data;
+	FluxTextBoxInputState *tb = ( FluxTextBoxInputState * ) component_data;
 	if (!tb) return;
 
 	tb_free_undo_redo(tb);
@@ -108,8 +108,8 @@ void tb_destroy(void *component_data) {
 	free(tb);
 }
 
-static FluxTextBoxInputData *tb_alloc_base(TbBaseSpec const *spec) {
-	FluxTextBoxInputData *tb = ( FluxTextBoxInputData * ) calloc(1, sizeof(FluxTextBoxInputData));
+static FluxTextBoxInputState *tb_alloc_base(TbBaseSpec const *spec) {
+	FluxTextBoxInputState *tb = ( FluxTextBoxInputState * ) calloc(1, sizeof(FluxTextBoxInputState));
 	if (!tb) return NULL;
 	tb->buf_cap = FLUX_TEXTBOX_INITIAL_CAP;
 	tb->buffer  = ( char * ) calloc(1, tb->buf_cap);
@@ -148,9 +148,9 @@ static XentNodeId tb_create_text_control(TbTextControlSpec const *spec) {
 	XentNodeId node = tb_create_node_with_parent(spec->ctx, spec->store, spec->parent, spec->type);
 	if (node == XENT_NODE_INVALID) return XENT_NODE_INVALID;
 
-	FluxNodeData *nd         = flux_store_find(spec->store, node);
-	TbBaseSpec    base_spec  = {spec->ctx, node, spec->store, spec->placeholder, spec->on_change, spec->userdata};
-	FluxTextBoxInputData *tb = nd ? tb_alloc_base(&base_spec) : NULL;
+	FluxNodeRec *nd           = flux_store_find(spec->store, node);
+	TbBaseSpec   base_spec    = {spec->ctx, node, spec->store, spec->placeholder, spec->on_change, spec->userdata};
+	FluxTextBoxInputState *tb = nd ? tb_alloc_base(&base_spec) : NULL;
 	if (nd && tb) tb_wire_behaviors(nd, tb);
 
 	xent_sem_setrole(spec->ctx, node, XENT_SEM_ROLE_CUSTOM);
@@ -168,22 +168,22 @@ XentNodeId flux_textbox_init(FluxTextBoxDesc const *info) {
 }
 
 void flux_textbox_retarget(XentCtx *ctx, FluxStore *store, XentNodeId node) {
-	FluxNodeData         *nd = flux_store_find(store, node);
-	FluxTextBoxInputData *tb = nd ? ( FluxTextBoxInputData * ) nd->component_data : NULL;
+	FluxNodeRec           *nd = flux_store_find(store, node);
+	FluxTextBoxInputState *tb = nd ? ( FluxTextBoxInputState * ) nd->component_data : NULL;
 	if (!tb) return;
 	tb->ctx   = ctx;
 	tb->node  = node;
 	tb->store = store;
 }
 
-void flux_textbox_sync_ime(FluxStore *store, XentNodeId node) {
-	FluxNodeData *nd = flux_store_find(store, node);
+void flux_textbox_syncime(FluxStore *store, XentNodeId node) {
+	FluxNodeRec *nd = flux_store_find(store, node);
 	if (!nd || !nd->component_data) return;
 	if (nd->component_type != FLUX_CONTROL_TEXT_INPUT
 	    && nd->component_type != FLUX_CONTROL_PASSWORD_BOX
 	    && nd->component_type != FLUX_CONTROL_NUMBER_BOX)
 		return;
-	tb_update_ime_position(( FluxTextBoxInputData * ) nd->component_data);
+	tb_update_ime_position(( FluxTextBoxInputState * ) nd->component_data);
 }
 
 static XentNodeId tb_create_app_control(TbAppTextControlSpec const *spec) {
@@ -202,7 +202,7 @@ static XentNodeId tb_create_app_control(TbAppTextControlSpec const *spec) {
 	return node;
 }
 
-XentNodeId flux_app_create_textbox(FluxAppTextBoxDesc const *info) {
+XentNodeId flux_app_createtextbox(FluxAppTextBoxDesc const *info) {
 	if (!info) return XENT_NODE_INVALID;
 	TbAppTextControlSpec spec
 	  = {info->app, info->parent, flux_textbox_init, info->placeholder, info->on_change, info->userdata};
@@ -223,7 +223,7 @@ XentNodeId  flux_password_init(FluxTextBoxDesc const *info) {
 	return node;
 }
 
-XentNodeId flux_app_create_password(FluxAppTextBoxDesc const *info) {
+XentNodeId flux_app_createpassword(FluxAppTextBoxDesc const *info) {
 	if (!info) return XENT_NODE_INVALID;
 	TbAppTextControlSpec spec
 	  = {info->app, info->parent, flux_password_init, info->placeholder, info->on_change, info->userdata};
@@ -270,9 +270,9 @@ XentNodeId flux_number_init(FluxNumberBoxDesc const *info) {
 	XentNodeId node = tb_create_node_with_parent(info->ctx, info->store, info->parent, FLUX_CONTROL_NUMBER_BOX);
 	if (node == XENT_NODE_INVALID) return XENT_NODE_INVALID;
 
-	FluxNodeData         *nd        = flux_store_find(info->store, node);
-	TbBaseSpec            base_spec = {info->ctx, node, info->store, NULL, NULL, NULL};
-	FluxTextBoxInputData *tb        = nd ? tb_alloc_base(&base_spec) : NULL;
+	FluxNodeRec           *nd        = flux_store_find(info->store, node);
+	TbBaseSpec             base_spec = {info->ctx, node, info->store, NULL, NULL, NULL};
+	FluxTextBoxInputState *tb        = nd ? tb_alloc_base(&base_spec) : NULL;
 	if (tb) {
 		TbNumberBoxSpec spec = {info->min_value, info->max_value, info->step, info->on_value_change, info->userdata};
 		FluxNBExt      *nb   = tb_create_number_ext(&spec);
@@ -290,7 +290,7 @@ XentNodeId flux_number_init(FluxNumberBoxDesc const *info) {
 	  info->ctx, node, 0.0f, ( float ) fmax(info->min_value, -FLT_MAX), ( float ) fmin(info->max_value, FLT_MAX)
 	);
 	xent_sem_setexpanded(info->ctx, node, true);
-	xent_set_focusable(info->ctx, node, true);
+	xent_setfocusable(info->ctx, node, true);
 
 	tb_configure_number_grid(info->ctx, node);
 	xent_setminsize(info->ctx, node, (XentSize) {64.0f + FLUX_NUMBER_BOX_DELETE_BTN_W + FLUX_NUMBER_BOX_SPIN_W, 32.0f});
@@ -298,7 +298,7 @@ XentNodeId flux_number_init(FluxNumberBoxDesc const *info) {
 	return node;
 }
 
-XentNodeId flux_app_create_number(FluxAppNumberBoxDesc const *info) {
+XentNodeId flux_app_createnumber(FluxAppNumberBoxDesc const *info) {
 	if (!info || !info->app) return XENT_NODE_INVALID;
 
 	XentCtx   *ctx   = flux_app_ctx(info->app);

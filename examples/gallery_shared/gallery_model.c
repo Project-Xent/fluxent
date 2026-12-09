@@ -74,6 +74,7 @@ XtkNavItemDesc const kNavItems [PAGE_COUNT] = {
   [PAGE_CAT_MEDIA]       = {XTK_NAV_ITEM,      "SlideShow",         "Media & motion"          },
   [PAGE_IMAGE]           = {XTK_NAV_CHILD,     NULL,                "Image"                   },
   [PAGE_PERSON_PICTURE]  = {XTK_NAV_CHILD,     NULL,                "PersonPicture"           },
+  [PAGE_SHAPES]          = {XTK_NAV_CHILD,     NULL,                "Shapes & Canvas"         },
   [PAGE_MOTION]          = {XTK_NAV_CHILD,     NULL,                "Motion"                  },
   [PAGE_CAT_MENUS]       = {XTK_NAV_ITEM,      "Save",              "Menus, dialogs & flyouts"},
   [PAGE_COMMANDBAR]      = {XTK_NAV_CHILD,     NULL,                "CommandBar"              },
@@ -108,7 +109,7 @@ char const *const kCategoryBlurbs [PAGE_COUNT] = {
   = "FlipView, GridView, ItemsView, ListView, ListBox, PullToRefresh, details header, and TreeView.",
   [PAGE_CAT_DATETIME]   = "CalendarView, DatePicker, TimePicker, and the LoopingSelector beneath the pickers.",
   [PAGE_CAT_LAYOUT]     = "Expander, SplitView, PagerControl, and ScrollBar.",
-  [PAGE_CAT_MEDIA]      = "Images decoded through WIC, PersonPicture, and motion.",
+  [PAGE_CAT_MEDIA]      = "Images decoded through WIC, PersonPicture, vector shapes, Canvas, and motion.",
   [PAGE_CAT_MENUS]      = "CommandBar, menus and links, ContentDialog, and TeachingTip.",
   [PAGE_CAT_NAVIGATION] = "BreadcrumbBar, NavigationView, SelectorBar, and TabView.",
   [PAGE_CAT_STATUS]     = "InfoBadge, InfoBar, progress, and tooltips.",
@@ -225,6 +226,7 @@ void gallery_model_init(Model *m) {
 	m->dialog_result                                                      = -1;
 	m->list_sel                                                           = -1;
 	m->multi_lead                                                         = -1;
+	m->shape_stretch                                                      = XTK_STRETCH_UNIFORM;
 	m->grid_sel                                                           = -1;
 	m->listbox_sel                                                        = -1;
 	m->asb_chosen                                                         = -1;
@@ -248,10 +250,12 @@ void gallery_model_init(Model *m) {
 	wchar_t exe [512];
 	DWORD   n = GetModuleFileNameW(NULL, exe, 512);
 	if (n && n < 512) WideCharToMultiByte(CP_UTF8, 0, exe, -1, m->dd_exe, sizeof(m->dd_exe), NULL, NULL);
-	m->det_width [0]           = 260.0f;
-	m->det_width [1]           = 200.0f;
-	m->det_width [2]           = 160.0f;
-	m->det_width [3]           = 120.0f;
+	m->det_width [0]           = 340.0f;
+	m->det_width [1]           = 280.0f;
+	m->det_width [2]           = 240.0f;
+	m->det_width [3]           = 200.0f;
+	m->det_ctx_row             = -1;
+	m->det_ctx_action          = -1;
 	m->slider_range_lo         = 30.0f;
 	m->slider_range_hi         = 70.0f;
 	m->combo_edit_sel          = -1;
@@ -459,9 +463,40 @@ static void msg_dialog_result(Model *m, XtkMsg msg) {
 	m->dialog_result = msg.i;
 }
 
-static void       msg_list_select(Model *m, XtkMsg msg) { m->list_sel = msg.i; }
+static void msg_list_select(Model *m, XtkMsg msg) { m->list_sel = msg.i; }
 
-static void       msg_multi_select(Model *m, XtkMsg msg) { m->multi_lead = msg.i; }
+static void msg_multi_select(Model *m, XtkMsg msg) { m->multi_lead = msg.i; }
+
+static void msg_multi_ranges(Model *m, XtkMsg msg) {
+	XtkSelRange const *src = ( XtkSelRange const * ) msg.ptr;
+	int                n   = src && msg.i > 0 ? msg.i : 0;
+	if (n > 16) n = 16;
+	m->multi_nrange = n;
+	if (n > 0) memcpy(m->multi_ranges, src, ( size_t ) n * sizeof(*src));
+	m->multi_count = src && msg.i > 0 ? ( int ) xtk_selranges_count(src, ( uint32_t ) msg.i) : 0;
+	m->multi_lead  = ( int ) msg.d;
+}
+
+static void msg_multi_preset(Model *m, XtkMsg msg) {
+	if (msg.i == 0) {
+		m->multi_nrange = 0;
+		m->multi_count  = 0;
+		m->multi_lead   = -1;
+		return;
+	}
+	static XtkSelRange const kPreset [] = {
+	  {1, 3},
+      {6, 7}
+    };
+	m->multi_nrange = 2;
+	memcpy(m->multi_ranges, kPreset, sizeof(kPreset));
+	m->multi_count = ( int ) xtk_selranges_count(kPreset, 2);
+	m->multi_lead  = 6;
+}
+
+static void msg_shape_stretch(Model *m, XtkMsg msg) {
+	if (msg.i >= XTK_STRETCH_NONE && msg.i <= XTK_STRETCH_UNIFORM_TO_FILL) m->shape_stretch = msg.i;
+}
 
 static void       msg_grid_select(Model *m, XtkMsg msg) { m->grid_sel = msg.i; }
 
@@ -532,6 +567,22 @@ static void msg_det_reorder(Model *m, XtkMsg msg) {
 	int step = msg.i > from ? 1 : -1;
 	for (int i = from; i != msg.i; i += step) m->det_order [i] = m->det_order [i + step];
 	m->det_order [msg.i] = col;
+}
+
+static void msg_det_scroll(Model *m, XtkMsg msg) {
+	XtkScrollPos p  = xtk_msg_scrollpos(msg);
+	m->det_scroll_x = p.x;
+}
+
+static void msg_det_ctx(Model *m, XtkMsg msg) {
+	m->det_ctx_action = msg.i / 100;
+	m->det_ctx_row    = msg.i % 100;
+}
+
+float gallery_det_total_w(Model const *m) {
+	float w = 0.0f;
+	for (int i = 0; i < DET_COLS; i++) w += m->det_width [i];
+	return w;
 }
 
 static void msg_cb_action(Model *m, XtkMsg msg) {
@@ -814,6 +865,8 @@ static GalleryMsgFn const k_msg_fn [] = {
   [MSG_DET_RESIZE]           = msg_det_resize,
   [MSG_DET_FIT]              = msg_det_fit,
   [MSG_DET_REORDER]          = msg_det_reorder,
+  [MSG_DET_SCROLL]           = msg_det_scroll,
+  [MSG_DET_CTX]              = msg_det_ctx,
   [MSG_CB_ACTION]            = msg_cb_action,
   [MSG_CB_OPEN]              = msg_cb_open,
   [MSG_CB_FAV]               = msg_cb_fav,
@@ -881,6 +934,9 @@ static GalleryMsgFn const k_msg_fn [] = {
   [MSG_MOTION_CONN_KIND]     = msg_motion_conn_kind,
   [MSG_MOTION_CONN_TOGGLE]   = msg_motion_conn_toggle,
   [MSG_MOTION_REDUCED]       = msg_motion_reduced,
+  [MSG_MULTI_RANGES]         = msg_multi_ranges,
+  [MSG_MULTI_PRESET]         = msg_multi_preset,
+  [MSG_SHAPE_STRETCH]        = msg_shape_stretch,
 };
 
 void gallery_model_update(Model *m, XtkMsg msg) {

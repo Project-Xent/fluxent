@@ -4,19 +4,19 @@
 #include <stdlib.h>
 #include <string.h>
 
-static uint32_t tb_gap_size(FluxTextBoxInputData const *tb) {
+static uint32_t tb_gap_size(FluxTextBoxInputState const *tb) {
 	return tb->gap_end > tb->gap_start ? tb->gap_end - tb->gap_start : 0;
 }
 
-static uint32_t tb_physical_pos(FluxTextBoxInputData const *tb, uint32_t pos) {
+static uint32_t tb_physical_pos(FluxTextBoxInputState const *tb, uint32_t pos) {
 	return pos < tb->gap_start ? pos : pos + tb_gap_size(tb);
 }
 
-static uint8_t tb_buffer_byte_at(FluxTextBoxInputData const *tb, uint32_t pos) {
+static uint8_t tb_buffer_byte_at(FluxTextBoxInputState const *tb, uint32_t pos) {
 	return ( uint8_t ) tb->buffer [tb_physical_pos(tb, pos)];
 }
 
-static uint32_t tb_buffer_utf8_char_len_bounded(FluxTextBoxInputData const *tb, uint32_t pos, uint32_t *cp_out) {
+static uint32_t tb_buffer_utf8_char_len_bounded(FluxTextBoxInputState const *tb, uint32_t pos, uint32_t *cp_out) {
 	if (!tb || !tb->buffer || pos >= tb->buf_len) return 0;
 
 	uint8_t      c0   = tb_buffer_byte_at(tb, pos);
@@ -26,23 +26,23 @@ static uint32_t tb_buffer_utf8_char_len_bounded(FluxTextBoxInputData const *tb, 
 
 	for (uint32_t i = 1; i < head.len; i++) {
 		uint8_t cx = tb_buffer_byte_at(tb, pos + i);
-		if (!flux_utf8_is_continuation(cx)) return flux_utf8_fallback(c0, cp_out);
+		if (!flux_utf8_continuation(cx)) return flux_utf8_fallback(c0, cp_out);
 		head.cp = (head.cp << 6) | (cx & 0x3f);
 	}
-	if (!flux_utf8_scalar_valid(head)) return flux_utf8_fallback(c0, cp_out);
+	if (!flux_utf8_scalarvalid(head)) return flux_utf8_fallback(c0, cp_out);
 	return flux_utf8_accept(cp_out, head.cp, head.len);
 }
 
-static uint32_t tb_buffer_utf8_scalar_prev(FluxTextBoxInputData const *tb, uint32_t pos) {
+static uint32_t tb_buffer_utf8_scalar_prev(FluxTextBoxInputState const *tb, uint32_t pos) {
 	if (!tb || !tb->buffer || pos == 0) return 0;
 	if (pos > tb->buf_len) pos = tb->buf_len;
 
 	uint32_t p = pos - 1;
-	while (p > 0 && flux_utf8_is_continuation(tb_buffer_byte_at(tb, p))) p--;
+	while (p > 0 && flux_utf8_continuation(tb_buffer_byte_at(tb, p))) p--;
 	return p;
 }
 
-static void tb_move_gap_to(FluxTextBoxInputData *tb, uint32_t pos) {
+static void tb_move_gap_to(FluxTextBoxInputState *tb, uint32_t pos) {
 	if (pos == tb->gap_start) return;
 	if (pos < tb->gap_start) {
 		uint32_t move_len = tb->gap_start - pos;
@@ -58,12 +58,12 @@ static void tb_move_gap_to(FluxTextBoxInputData *tb, uint32_t pos) {
 	tb->gap_end   += move_len;
 }
 
-static void tb_mark_content_dirty(FluxTextBoxInputData *tb) {
+static void tb_mark_content_dirty(FluxTextBoxInputState *tb) {
 	tb->flat_dirty   = true;
 	tb->base.content = tb->flat_buffer ? tb->flat_buffer : "";
 }
 
-bool tb_ensure_cap(FluxTextBoxInputData *tb, uint32_t needed) {
+bool tb_ensure_cap(FluxTextBoxInputState *tb, uint32_t needed) {
 	if (!tb) return false;
 	if (needed <= tb->buf_cap) return true;
 
@@ -87,7 +87,7 @@ bool tb_ensure_cap(FluxTextBoxInputData *tb, uint32_t needed) {
 	return true;
 }
 
-char const *tb_sync_content(FluxTextBoxInputData *tb) {
+char const *tb_sync_content(FluxTextBoxInputState *tb) {
 	if (!tb) return "";
 	if (!tb->flat_dirty && tb->flat_buffer) return tb->flat_buffer;
 
@@ -108,12 +108,12 @@ char const *tb_sync_content(FluxTextBoxInputData *tb) {
 	return tb->flat_buffer;
 }
 
-uint32_t tb_buffer_utf8_prev(FluxTextBoxInputData const *tb, uint32_t pos) {
+uint32_t tb_buffer_utf8_prev(FluxTextBoxInputState const *tb, uint32_t pos) {
 	if (!tb || !tb->buffer || pos == 0) return 0;
 	return tb_buffer_utf8_scalar_prev(tb, pos);
 }
 
-uint32_t tb_buffer_utf8_next(FluxTextBoxInputData const *tb, uint32_t pos) {
+uint32_t tb_buffer_utf8_next(FluxTextBoxInputState const *tb, uint32_t pos) {
 	if (!tb || !tb->buffer) return 0;
 	if (pos >= tb->buf_len) return tb->buf_len;
 
@@ -121,14 +121,14 @@ uint32_t tb_buffer_utf8_next(FluxTextBoxInputData const *tb, uint32_t pos) {
 	return pos + (clen ? clen : 1);
 }
 
-static FluxTextClusterQuery tb_cluster_query(FluxTextBoxInputData *tb, FluxText *tr, FluxTextStyle *style) {
+static FluxTextClusterQuery tb_cluster_query(FluxTextBoxInputState *tb, FluxText *tr, FluxTextStyle *style) {
 	char const *s              = tb_sync_content(tb);
 	*style                     = tb_make_style(tb);
 	FluxTextLayoutQuery layout = {tr, s, style, 0.0f};
 	return (FluxTextClusterQuery) {layout, 0};
 }
 
-uint32_t tb_grapheme_next(FluxTextBoxInputData *tb, uint32_t pos) {
+uint32_t tb_grapheme_next(FluxTextBoxInputState *tb, uint32_t pos) {
 	if (!tb || !tb->buffer) return 0;
 	if (pos >= tb->buf_len) return tb->buf_len;
 
@@ -137,11 +137,11 @@ uint32_t tb_grapheme_next(FluxTextBoxInputData *tb, uint32_t pos) {
 
 	FluxTextStyle        style;
 	FluxTextClusterQuery q = tb_cluster_query(tb, tr, &style);
-	q.index                = flux_utf8_to_utf16_offset(q.layout.text, tb->buf_len, pos);
-	return flux_utf16_to_utf8_offset(q.layout.text, tb->buf_len, flux_text_next(&q));
+	q.index                = flux_utf8_toutf16offset(q.layout.text, tb->buf_len, pos);
+	return flux_utf16_toutf8offset(q.layout.text, tb->buf_len, flux_text_next(&q));
 }
 
-uint32_t tb_grapheme_prev(FluxTextBoxInputData *tb, uint32_t pos) {
+uint32_t tb_grapheme_prev(FluxTextBoxInputState *tb, uint32_t pos) {
 	if (!tb || !tb->buffer || pos == 0) return 0;
 
 	FluxText *tr = flux_app_text(tb->app);
@@ -149,11 +149,11 @@ uint32_t tb_grapheme_prev(FluxTextBoxInputData *tb, uint32_t pos) {
 
 	FluxTextStyle        style;
 	FluxTextClusterQuery q = tb_cluster_query(tb, tr, &style);
-	q.index                = flux_utf8_to_utf16_offset(q.layout.text, tb->buf_len, pos);
-	return flux_utf16_to_utf8_offset(q.layout.text, tb->buf_len, flux_text_prev(&q));
+	q.index                = flux_utf8_toutf16offset(q.layout.text, tb->buf_len, pos);
+	return flux_utf16_toutf8offset(q.layout.text, tb->buf_len, flux_text_prev(&q));
 }
 
-void tb_delete_range(FluxTextBoxInputData *tb, uint32_t from, uint32_t to) {
+void tb_delete_range(FluxTextBoxInputState *tb, uint32_t from, uint32_t to) {
 	if (!tb) return;
 	if (from >= to || to > tb->buf_len) return;
 
@@ -163,7 +163,7 @@ void tb_delete_range(FluxTextBoxInputData *tb, uint32_t from, uint32_t to) {
 	tb_mark_content_dirty(tb);
 }
 
-void tb_insert_utf8(FluxTextBoxInputData *tb, uint32_t pos, char const *s, uint32_t slen) {
+void tb_insert_utf8(FluxTextBoxInputState *tb, uint32_t pos, char const *s, uint32_t slen) {
 	if (!tb || !s || pos > tb->buf_len) return;
 	if (slen == 0) return;
 	if (slen > UINT32_MAX - tb->buf_len - 1) return;
@@ -176,7 +176,7 @@ void tb_insert_utf8(FluxTextBoxInputData *tb, uint32_t pos, char const *s, uint3
 	tb_mark_content_dirty(tb);
 }
 
-bool tb_replace_text(FluxTextBoxInputData *tb, char const *text) {
+bool tb_replace_text(FluxTextBoxInputState *tb, char const *text) {
 	if (!tb) return false;
 	if (!text) text = "";
 
@@ -196,7 +196,7 @@ bool tb_replace_text(FluxTextBoxInputData *tb, char const *text) {
 	return true;
 }
 
-void tb_delete_selection(FluxTextBoxInputData *tb) {
+void tb_delete_selection(FluxTextBoxInputState *tb) {
 	uint32_t s = tb->base.selection_start < tb->base.selection_end ? tb->base.selection_start : tb->base.selection_end;
 	uint32_t e = tb->base.selection_start > tb->base.selection_end ? tb->base.selection_start : tb->base.selection_end;
 	if (s == e) return;
@@ -206,4 +206,4 @@ void tb_delete_selection(FluxTextBoxInputData *tb) {
 	tb->base.selection_end   = s;
 }
 
-bool tb_has_selection(FluxTextBoxInputData const *tb) { return tb->base.selection_start != tb->base.selection_end; }
+bool tb_has_selection(FluxTextBoxInputState const *tb) { return tb->base.selection_start != tb->base.selection_end; }

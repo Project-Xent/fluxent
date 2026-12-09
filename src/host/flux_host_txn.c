@@ -19,7 +19,7 @@ materialize(FluxHostState *R, XentNodeId node, XtkCtrlId type, XtkPropPatch cons
 	return flux_control_build(R->ctx, R->store, node, ( FluxControlType ) type, &mount);
 }
 
-bool flux_host_undo_push(Prepare *P, Undo u) {
+bool flux_host_undopush(Prepare *P, Undo u) {
 	if (P->undo_count == P->undo_cap) {
 		uint32_t cap = P->undo_cap ? P->undo_cap * 2u : 16u;
 		Undo    *n   = ( Undo * ) xtk_alloc_resize(P->undos, sizeof(*n) * cap);
@@ -31,7 +31,7 @@ bool flux_host_undo_push(Prepare *P, Undo u) {
 	return true;
 }
 
-bool flux_host_defer_destroy(Prepare *P, XentNodeId node) {
+bool flux_host_deferdestroy(Prepare *P, XentNodeId node) {
 	if (P->destroy_count == P->destroy_cap) {
 		uint32_t    cap = P->destroy_cap ? P->destroy_cap * 2u : 8u;
 		XentNodeId *n   = ( XentNodeId * ) xtk_alloc_resize(P->deferred_destroy, sizeof(*n) * cap);
@@ -43,7 +43,7 @@ bool flux_host_defer_destroy(Prepare *P, XentNodeId node) {
 	return true;
 }
 
-bool flux_host_resolve_ref(Prepare const *P, XtkNodeRef ref, bool *ok, XtkCtrl *out) {
+bool flux_host_resolveref(Prepare const *P, XtkNodeRef ref, bool *ok, XtkCtrl *out) {
 	*ok = false;
 	if (out) *out = XTK_CTRL_INVALID;
 	if (ref.kind == XTK_REF_NONE) {
@@ -51,7 +51,7 @@ bool flux_host_resolve_ref(Prepare const *P, XtkNodeRef ref, bool *ok, XtkCtrl *
 		return true;
 	}
 	if (ref.kind == XTK_REF_EXISTING) {
-		*ok = flux_host_node_live(P->R, ref.u.existing);
+		*ok = flux_host_nodelive(P->R, ref.u.existing);
 		if (out) *out = ref.u.existing;
 		return true;
 	}
@@ -71,7 +71,7 @@ static bool node_in_subtree(XentCtx const *ctx, XentNodeId node, XentNodeId root
 
 static bool pending_destroy_subtree(Prepare const *P, XtkCtrl control) {
 	if (control == XTK_CTRL_INVALID) return true;
-	XentNodeId node = flux_host_as_node(control);
+	XentNodeId node = flux_host_asnode(control);
 	for (uint32_t i = 0; i < P->destroy_count; i++) {
 		XentNodeId root = P->deferred_destroy [i];
 		if (node_in_subtree(P->R->ctx, node, root)) return true;
@@ -90,19 +90,19 @@ static void rollback_topo(FluxHostState *R, UndoTopo const *t) {
 
 static void rollback_one(FluxHostState *R, Undo *u) {
 	if (u->kind == UNDO_CREATE) {
-		flux_host_purge_sidecar(R, u->u.created);
+		flux_host_purgesidecar(R, u->u.created);
 		flux_tree_drop(R->store, u->u.created);
 		return;
 	}
 	if (u->kind == UNDO_PROP) {
-		flux_host_rollback_prop(R, &u->u.prop);
+		flux_host_rollbackprop(R, &u->u.prop);
 		return;
 	}
 	if (u->kind == UNDO_TOPO) {
 		rollback_topo(R, &u->u.topo);
 		return;
 	}
-	if (u->kind == UNDO_SUB) flux_host_rollback_sub(R, &u->u.sub);
+	if (u->kind == UNDO_SUB) flux_host_rollbacksub(R, &u->u.sub);
 }
 
 void flux_host_rollback(Prepare *P) {
@@ -111,7 +111,7 @@ void flux_host_rollback(Prepare *P) {
 	P->undo_count = 0u;
 }
 
-void flux_host_prepare_free(Prepare *P) {
+void flux_host_preparefree(Prepare *P) {
 	if (!P) return;
 	xtk_alloc_free(P->locals);
 	xtk_alloc_free(P->undos);
@@ -205,7 +205,7 @@ static bool pf_mark_destroyed(PreflightCtx *ctx, XtkCtrl control) {
 }
 
 static XtkCtrlId pf_ref_type(PreflightCtx const *ctx, XtkNodeRef ref) {
-	if (ref.kind == XTK_REF_EXISTING) return flux_host_types_get(ctx->R, flux_host_as_node(ref.u.existing));
+	if (ref.kind == XTK_REF_EXISTING) return flux_host_typesget(ctx->R, flux_host_asnode(ref.u.existing));
 	if (ref.kind == XTK_REF_LOCAL) return ctx->local_types [ref.u.local];
 	return XTK_CTRL_ID_INVALID;
 }
@@ -214,7 +214,7 @@ static XtkBatchError pf_ref(PreflightCtx *ctx, XtkNodeRef ref, bool allow_none) 
 	if (ref.kind == XTK_REF_NONE) return allow_none ? XTK_BATCH_OK : XTK_BATCH_ERR_INVALID_LOCAL;
 	if (ref.kind == XTK_REF_EXISTING) {
 		if (ref.u.existing == XTK_CTRL_INVALID
-		    || !flux_host_node_live(ctx->R, ref.u.existing)
+		    || !flux_host_nodelive(ctx->R, ref.u.existing)
 		    || pf_destroyed(ctx, ref.u.existing))
 			return XTK_BATCH_ERR_INVALID_HANDLE;
 		return XTK_BATCH_OK;
@@ -268,7 +268,7 @@ static XtkBatchError pf_create_patch(XtkBatchCreate const *op, XtkCompType const
 	if (!xtk_catalog_ctrlprop(op->type, patch->id)) return XTK_BATCH_ERR_INVALID_PROPERTY;
 	if (!value_ok(&patch->value) || !xtk_changestamp_valid(patch->change)) return XTK_BATCH_ERR_INVALID_VALUE;
 	if (!standard_property_ok(op->type, patch)) return XTK_BATCH_ERR_INVALID_PROPERTY;
-	return flux_host_can_project(op->type, patch) ? XTK_BATCH_OK : XTK_BATCH_ERR_BACKEND;
+	return flux_host_canproject(op->type, patch) ? XTK_BATCH_OK : XTK_BATCH_ERR_BACKEND;
 }
 
 static XtkBatchError pf_create_props(XtkBatchCreate const *op, XtkCompType const *ctype) {
@@ -299,7 +299,7 @@ static XtkBatchError pf_standard_patch(XtkCtrlId type, XtkPropPatch const *patch
 	if (!xtk_catalog_ctrlprop(type, patch->id)) return XTK_BATCH_ERR_INVALID_PROPERTY;
 	if (!xtk_catalog_standard(type)) return XTK_BATCH_OK;
 	if (!standard_property_ok(type, patch)) return XTK_BATCH_ERR_INVALID_PROPERTY;
-	return flux_host_can_project(type, patch) ? XTK_BATCH_OK : XTK_BATCH_ERR_BACKEND;
+	return flux_host_canproject(type, patch) ? XTK_BATCH_OK : XTK_BATCH_ERR_BACKEND;
 }
 
 static XtkBatchError pf_set_prop(PreflightCtx *ctx, XtkBatchSetProp const *op) {
@@ -404,14 +404,14 @@ XtkBatchError flux_host_prepare(XtkHost *host, XtkBatch *batch, XtkPrepare **out
 	if (P->local_count) {
 		P->locals = ( XtkCtrl * ) xtk_alloc_zero(P->local_count, sizeof(XtkCtrl));
 		if (!P->locals) {
-			flux_host_prepare_free(P);
+			flux_host_preparefree(P);
 			return diag(diagnostic, XTK_BATCH_ERR_OOM, UINT32_MAX);
 		}
 	}
 	if (P->sub_id_count) {
 		P->sub_ids = ( XtkSubId * ) xtk_alloc_zero(P->sub_id_count, sizeof(XtkSubId));
 		if (!P->sub_ids) {
-			flux_host_prepare_free(P);
+			flux_host_preparefree(P);
 			return diag(diagnostic, XTK_BATCH_ERR_OOM, UINT32_MAX);
 		}
 	}
@@ -430,16 +430,16 @@ static XtkBatchError capture_topo(Prepare *P, XentNodeId child) {
 				 .old_next   = parent == XENT_NODE_INVALID ? XENT_NODE_INVALID : xent_node_next(P->R->ctx, child),
 				 }
     };
-	return flux_host_undo_push(P, u) ? XTK_BATCH_OK : XTK_BATCH_ERR_OOM;
+	return flux_host_undopush(P, u) ? XTK_BATCH_OK : XTK_BATCH_ERR_OOM;
 }
 
 static FluxTreeHooks const *tree_hooks(FluxHostState *R, XentNodeId node) {
-	FluxControlModule const *m = flux_module_get(( FluxControlType ) flux_host_types_get(R, node));
+	FluxControlModule const *m = flux_module_get(( FluxControlType ) flux_host_typesget(R, node));
 	return m ? m->tree : NULL;
 }
 
 static XentNodeId slot_parent(FluxHostState *R, FluxTreeHooks const *tree, XentNodeId parent, XentNodeId child) {
-	PropEntry const *entry = flux_host_prop_find(R, flux_host_as_control(child), XTK_PROP_NAV_SLOT);
+	PropEntry const *entry = flux_host_propfind(R, flux_host_ascontrol(child), XTK_PROP_NAV_SLOT);
 	uint32_t         slot  = entry && entry->value.kind == XTK_VALUE_ENUM ? entry->value.u.u32 : 0u;
 	return tree->slot_value(R->store, parent, slot);
 }
@@ -453,19 +453,24 @@ static XentNodeId tree_child_host(FluxHostState *R, XentNodeId parent, XentNodeI
 }
 
 static XentNodeId content_parent(FluxHostState *R, XentNodeId parent, XentNodeId child) {
+	if (flux_host_typesget(R, child) == XTK_CTRL_MENUFLY && flux_node_type(R->store, parent) != FLUX_CONTROL_MENU_BAR)
+		return parent;
 	XentNodeId host = tree_child_host(R, parent, child);
 	return host != XENT_NODE_INVALID ? host : parent;
 }
 
 static bool stage_place_invalidations(Prepare *P, XentNodeId parent, XentNodeId previous) {
 	uint32_t mask = XTK_INVALIDATE_LAYOUT | XTK_INVALIDATE_HIT_TEST | XTK_INVALIDATE_PAINT;
-	if (!flux_host_stage_invalidate(P, flux_host_as_control(parent), mask)) return false;
+	if (!flux_host_stageinvalidate(P, flux_host_ascontrol(parent), mask)) return false;
 	if (previous == XENT_NODE_INVALID || previous == parent) return true;
-	return flux_host_stage_invalidate(P, flux_host_as_control(previous), mask);
+	return flux_host_stageinvalidate(P, flux_host_ascontrol(previous), mask);
 }
 
-static XentNodeId place_before(FluxHostState *R, XentNodeId logical, XentNodeId physical, XentNodeId before) {
+static XentNodeId
+place_before(FluxHostState *R, XentNodeId logical, XentNodeId physical, XentNodeId child, XentNodeId before) {
 	if (before == XENT_NODE_INVALID || xent_node_parent(R->ctx, before) == physical) return before;
+	if (flux_host_typesget(R, child) == XTK_CTRL_MENUFLY || flux_host_typesget(R, before) == XTK_CTRL_MENUFLY)
+		return XENT_NODE_INVALID;
 	FluxTreeHooks const *tree = tree_hooks(R, logical);
 	if (!tree || !tree->slot_value) return before;
 	XentNodeId sibling_host = slot_parent(R, tree, logical, before);
@@ -481,7 +486,7 @@ static bool place_on_tree(XentCtx *ctx, XentNodeId previous, XentNodeId parent, 
 
 static XtkBatchError place(Prepare *P, XentNodeId parent, XentNodeId child, XentNodeId before) {
 	XentNodeId physical   = content_parent(P->R, parent, child);
-	before                = place_before(P->R, parent, physical, before);
+	before                = place_before(P->R, parent, physical, child, before);
 	XtkBatchError cap_err = capture_topo(P, child);
 	if (cap_err != XTK_BATCH_OK) return cap_err;
 	XentNodeId cur = xent_node_parent(P->R->ctx, child);
@@ -493,7 +498,7 @@ static XtkBatchError place(Prepare *P, XentNodeId parent, XentNodeId child, Xent
 
 static XtkBatchError store_create_props(Prepare *P, XentNodeId node, XtkPropPatch const *props, uint32_t prop_count) {
 	for (uint32_t i = 0; i < prop_count; i++) {
-		XtkBatchError err = flux_host_apply_prop(P, flux_host_as_control(node), &props [i]);
+		XtkBatchError err = flux_host_applyprop(P, flux_host_ascontrol(node), &props [i]);
 		if (err != XTK_BATCH_OK) return err;
 	}
 	return XTK_BATCH_OK;
@@ -504,15 +509,15 @@ static XtkBatchError create_node(
 ) {
 	bool       comp     = xtk_ctrl_iscomp(type);
 	XtkCtrlId  physical = comp ? XTK_CTRL_CONTAINER : type;
-	XentNodeId node = flux_factory_create_node(P->R->ctx, P->R->store, XENT_NODE_INVALID, ( FluxControlType ) physical);
+	XentNodeId node = flux_factory_createnode(P->R->ctx, P->R->store, XENT_NODE_INVALID, ( FluxControlType ) physical);
 	if (node == XENT_NODE_INVALID) return XTK_BATCH_ERR_OOM;
-	if (!flux_host_types_set(P->R, node, type)
-	    || !flux_host_undo_push(P, (Undo) {.kind = UNDO_CREATE, .u.created = node}))
+	if (!flux_host_typesset(P->R, node, type)
+	    || !flux_host_undopush(P, (Undo) {.kind = UNDO_CREATE, .u.created = node}))
 	{
-		flux_factory_fail_node(P->R->ctx, P->R->store, node);
+		flux_factory_failnode(P->R->ctx, P->R->store, node);
 		return XTK_BATCH_ERR_OOM;
 	}
-	P->locals [local] = flux_host_as_control(node);
+	P->locals [local] = flux_host_ascontrol(node);
 	*out              = node;
 	XtkBatchError err = store_create_props(P, node, props, prop_count);
 	if (err != XTK_BATCH_OK) return err;
@@ -524,20 +529,20 @@ static XtkBatchError place_refs(Prepare *P, XtkNodeRef parent_ref, XtkNodeRef be
 	bool    ok     = false;
 	XtkCtrl parent = XTK_CTRL_INVALID;
 	XtkCtrl before = XTK_CTRL_INVALID;
-	if (!flux_host_resolve_ref(P, parent_ref, &ok, &parent) || !ok) return XTK_BATCH_ERR_VALIDATION;
-	if (!flux_host_resolve_ref(P, before_ref, &ok, &before) || !ok) return XTK_BATCH_ERR_VALIDATION;
-	XentNodeId parent_node = parent == XTK_CTRL_INVALID ? P->R->root : flux_host_as_node(parent);
-	XentNodeId before_node = before == XTK_CTRL_INVALID ? XENT_NODE_INVALID : flux_host_as_node(before);
+	if (!flux_host_resolveref(P, parent_ref, &ok, &parent) || !ok) return XTK_BATCH_ERR_VALIDATION;
+	if (!flux_host_resolveref(P, before_ref, &ok, &before) || !ok) return XTK_BATCH_ERR_VALIDATION;
+	XentNodeId parent_node = parent == XTK_CTRL_INVALID ? P->R->root : flux_host_asnode(parent);
+	XentNodeId before_node = before == XTK_CTRL_INVALID ? XENT_NODE_INVALID : flux_host_asnode(before);
 	return place(P, parent_node, child, before_node);
 }
 
 static XtkBatchError create_child_root(Prepare *P, XentNodeId parent, XentNodeId *out) {
-	XentNodeId node = flux_factory_create_node(P->R->ctx, P->R->store, XENT_NODE_INVALID, FLUX_CONTROL_CONTAINER);
+	XentNodeId node = flux_factory_createnode(P->R->ctx, P->R->store, XENT_NODE_INVALID, FLUX_CONTROL_CONTAINER);
 	if (node == XENT_NODE_INVALID) return XTK_BATCH_ERR_OOM;
-	if (!flux_host_types_set(P->R, node, XTK_CTRL_CONTAINER)
-	    || !flux_host_undo_push(P, (Undo) {.kind = UNDO_CREATE, .u.created = node}))
+	if (!flux_host_typesset(P->R, node, XTK_CTRL_CONTAINER)
+	    || !flux_host_undopush(P, (Undo) {.kind = UNDO_CREATE, .u.created = node}))
 	{
-		flux_factory_fail_node(P->R->ctx, P->R->store, node);
+		flux_factory_failnode(P->R->ctx, P->R->store, node);
 		return XTK_BATCH_ERR_OOM;
 	}
 	if (!xent_node_append(P->R->ctx, parent, node)) return XTK_BATCH_ERR_VALIDATION;
@@ -571,8 +576,8 @@ static XtkBatchError stage_component_mount(
 	void const         *bytes = props ? props->value.u.bytes.data : NULL;
 	uint32_t            len   = props ? props->value.u.bytes.len : 0u;
 	return component_error(xtk_comp_prepmount(
-	  P->R->comp, &P->R->host, P->R->ctx, flux_host_as_control(node), flux_host_as_control(roots [0]),
-	  flux_host_as_control(roots [1]), type, bytes, len
+	  P->R->comp, &P->R->host, P->R->ctx, flux_host_ascontrol(node), flux_host_ascontrol(roots [0]),
+	  flux_host_ascontrol(roots [1]), type, bytes, len
 	));
 }
 
@@ -589,7 +594,7 @@ static XtkBatchError apply_create_component(Prepare *P, XtkBatchCreate const *op
 	if (err != XTK_BATCH_OK) return err;
 	err = stage_component_mount(P, op, type, node, roots);
 	if (err != XTK_BATCH_OK) return err;
-	return flux_host_stage_lifecycle(P, flux_host_as_control(node), true) ? XTK_BATCH_OK : XTK_BATCH_ERR_OOM;
+	return flux_host_stagelifecycle(P, flux_host_ascontrol(node), true) ? XTK_BATCH_OK : XTK_BATCH_ERR_OOM;
 }
 
 static XtkBatchError apply_create(Prepare *P, XtkBatchCreate const *op, XtkLocalId local) {
@@ -599,7 +604,7 @@ static XtkBatchError apply_create(Prepare *P, XtkBatchCreate const *op, XtkLocal
 	if (err != XTK_BATCH_OK) return err;
 	err = place_refs(P, op->parent, op->before, node);
 	if (err != XTK_BATCH_OK) return err;
-	return flux_host_stage_lifecycle(P, flux_host_as_control(node), true) ? XTK_BATCH_OK : XTK_BATCH_ERR_OOM;
+	return flux_host_stagelifecycle(P, flux_host_ascontrol(node), true) ? XTK_BATCH_OK : XTK_BATCH_ERR_OOM;
 }
 
 static XtkBatchError apply_topo_op(Prepare *P, XtkNodeRef pref, XtkNodeRef cref, XtkNodeRef bref) {
@@ -607,36 +612,36 @@ static XtkBatchError apply_topo_op(Prepare *P, XtkNodeRef pref, XtkNodeRef cref,
 	XtkCtrl parent = XTK_CTRL_INVALID;
 	XtkCtrl child  = XTK_CTRL_INVALID;
 	XtkCtrl before = XTK_CTRL_INVALID;
-	if (!flux_host_resolve_ref(P, pref, &ok, &parent) || !ok) return XTK_BATCH_ERR_VALIDATION;
-	if (!flux_host_resolve_ref(P, cref, &ok, &child) || !ok) return XTK_BATCH_ERR_VALIDATION;
-	if (!flux_host_resolve_ref(P, bref, &ok, &before) || !ok) return XTK_BATCH_ERR_VALIDATION;
-	XentNodeId p = parent == XTK_CTRL_INVALID ? P->R->root : flux_host_as_node(parent);
-	XentNodeId b = before == XTK_CTRL_INVALID ? XENT_NODE_INVALID : flux_host_as_node(before);
-	return place(P, p, flux_host_as_node(child), b);
+	if (!flux_host_resolveref(P, pref, &ok, &parent) || !ok) return XTK_BATCH_ERR_VALIDATION;
+	if (!flux_host_resolveref(P, cref, &ok, &child) || !ok) return XTK_BATCH_ERR_VALIDATION;
+	if (!flux_host_resolveref(P, bref, &ok, &before) || !ok) return XTK_BATCH_ERR_VALIDATION;
+	XentNodeId p = parent == XTK_CTRL_INVALID ? P->R->root : flux_host_asnode(parent);
+	XentNodeId b = before == XTK_CTRL_INVALID ? XENT_NODE_INVALID : flux_host_asnode(before);
+	return place(P, p, flux_host_asnode(child), b);
 }
 
 static XtkBatchError apply_destroy(Prepare *P, XtkBatchOp const *op) {
 	bool    ok     = false;
 	XtkCtrl target = XTK_CTRL_INVALID;
-	if (!flux_host_resolve_ref(P, op->u.destroy.target, &ok, &target) || !ok || !flux_host_node_live(P->R, target))
+	if (!flux_host_resolveref(P, op->u.destroy.target, &ok, &target) || !ok || !flux_host_nodelive(P->R, target))
 		return XTK_BATCH_ERR_VALIDATION;
-	if (!flux_host_defer_destroy(P, flux_host_as_node(target))) return XTK_BATCH_ERR_OOM;
-	return flux_host_stage_lifecycle(P, target, false) ? XTK_BATCH_OK : XTK_BATCH_ERR_OOM;
+	if (!flux_host_deferdestroy(P, flux_host_asnode(target))) return XTK_BATCH_ERR_OOM;
+	return flux_host_stagelifecycle(P, target, false) ? XTK_BATCH_OK : XTK_BATCH_ERR_OOM;
 }
 
 static XtkBatchError apply_set_prop(Prepare *P, XtkBatchOp const *op) {
 	bool    ok     = false;
 	XtkCtrl target = XTK_CTRL_INVALID;
-	if (!flux_host_resolve_ref(P, op->u.set_prop.target, &ok, &target) || !ok) return XTK_BATCH_ERR_VALIDATION;
-	XtkCtrlId type = flux_host_types_get(P->R, flux_host_as_node(target));
+	if (!flux_host_resolveref(P, op->u.set_prop.target, &ok, &target) || !ok) return XTK_BATCH_ERR_VALIDATION;
+	XtkCtrlId type = flux_host_typesget(P->R, flux_host_asnode(target));
 	if (op->u.set_prop.patch.id == XTK_PROP_COMPONENT_PROPS && xtk_ctrl_iscomp(type)) {
 		XtkValue const *v = &op->u.set_prop.patch.value;
 		return component_error(
 		  xtk_comp_prepupd(P->R->comp, &P->R->host, P->R->ctx, target, v->u.bytes.data, v->u.bytes.len)
 		);
 	}
-	if (flux_host_stale_echo(P->R, target, &op->u.set_prop.patch)) return XTK_BATCH_OK;
-	return flux_host_apply_prop(P, target, &op->u.set_prop.patch);
+	if (flux_host_staleecho(P->R, target, &op->u.set_prop.patch)) return XTK_BATCH_OK;
+	return flux_host_applyprop(P, target, &op->u.set_prop.patch);
 }
 
 static XtkBatchError apply_op(Prepare *P, XtkBatchOp const *op) {
@@ -648,8 +653,8 @@ static XtkBatchError apply_op(Prepare *P, XtkBatchOp const *op) {
 	if (op->kind == XTK_BATCH_OP_MOVE) return apply_topo_op(P, op->u.move.parent, op->u.move.child, op->u.move.before);
 	if (op->kind == XTK_BATCH_OP_REPARENT)
 		return apply_topo_op(P, op->u.reparent.new_parent, op->u.reparent.child, op->u.reparent.before);
-	if (op->kind == XTK_BATCH_OP_SUBSCRIBE) return flux_host_apply_subscribe(P, &op->u.subscribe);
-	if (op->kind == XTK_BATCH_OP_UNSUBSCRIBE) return flux_host_apply_unsubscribe(P, op->u.unsubscribe.id);
+	if (op->kind == XTK_BATCH_OP_SUBSCRIBE) return flux_host_applysubscribe(P, &op->u.subscribe);
+	if (op->kind == XTK_BATCH_OP_UNSUBSCRIBE) return flux_host_applyunsubscribe(P, op->u.unsubscribe.id);
 	return XTK_BATCH_ERR_VALIDATION;
 }
 
@@ -665,26 +670,26 @@ static void destroy_prepare_retiring(Prepare *P) {
 	for (uint32_t i = 0; i < P->destroy_count; i++) {
 		XentNodeId node = P->deferred_destroy [i];
 		if (!xent_node_valid(ctx, node)) continue;
-		flux_motion_connected_prepare_subtree(store, ctx, node);
+		flux_motion_connectedpreparesubtree(store, ctx, node);
 	}
 	for (uint32_t i = P->destroy_count; i-- > 0;) {
 		XentNodeId node = P->deferred_destroy [i];
 		if (!xent_node_valid(ctx, node)) continue;
-		FluxNodeData *nd = flux_store_find(store, node);
+		FluxNodeRec *nd = flux_store_find(store, node);
 		if (nd && nd->retiring) continue;
 		XentNodeId parent = xent_node_parent(ctx, node);
 		if (parent == XENT_NODE_INVALID || destroy_list_contains(P->deferred_destroy, P->destroy_count, parent))
 			continue;
-		if (flux_motion_try_retire(store, ctx, node, parent)) flux_motion_mark_subtree_retiring(store, ctx, node);
+		if (flux_motion_tryretire(store, ctx, node, parent)) flux_motion_marksubtreeretiring(store, ctx, node);
 	}
 }
 
 static void destroy_unmount_node(Prepare *P, XentNodeId node) {
-	XtkCtrl control = flux_host_as_control(node);
-	flux_control_unmount(P->R->store, node, ( FluxControlType ) flux_host_types_get(P->R, node));
+	XtkCtrl control = flux_host_ascontrol(node);
+	flux_control_unmount(P->R->store, node, ( FluxControlType ) flux_host_typesget(P->R, node));
 	if (P->R->comp && xtk_comp_hasinst(P->R->comp, control))
 		xtk_comp_unmount(P->R->comp, &P->R->host, P->R->ctx, control);
-	flux_host_purge_sidecar(P->R, node);
+	flux_host_purgesidecar(P->R, node);
 }
 
 static void finish_destroys(Prepare *P) {
@@ -693,7 +698,7 @@ static void finish_destroys(Prepare *P) {
 		XentNodeId node = P->deferred_destroy [i];
 		if (!xent_node_valid(P->R->ctx, node)) continue;
 		destroy_unmount_node(P, node);
-		FluxNodeData const *nd = flux_store_find(P->R->store, node);
+		FluxNodeRec const *nd = flux_store_find(P->R->store, node);
 		if (!nd || !nd->retiring) flux_tree_drop(P->R->store, node);
 	}
 }
@@ -711,14 +716,14 @@ static bool op_touch_ref(XtkBatchOp const *op, XtkNodeRef *out) {
 static XentNodeId op_touched_node(Prepare *P, XtkBatchOp const *op) {
 	if (op->kind == XTK_BATCH_OP_CREATE) {
 		XtkCtrl c = P->locals [op->u.create.local];
-		return c == XTK_CTRL_INVALID ? XENT_NODE_INVALID : flux_host_as_node(c);
+		return c == XTK_CTRL_INVALID ? XENT_NODE_INVALID : flux_host_asnode(c);
 	}
 	XtkNodeRef ref;
 	if (!op_touch_ref(op, &ref)) return XENT_NODE_INVALID;
 	bool    ok     = false;
 	XtkCtrl target = XTK_CTRL_INVALID;
-	if (!flux_host_resolve_ref(P, ref, &ok, &target) || !ok) return XENT_NODE_INVALID;
-	return flux_host_as_node(target);
+	if (!flux_host_resolveref(P, ref, &ok, &target) || !ok) return XENT_NODE_INVALID;
+	return flux_host_asnode(target);
 }
 
 static void sync_touched_owners(Prepare *P) {
@@ -773,8 +778,8 @@ static XtkBatchResult *fill_result(Prepare *P) {
 }
 
 static void project_patch(Prepare *P, XtkCtrl control, XtkPropPatch const *patch) {
-	if (!flux_host_node_live(P->R, control) || pending_destroy_subtree(P, control)) return;
-	( void ) flux_host_apply_native(P->R, control, patch);
+	if (!flux_host_nodelive(P->R, control) || pending_destroy_subtree(P, control)) return;
+	( void ) flux_host_applynative(P->R, control, patch);
 }
 
 static void project_create_props(Prepare *P, XtkBatchCreate const *create) {
@@ -789,8 +794,8 @@ static void project_create_props(Prepare *P, XtkBatchCreate const *create) {
 static void project_set_prop(Prepare *P, XtkBatchSetProp const *set) {
 	bool    ok      = false;
 	XtkCtrl control = XTK_CTRL_INVALID;
-	if (!flux_host_resolve_ref(P, set->target, &ok, &control) || !ok) return;
-	if (flux_host_stale_echo(P->R, control, &set->patch)) return;
+	if (!flux_host_resolveref(P, set->target, &ok, &control) || !ok) return;
+	if (flux_host_staleecho(P->R, control, &set->patch)) return;
 	project_patch(P, control, &set->patch);
 }
 
@@ -826,7 +831,7 @@ static void commit_motion_created(Prepare *P) {
 		XtkBatchOp const *op = &P->batch->ops [i];
 		if (op->kind != XTK_BATCH_OP_CREATE) continue;
 		XtkCtrl c = mapped_created_control(P, &op->u.create);
-		if (c != XTK_CTRL_INVALID && !created_buf_push(&created, stack_buf, &cap, &count, flux_host_as_node(c))) break;
+		if (c != XTK_CTRL_INVALID && !created_buf_push(&created, stack_buf, &cap, &count, flux_host_asnode(c))) break;
 	}
 	flux_motion_commit(P->R->store, P->R->ctx, created, count);
 	if (created != stack_buf) free(created);
@@ -842,7 +847,7 @@ XtkBatchResult *flux_host_commit(XtkHost *host, XtkPrepare *prepare, XtkBatchDia
 		if (err == XTK_BATCH_OK) continue;
 		flux_host_rollback(P);
 		diag(diagnostic, err, i);
-		flux_host_prepare_free(P);
+		flux_host_preparefree(P);
 		return NULL;
 	}
 
@@ -850,15 +855,15 @@ XtkBatchResult *flux_host_commit(XtkHost *host, XtkPrepare *prepare, XtkBatchDia
 	if (!result) {
 		flux_host_rollback(P);
 		diag(diagnostic, XTK_BATCH_ERR_OOM, UINT32_MAX);
-		flux_host_prepare_free(P);
+		flux_host_preparefree(P);
 		return NULL;
 	}
 
-	if (!flux_host_prepare_invalidations(P)) {
+	if (!flux_host_prepareinvalidations(P)) {
 		xtk_batchresult_destroy(result);
 		flux_host_rollback(P);
 		diag(diagnostic, XTK_BATCH_ERR_OOM, UINT32_MAX);
-		flux_host_prepare_free(P);
+		flux_host_preparefree(P);
 		return NULL;
 	}
 
@@ -867,7 +872,7 @@ XtkBatchResult *flux_host_commit(XtkHost *host, XtkPrepare *prepare, XtkBatchDia
 		xtk_batchresult_destroy(result);
 		flux_host_rollback(P);
 		diag(diagnostic, component_error(component_commit), UINT32_MAX);
-		flux_host_prepare_free(P);
+		flux_host_preparefree(P);
 		return NULL;
 	}
 
@@ -875,10 +880,10 @@ XtkBatchResult *flux_host_commit(XtkHost *host, XtkPrepare *prepare, XtkBatchDia
 	finish_destroys(P);
 	sync_touched_owners(P);
 	commit_motion_created(P);
-	flux_host_publish_invalidations(P);
+	flux_host_publishinvalidations(P);
 	P->R->revision += 1u;
 	P->undo_count   = 0u;
-	flux_host_prepare_free(P);
+	flux_host_preparefree(P);
 	return result;
 }
 
@@ -887,5 +892,5 @@ void flux_host_abort(XtkHost *host, XtkPrepare *prepare) {
 	Prepare *P = ( Prepare * ) prepare;
 	if (!P) return;
 	flux_host_rollback(P);
-	flux_host_prepare_free(P);
+	flux_host_preparefree(P);
 }

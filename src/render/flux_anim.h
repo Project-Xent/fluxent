@@ -13,12 +13,12 @@
 
 #define FLUX_ANIM_EPS             0.001f
 
-static float inline flux_srgb_to_linear(float c) {
+static float inline flux_srgb_tolinear(float c) {
 	if (c <= 0.04045f) return c / 12.92f;
 	return powf((c + 0.055f) / 1.055f, 2.4f);
 }
 
-static float inline flux_linear_to_srgb(float c) {
+static float inline flux_linear_tosrgb(float c) {
 	if (c <= 0.0031308f) return 12.92f * c;
 	return 1.055f * powf(c, 1.0f / 2.4f) - 0.055f;
 }
@@ -31,7 +31,7 @@ static uint8_t inline flux_quantize_byte(float v) {
 	return ( uint8_t ) (v * 255.0f + 0.5f);
 }
 
-static FluxColor inline flux_anim_lerp_color(FluxColor c0, FluxColor c1, float t) {
+static FluxColor inline flux_anim_lerpcolor(FluxColor c0, FluxColor c1, float t) {
 	if (t <= 0.0f) return c0;
 	if (t >= 1.0f) return c1;
 
@@ -40,24 +40,24 @@ static FluxColor inline flux_anim_lerp_color(FluxColor c0, FluxColor c1, float t
 	float la = flux_anim_mixf(a0, a1, t);
 
 	float pr
-	  = flux_anim_mixf(flux_srgb_to_linear(flux_color_rf(c0)) * a0, flux_srgb_to_linear(flux_color_rf(c1)) * a1, t);
+	  = flux_anim_mixf(flux_srgb_tolinear(flux_color_rf(c0)) * a0, flux_srgb_tolinear(flux_color_rf(c1)) * a1, t);
 	float pg
-	  = flux_anim_mixf(flux_srgb_to_linear(flux_color_gf(c0)) * a0, flux_srgb_to_linear(flux_color_gf(c1)) * a1, t);
+	  = flux_anim_mixf(flux_srgb_tolinear(flux_color_gf(c0)) * a0, flux_srgb_tolinear(flux_color_gf(c1)) * a1, t);
 	float pb
-	  = flux_anim_mixf(flux_srgb_to_linear(flux_color_bf(c0)) * a0, flux_srgb_to_linear(flux_color_bf(c1)) * a1, t);
+	  = flux_anim_mixf(flux_srgb_tolinear(flux_color_bf(c0)) * a0, flux_srgb_tolinear(flux_color_bf(c1)) * a1, t);
 
 	float inv = la > 0.0001f ? 1.0f / la : 0.0f;
 	return flux_color_rgba(
-	  flux_quantize_byte(flux_linear_to_srgb(pr * inv)), flux_quantize_byte(flux_linear_to_srgb(pg * inv)),
-	  flux_quantize_byte(flux_linear_to_srgb(pb * inv)), flux_quantize_byte(la)
+	  flux_quantize_byte(flux_linear_tosrgb(pr * inv)), flux_quantize_byte(flux_linear_tosrgb(pg * inv)),
+	  flux_quantize_byte(flux_linear_tosrgb(pb * inv)), flux_quantize_byte(la)
 	);
 }
 
 float flux_cubic_bezier(float x, float x1, float y1, float x2, float y2);
 
-static float inline flux_ease_out_quad(float t) { return t * (2.0f - t); }
+static float inline flux_ease_outquad(float t) { return t * (2.0f - t); }
 
-static float inline flux_ease_out_cubic(float t) {
+static float inline flux_ease_outcubic(float t) {
 	float u = 1.0f - t;
 	return 1.0f - u * u * u;
 }
@@ -91,7 +91,7 @@ static bool inline flux_tween_update(FluxTween *tw, float new_target, double dur
 			tw->active  = false;
 		}
 		else {
-			float (*easing)(float) = tw->easing ? tw->easing : flux_ease_out_quad;
+			float (*easing)(float) = tw->easing ? tw->easing : flux_ease_outquad;
 			float eased            = easing(( float ) t);
 			tw->current            = tw->start_val + (tw->target - tw->start_val) * eased;
 		}
@@ -101,7 +101,7 @@ static bool inline flux_tween_update(FluxTween *tw, float new_target, double dur
 	return tw->active;
 }
 
-static bool inline flux_color_tween_update(
+static bool inline flux_color_tweenupdate(
   FluxColorTween *tw, FluxColor new_target, double duration, double now, FluxColor *out
 ) {
 	if (!tw->initialized) {
@@ -132,10 +132,10 @@ static bool inline flux_color_tween_update(
 			tw->active       = false;
 		}
 		else {
-			float     (*easing)(float) = tw->easing ? tw->easing : flux_ease_out_quad;
+			float     (*easing)(float) = tw->easing ? tw->easing : flux_ease_outquad;
 			FluxColor sc               = {tw->start_rgba};
 			FluxColor tc               = {tw->target_rgba};
-			FluxColor ic               = flux_anim_lerp_color(sc, tc, easing(( float ) t));
+			FluxColor ic               = flux_anim_lerpcolor(sc, tc, easing(( float ) t));
 			tw->current_rgba           = ic.rgba;
 		}
 	}
@@ -159,7 +159,7 @@ typedef struct FluxTweenTargets {
 	bool check;
 } FluxTweenTargets;
 
-static bool inline flux_tween_update_states(FluxTweenChannels const *channels, FluxTweenTargets targets, double now) {
+static bool inline flux_tween_updatestates(FluxTweenChannels const *channels, FluxTweenTargets targets, double now) {
 	bool  active = false;
 	float v;
 	active |= flux_tween_update(channels->hover, targets.hover ? 1.0f : 0.0f, FLUX_ANIM_DURATION_NORMAL, now, &v);

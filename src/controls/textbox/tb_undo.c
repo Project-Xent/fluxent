@@ -50,7 +50,7 @@ static uint32_t tb_common_suffix(char const *a, uint32_t alen, char const *b, ui
 	return suffix;
 }
 
-static bool tb_history_from_pending(TbEditHistory *out, FluxTextBoxInputData *tb) {
+static bool tb_history_from_pending(TbEditHistory *out, FluxTextBoxInputState *tb) {
 	memset(out, 0, sizeof(*out));
 	TbPendingEdit const *p            = &tb->pending_edit;
 
@@ -99,7 +99,7 @@ static bool tb_history_pop(TbEditHistory *stack, int start, int *top, TbEditHist
 }
 
 static bool
-tb_replace_span(FluxTextBoxInputData *tb, uint32_t pos, uint32_t remove_len, char const *insert, uint32_t insert_len) {
+tb_replace_span(FluxTextBoxInputState *tb, uint32_t pos, uint32_t remove_len, char const *insert, uint32_t insert_len) {
 	if (pos > tb->buf_len || remove_len > tb->buf_len - pos) return false;
 	if (insert_len > UINT32_MAX - (tb->buf_len - remove_len) - 1u) return false;
 	if (!tb_ensure_cap(tb, tb->buf_len - remove_len + insert_len + 1u)) return false;
@@ -109,7 +109,7 @@ tb_replace_span(FluxTextBoxInputData *tb, uint32_t pos, uint32_t remove_len, cha
 	return true;
 }
 
-static void tb_set_restored_selection(FluxTextBoxInputData *tb, uint32_t start, uint32_t end) {
+static void tb_set_restored_selection(FluxTextBoxInputState *tb, uint32_t start, uint32_t end) {
 	if (start > tb->buf_len) start = tb->buf_len;
 	if (end > tb->buf_len) end = tb->buf_len;
 	tb->base.selection_start = start;
@@ -117,7 +117,7 @@ static void tb_set_restored_selection(FluxTextBoxInputData *tb, uint32_t start, 
 	tb->base.cursor_position = end;
 }
 
-static bool tb_history_apply(FluxTextBoxInputData *tb, TbEditHistory *entry, bool redo) {
+static bool tb_history_apply(FluxTextBoxInputState *tb, TbEditHistory *entry, bool redo) {
 	uint32_t remove_len  = redo ? entry->deleted_len : entry->inserted_len;
 	char    *insert      = redo ? entry->inserted : entry->deleted;
 	uint32_t insert_len  = redo ? entry->inserted_len : entry->deleted_len;
@@ -132,7 +132,7 @@ static bool tb_history_apply(FluxTextBoxInputData *tb, TbEditHistory *entry, boo
 	return applied;
 }
 
-void tb_push_undo(FluxTextBoxInputData *tb) {
+void tb_push_undo(FluxTextBoxInputState *tb) {
 	if (!tb || tb->applying_history) return;
 
 	tb_commit_pending_undo(tb);
@@ -149,7 +149,7 @@ void tb_push_undo(FluxTextBoxInputData *tb) {
 	tb->pending_edit.active    = true;
 }
 
-void tb_commit_pending_undo(FluxTextBoxInputData *tb) {
+void tb_commit_pending_undo(FluxTextBoxInputState *tb) {
 	if (!tb || tb->applying_history || !tb->pending_edit.active) return;
 
 	TbEditHistory entry;
@@ -160,7 +160,7 @@ void tb_commit_pending_undo(FluxTextBoxInputData *tb) {
 	tb_pending_free(&tb->pending_edit);
 }
 
-void tb_undo(FluxTextBoxInputData *tb) {
+void tb_undo(FluxTextBoxInputState *tb) {
 	if (!tb) return;
 	tb_commit_pending_undo(tb);
 	if (tb->undo_top <= 0) return;
@@ -174,7 +174,7 @@ void tb_undo(FluxTextBoxInputData *tb) {
 	tb_notify_change(tb);
 }
 
-void tb_redo(FluxTextBoxInputData *tb) {
+void tb_redo(FluxTextBoxInputState *tb) {
 	if (!tb) return;
 	tb_commit_pending_undo(tb);
 	if (tb->redo_top <= 0) return;
@@ -188,7 +188,7 @@ void tb_redo(FluxTextBoxInputData *tb) {
 	tb_notify_change(tb);
 }
 
-void tb_free_undo_redo(FluxTextBoxInputData *tb) {
+void tb_free_undo_redo(FluxTextBoxInputState *tb) {
 	if (!tb) return;
 	tb_pending_free(&tb->pending_edit);
 	tb_history_clear(tb->undo_stack, &tb->undo_start, &tb->undo_top);

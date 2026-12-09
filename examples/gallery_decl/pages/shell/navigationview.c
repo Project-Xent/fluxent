@@ -41,7 +41,7 @@ static XtkEl *nav_demo(XtkUi *ui, Model const *m) {
 			  (XtkAutoSuggestDesc) {.suggestions = kNavDemoSuggestions, .nitem = 2, .query_icon = "Search"}
 			)
 		  ),
-		  xtk_nav_header_template(ui, "Page header", nav_demo_header),
+		  xtk_nav_headertemplate(ui, "Page header", nav_demo_header),
 		  xtk_nav_slot(
 			ui, XTK_NAV_SLOT_CONTENT_OVERLAY,
 			xtk_margin(xtk_text(ui, "Navigation preview", (XtkTextDesc) {.size = 12}), (XentInsets) {8, 6, 8, 6})

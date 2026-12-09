@@ -52,16 +52,16 @@ static uint32_t tb_decode_utf8_at(char const *s, uint32_t len, uint32_t pos, uin
 	if (pos + head.len > len) return flux_utf8_fallback(c0, out_cp);
 	for (uint32_t i = 1u; i < head.len; i++) {
 		uint8_t cx = ( uint8_t ) s [pos + i];
-		if (!flux_utf8_is_continuation(cx)) return flux_utf8_fallback(c0, out_cp);
+		if (!flux_utf8_continuation(cx)) return flux_utf8_fallback(c0, out_cp);
 		head.cp = (head.cp << 6) | (cx & 0x3fu);
 	}
-	return flux_utf8_scalar_valid(head) ? flux_utf8_accept(out_cp, head.cp, head.len) : flux_utf8_fallback(c0, out_cp);
+	return flux_utf8_scalarvalid(head) ? flux_utf8_accept(out_cp, head.cp, head.len) : flux_utf8_fallback(c0, out_cp);
 }
 
 static uint32_t tb_prev_utf8_pos(char const *s, uint32_t pos) {
 	if (pos == 0u) return 0u;
 	uint32_t p = pos - 1u;
-	while (p > 0u && flux_utf8_is_continuation(( uint8_t ) s [p])) p--;
+	while (p > 0u && flux_utf8_continuation(( uint8_t ) s [p])) p--;
 	return p;
 }
 
@@ -144,7 +144,7 @@ static bool tb_winrt_token_at(
 	cwinrt_hstring               htext = NULL;
 	WDATE_SelectableWordSegment *tok   = NULL;
 	WDATE_TextSegment            ts    = {0};
-	uint32_t                     u16   = flux_utf8_to_utf16_offset(s, len, byte_pos);
+	uint32_t                     u16   = flux_utf8_toutf16offset(s, len, byte_pos);
 	bool                         ok    = SUCCEEDED(cwinrt_hstring_from(ws, &htext))
 	                                  && SUCCEEDED(wdate_selectable_words_segmenter_get_token_at(seg, htext, u16, &tok))
 	                                  && tok
@@ -154,12 +154,12 @@ static bool tb_winrt_token_at(
 	cwinrt_hstring_free(htext);
 	free(ws);
 	if (!ok) return false;
-	*out_start = flux_utf16_to_utf8_offset(s, len, ts.StartPosition);
-	*out_end   = flux_utf16_to_utf8_offset(s, len, ts.StartPosition + ts.Length);
+	*out_start = flux_utf16_toutf8offset(s, len, ts.StartPosition);
+	*out_end   = flux_utf16_toutf8offset(s, len, ts.StartPosition + ts.Length);
 	return *out_end > *out_start;
 }
 
-uint32_t tb_buffer_word_start(FluxTextBoxInputData *tb, uint32_t pos) {
+uint32_t tb_buffer_word_start(FluxTextBoxInputState *tb, uint32_t pos) {
 	if (!tb || !tb->buffer || pos == 0u) return 0u;
 	char const *s = tb_sync_content(tb);
 	uint32_t    p = pos > tb->buf_len ? tb->buf_len : pos;
@@ -182,7 +182,7 @@ static uint32_t tb_skip_spaces(char const *s, uint32_t len, uint32_t p) {
 	return p;
 }
 
-uint32_t tb_buffer_word_end(FluxTextBoxInputData *tb, uint32_t pos) {
+uint32_t tb_buffer_word_end(FluxTextBoxInputState *tb, uint32_t pos) {
 	if (!tb || !tb->buffer || pos >= tb->buf_len) return tb ? tb->buf_len : 0u;
 	char const *s = tb_sync_content(tb);
 	if (tb_class_at(s, tb->buf_len, pos) != TB_WC_WORD) return tb_fallback_word_end(s, tb->buf_len, pos);

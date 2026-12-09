@@ -50,7 +50,7 @@ static void icon_queue_state(FluxIconTimeline const *t, FluxIconPlayback *p, uin
 	p->queued [p->queue_count++] = state;
 }
 
-float flux_icon_timeline_frame(
+float flux_icon_timelineframe(
   FluxIconTimeline const *t, FluxIconPlayback *p, uint8_t state, double now, bool animate, bool *playing
 ) {
 	*playing = false;

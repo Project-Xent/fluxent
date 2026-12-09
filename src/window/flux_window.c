@@ -49,7 +49,7 @@
 #define FLUX_WINDOW_DEFAULT_W  800
 #define FLUX_WINDOW_DEFAULT_H  600
 
-static wchar_t const    FLUX_WND_CLASS [] = L"FluxentWindowClass";
+static wchar_t const    FLUX_WND_CLASS [] = L"FluXentWindowClass";
 static bool             class_registered  = false;
 
 static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
@@ -90,7 +90,7 @@ static bool os_supports_backdrop(void) { return os_build() >= 22621; }
 
 static void window_apply_backdrop(FluxWindow *win, int backdrop_type);
 
-char const *flux_icon_font_family(void) { return os_build() >= 22000 ? "Segoe Fluent Icons" : "Segoe MDL2 Assets"; }
+char const *flux_icon_fontfamily(void) { return os_build() >= 22000 ? "Segoe Fluent Icons" : "Segoe MDL2 Assets"; }
 
 static void setup_dwm_backdrop(FluxWindow *win) {
 	flux_window_setdark(win, win->config.dark_mode);
@@ -459,7 +459,9 @@ static LRESULT window_on_pointer_wheel(FluxWindow *win, HWND hwnd, UINT msg, WPA
 	FluxPointerEvent ev = window_pointer_base_event(win, hwnd, lp, ptype, pid);
 	float            d  = ( float ) GET_WHEEL_DELTA_WPARAM(wp) / ( float ) WHEEL_DELTA;
 	ev.kind             = FLUX_POINTER_WHEEL;
+	bool hwheel         = msg == WM_POINTERHWHEEL || (GetKeyState(VK_SHIFT) & 0x8000) != 0;
 	if (msg == WM_POINTERHWHEEL) ev.wheel_dx = d;
+	else if (hwheel) ev.wheel_dx = -d;
 	else ev.wheel_dy = d;
 	window_emit_pointer(win, &ev);
 	return 0;
@@ -502,7 +504,11 @@ static LRESULT window_on_context_menu(FluxWindow *win, HWND hwnd, LPARAM lp) {
 		ev.x        = ( float ) scr.x / scale;
 		ev.y        = ( float ) scr.y / scale;
 	}
-	else { ev.device = FLUX_POINTER_MOUSE; }
+	else {
+		ev.device = FLUX_POINTER_MOUSE;
+		ev.x      = NAN;
+		ev.y      = NAN;
+	}
 
 	window_emit_pointer(win, &ev);
 	return 0;
@@ -514,8 +520,10 @@ static LRESULT window_on_mouse_wheel(FluxWindow *win, HWND hwnd, UINT msg, WPARA
 	ev.device           = FLUX_POINTER_MOUSE;
 	window_client_point_from_lparam(hwnd, lp, win, &ev.x, &ev.y);
 
-	float d = ( float ) GET_WHEEL_DELTA_WPARAM(wp) / ( float ) WHEEL_DELTA;
+	float d      = ( float ) GET_WHEEL_DELTA_WPARAM(wp) / ( float ) WHEEL_DELTA;
+	bool  hwheel = msg == WM_MOUSEHWHEEL || (GetKeyState(VK_SHIFT) & 0x8000) != 0;
 	if (msg == WM_MOUSEHWHEEL) ev.wheel_dx = d;
+	else if (hwheel) ev.wheel_dx = -d;
 	else ev.wheel_dy = d;
 	window_emit_pointer(win, &ev);
 	return 0;
@@ -612,7 +620,7 @@ static bool window_run_iteration(FluxWindow *win, int *exit_code) {
 	window_render_if_requested(win);
 	if (!animating && !win->render_requested)
 		MsgWaitForMultipleObjectsEx(0, NULL, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
-	else if (!flux_anim_take_presented()) DwmFlush();
+	else if (!flux_anim_takepresented()) DwmFlush();
 	return true;
 }
 
@@ -758,7 +766,7 @@ bool flux_key_held(FluxKey key) {
 	return vk != 0 && (GetKeyState(vk) & 0x8000) != 0;
 }
 
-void flux_window_suppress_char(FluxWindow *win) {
+void flux_window_suppresschar(FluxWindow *win) {
 	if (win) win->suppress_char = true;
 }
 
@@ -782,7 +790,7 @@ static bool window_handle_close_message(WindowMessage const *m, LRESULT *result)
 	if (m->msg == WM_DESTROY) {
 		( void ) flux_window_setaccelerators(m->win, NULL, 0, NULL, NULL);
 		flux_taskbar_destroy(m->win);
-		flux_tray_destroy_window(m->win);
+		flux_tray_destroywindow(m->win);
 		PostQuitMessage(0);
 		*result = 0;
 		return true;
@@ -863,7 +871,7 @@ static bool window_handle_layout(WindowMessage const *m, LRESULT *result) {
 	case WM_ERASEBKGND : *result = 1; return true;
 	case WM_PAINT      : *result = window_on_paint(m->win, m->hwnd); return true;
 	case WM_GETOBJECT  : {
-		LRESULT uia = flux_uia_get_object(m->win, m->hwnd, m->wp, m->lp);
+		LRESULT uia = flux_uia_object(m->win, m->hwnd, m->wp, m->lp);
 		if (uia) {
 			*result = uia;
 			return true;
@@ -1043,11 +1051,11 @@ static bool window_handle_text_input(WindowMessage const *m, LRESULT *result) {
 		*result = 0;
 		return true;
 	}
-	return flux_window_ime_message(m->win, m->hwnd, m->msg, m->wp, m->lp, result);
+	return flux_window_imemessage(m->win, m->hwnd, m->msg, m->wp, m->lp, result);
 }
 
 static bool window_handle_system(WindowMessage const *m, LRESULT *result) {
-	if (flux_window_ime_message(m->win, m->hwnd, m->msg, m->wp, m->lp, result)) return true;
+	if (flux_window_imemessage(m->win, m->hwnd, m->msg, m->wp, m->lp, result)) return true;
 
 	switch (m->msg) {
 	case WM_SYSCOLORCHANGE :
@@ -1136,7 +1144,7 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
 static void window_apply_config(FluxWindow *win, FluxWindowCfg const *cfg) {
 	if (cfg) win->config = *cfg;
-	if (!win->config.title) win->config.title = L"Fluxent";
+	if (!win->config.title) win->config.title = L"FluXent";
 	if (win->config.width <= 0) win->config.width = FLUX_WINDOW_DEFAULT_W;
 	if (win->config.height <= 0) win->config.height = FLUX_WINDOW_DEFAULT_H;
 }
@@ -1246,7 +1254,7 @@ static void window_apply_backdrop(FluxWindow *win, int backdrop_type) {
 	default : bd = DWMSBT_NONE; break;
 	}
 	bool material = bd != DWMSBT_NONE;
-	if (flux_window_is_chromeless(win->hwnd)) flux_window_apply_margins(win, material);
+	if (flux_window_chromeless(win->hwnd)) flux_window_applymargins(win, material);
 	/* Setting host backdrop brush with DWMSBT_NONE perturbs other NOACTIVATE windows in-process. */
 	BOOL host = material;
 	DwmSetWindowAttribute(win->hwnd, DWMWA_USE_HOSTBACKDROPBRUSH, &host, sizeof(host));

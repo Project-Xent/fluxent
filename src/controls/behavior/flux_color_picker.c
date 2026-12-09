@@ -8,8 +8,8 @@
 #include "controls/factory/flux_init_value.h"
 #include "controls/factory/flux_init_textbox.h"
 #include "controls/factory/flux_init_popup.h"
-#include "controls/data/flux_slider_data.h"
-#include "controls/data/flux_textbox_data.h"
+#include "controls/state/flux_slider_state.h"
+#include "controls/state/flux_textbox_state.h"
 #include "render/flux_color_picker_geom.h"
 #include "render/flux_slider_geom.h"
 #include "runtime/flux_color_name.h"
@@ -51,34 +51,34 @@ typedef struct ColorField {
 } ColorField;
 
 struct ColorPickerData {
-	FluxColorPickerSnapshot visual;
-	XentCtx                *ctx;
-	FluxStore              *store;
-	XentNodeId              node, third, alpha_slider, combo, more, spectrum, field [CP_FIELDS];
-	char                    uia_value [96];
-	char                    uia_third [48];
-	char                    tip [64];
-	ColorField              binding [CP_FIELDS];
-	bool                    (*alpha_key)(void *ctx, FluxKey key, bool down);
-	void                   *alpha_key_ctx;
-	bool                    (*third_key)(void *ctx, FluxKey key, bool down);
-	void                   *third_key_ctx;
-	char                    previous [16];
-	bool                    valid, updating, dragging, dirty, layout_enabled;
+	FluxColorPickerSnap visual;
+	XentCtx            *ctx;
+	FluxStore          *store;
+	XentNodeId          node, third, alpha_slider, combo, more, spectrum, field [CP_FIELDS];
+	char                uia_value [96];
+	char                uia_third [48];
+	char                tip [64];
+	ColorField          binding [CP_FIELDS];
+	bool                (*alpha_key)(void *ctx, FluxKey key, bool down);
+	void               *alpha_key_ctx;
+	bool                (*third_key)(void *ctx, FluxKey key, bool down);
+	void               *third_key_ctx;
+	char                previous [16];
+	bool                valid, updating, dragging, dirty, layout_enabled;
 };
 
 static char const *const kLabels [CP_FIELDS] = {"Red", "Green", "Blue", "Hue", "Saturation", "Value", "Opacity", NULL};
 static uint32_t const    kMaxLength [CP_FIELDS] = {3, 3, 3, 3, 3, 3, 4, 7};
 
 static ColorPickerData  *cp_data(FluxStore *store, XentNodeId node) {
-	FluxNodeData *nd = flux_store_find(store, node);
+	FluxNodeRec *nd = flux_store_find(store, node);
 	if (!nd || nd->component_type != FLUX_CONTROL_COLOR_PICKER) return NULL;
 	return nd->component_data;
 }
 
-void flux_colorpicker_snapshot(FluxColorPickerSnapshot *out, void const *data) {
+void flux_colorpicker_snapshot(FluxColorPickerSnap *out, void const *data) {
 	ColorPickerData const *d    = data;
-	FluxNodeData const    *more = flux_store_find(d->store, d->more);
+	FluxNodeRec const     *more = flux_store_find(d->store, d->more);
 	*out                        = d->visual;
 	out->more_hover             = more && more->state.hovered;
 	out->more_pressed           = more && more->state.pressed;
@@ -90,18 +90,18 @@ char const *flux_colorpicker_label(int row, bool hsv) {
 	return kLabels [CP_ALPHA];
 }
 
-static FluxSliderData *cp_slider(ColorPickerData *d, XentNodeId node) {
-	FluxNodeData *nd = flux_store_find(d->store, node);
+static FluxSliderState *cp_slider(ColorPickerData *d, XentNodeId node) {
+	FluxNodeRec *nd = flux_store_find(d->store, node);
 	return nd ? nd->component_data : NULL;
 }
 
-static FluxTextBoxData *cp_textbox(ColorPickerData *d, int index) {
-	FluxNodeData *nd = flux_store_find(d->store, d->field [index]);
+static FluxTextBoxState *cp_textbox(ColorPickerData *d, int index) {
+	FluxNodeRec *nd = flux_store_find(d->store, d->field [index]);
 	return nd ? nd->component_data : NULL;
 }
 
 static char const *cp_text(ColorPickerData *d, int index) {
-	FluxTextBoxData *td = cp_textbox(d, index);
+	FluxTextBoxState *td = cp_textbox(d, index);
 	return td && td->content ? td->content : "";
 }
 
@@ -110,7 +110,7 @@ static float cp_alpha(ColorPickerData const *d) { return flux_color_af(d->visual
 static void  cp_write(ColorPickerData *d, int index, char const *text) {
 	if (strcmp(cp_text(d, index), text) == 0) return;
 	d->updating = true;
-	flux_prop_textbox_content(d->store, d->field [index], text);
+	flux_prop_textboxcontent(d->store, d->field [index], text);
 	d->updating = false;
 }
 
@@ -136,8 +136,8 @@ static void cp_write_fields(ColorPickerData *d, uint32_t keep) {
 }
 
 static void cp_sync_sliders(ColorPickerData *d, uint32_t keep) {
-	FluxSliderData *third = cp_slider(d, d->third);
-	FluxSliderData *alpha = cp_slider(d, d->alpha_slider);
+	FluxSliderState *third = cp_slider(d, d->third);
+	FluxSliderState *alpha = cp_slider(d, d->alpha_slider);
 	if (third && !(keep & CP_KEEP_THIRD)) {
 		bool hue             = d->visual.spectrum == XTK_SPECTRUM_SATURATION_VALUE;
 		third->max_value     = hue ? FLUX_CP_MAX_HUE : 100.0f;
@@ -153,7 +153,7 @@ static void cp_apply(ColorPickerData *d, FluxColor before, uint32_t keep, bool u
 	cp_sync_sliders(d, keep);
 	cp_write_fields(d, keep);
 	if (!user || before.rgba == d->visual.color.rgba) return;
-	flux_input_route_event(
+	flux_input_routeevent(
 	  flux_store_host(d->store), d->node, XTK_EVENT_VALUE_CHANGED,
 	  (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_I32, .u.i32 = ( int32_t ) d->visual.color.rgba}, XTK_EVENT_CAUSE_USER
 	);
@@ -211,8 +211,8 @@ static void cp_hsv_changed(ColorPickerData *d) {
 }
 
 static void cp_alpha_text(ColorPickerData *d) {
-	FluxTextBoxData *td = cp_textbox(d, CP_ALPHA);
-	char             text [16];
+	FluxTextBoxState *td = cp_textbox(d, CP_ALPHA);
+	char              text [16];
 	snprintf(text, sizeof(text), "%s", cp_text(d, CP_ALPHA));
 	size_t n = strlen(text);
 	if (!n || text [n - 1] != '%') {
@@ -229,8 +229,8 @@ static void cp_alpha_text(ColorPickerData *d) {
 }
 
 static void cp_hex_text(ColorPickerData *d) {
-	FluxTextBoxData *td = cp_textbox(d, CP_HEX);
-	char             text [16];
+	FluxTextBoxState *td = cp_textbox(d, CP_HEX);
+	char              text [16];
 	snprintf(text, sizeof(text), "%s", cp_text(d, CP_HEX));
 	if (text [0] != '#') {
 		char fixed [17];
@@ -322,7 +322,7 @@ static char const *cp_hsv_name(double const *hsv) {
 }
 
 static void cp_named(double *hsv, int c, bool lower, bool wrap) {
-	flux_color_next_named(hsv, c, lower, wrap, FLUX_CP_MAX_HUE);
+	flux_color_nextnamed(hsv, c, lower, wrap, FLUX_CP_MAX_HUE);
 }
 
 static void cp_point(ColorPickerData *d, float x, float y) {
@@ -346,7 +346,7 @@ static void cp_pointer(void *ctx, float x, float y) {
 static void cp_press(void *ctx, float x, float y, int clicks) {
 	( void ) clicks;
 	ColorPickerData *d  = ctx;
-	FluxNodeData    *nd = flux_store_find(d->store, d->node);
+	FluxNodeRec     *nd = flux_store_find(d->store, d->node);
 	d->dragging         = x >= 0.0f && x < FLUX_CP_SPECTRUM && y >= FLUX_CP_PAD && y < FLUX_CP_PAD + FLUX_CP_SPECTRUM;
 	d->visual.large     = d->dragging && nd && nd->state.pointer_type != FLUX_POINTER_MOUSE;
 	if (d->dragging) cp_point(d, x, y);
@@ -411,8 +411,8 @@ static bool cp_third_key(void *ctx, FluxKey key, bool down) {
 }
 
 static FluxRect cp_thumb(ColorPickerData *d, XentNodeId node) {
-	XentRect        r  = {0};
-	FluxSliderData *sd = cp_slider(d, node);
+	XentRect         r  = {0};
+	FluxSliderState *sd = cp_slider(d, node);
 	if (!sd) return (FluxRect) {0};
 	xent_layout_rect(d->ctx, node, &r);
 	float f  = (sd->current_value - sd->min_value) / fmaxf(sd->max_value - sd->min_value, 1e-6f);
@@ -422,7 +422,7 @@ static FluxRect cp_thumb(ColorPickerData *d, XentNodeId node) {
 
 static void cp_third_text(ColorPickerData *d, char *text, size_t cap) {
 	static char const *const labels [3] = {"Hue", "Saturation", "Value"};
-	FluxSliderData          *sd         = cp_slider(d, d->third);
+	FluxSliderState         *sd         = cp_slider(d, d->third);
 	int                      c          = cp_third_channel(d);
 	float                    value      = sd ? sd->current_value : 0.0f;
 	double                   hsv [3]    = {d->visual.hue, d->visual.saturation, d->visual.value};
@@ -431,7 +431,7 @@ static void cp_third_text(ColorPickerData *d, char *text, size_t cap) {
 }
 
 static void cp_alpha_tip_text(ColorPickerData *d, char *text, size_t cap) {
-	FluxSliderData *sd = cp_slider(d, d->alpha_slider);
+	FluxSliderState *sd = cp_slider(d, d->alpha_slider);
 	snprintf(text, cap, "%ld%% opacity", lroundf(sd ? sd->current_value : 0.0f));
 }
 
@@ -493,11 +493,11 @@ static void cp_representation(void *ctx, int index) {
 }
 
 static void cp_uia_range(FluxStore *store, XentNodeId node, double value) {
-	flux_prop_slider_value(store, node, ( float ) value);
+	flux_prop_slidervalue(store, node, ( float ) value);
 }
 
 static XentNodeId cp_slider_init(ColorPickerData *d, void (*on_change)(void *, float)) {
-	XentNodeId      node = flux_slider_init(&(FluxSliderDesc) {
+	XentNodeId       node = flux_slider_init(&(FluxSliderDesc) {
 	  .ctx       = d->ctx,
 	  .store     = d->store,
 	  .parent    = d->node,
@@ -505,7 +505,7 @@ static XentNodeId cp_slider_init(ColorPickerData *d, void (*on_change)(void *, f
 	  .value     = 100,
 	  .on_change = on_change,
 	  .userdata  = d});
-	FluxSliderData *sd   = node == XENT_NODE_INVALID ? NULL : cp_slider(d, node);
+	FluxSliderState *sd   = node == XENT_NODE_INVALID ? NULL : cp_slider(d, node);
 	if (sd) sd->color_picker = true;
 	return node;
 }
@@ -514,19 +514,19 @@ static bool cp_field_init(ColorPickerData *d, FluxControlEnv const *env, int i) 
 	d->binding [i] = (ColorField) {.owner = d, .index = i};
 	d->field [i]
 	  = env->app
-	    ? flux_app_create_textbox(&(FluxAppTextBoxDesc) {env->app, d->node, NULL, cp_field_changed, &d->binding [i]})
+	    ? flux_app_createtextbox(&(FluxAppTextBoxDesc) {env->app, d->node, NULL, cp_field_changed, &d->binding [i]})
 	    : flux_textbox_init(&(FluxTextBoxDesc) {d->ctx, d->store, d->node, NULL, cp_field_changed, &d->binding [i]});
-	FluxNodeData *nd = d->field [i] == XENT_NODE_INVALID ? NULL : flux_store_find(d->store, d->field [i]);
+	FluxNodeRec *nd = d->field [i] == XENT_NODE_INVALID ? NULL : flux_store_find(d->store, d->field [i]);
 	if (!nd) return false;
-	(( FluxTextBoxData * ) nd->component_data)->max_length = kMaxLength [i];
-	d->binding [i].on_focus                                = nd->behavior.on_focus;
-	d->binding [i].on_focus_ctx                            = nd->behavior.on_focus_ctx;
-	d->binding [i].on_blur                                 = nd->behavior.on_blur;
-	d->binding [i].on_blur_ctx                             = nd->behavior.on_blur_ctx;
-	nd->behavior.on_focus                                  = cp_field_focus;
-	nd->behavior.on_focus_ctx                              = &d->binding [i];
-	nd->behavior.on_blur                                   = cp_field_blur;
-	nd->behavior.on_blur_ctx                               = &d->binding [i];
+	(( FluxTextBoxState * ) nd->component_data)->max_length = kMaxLength [i];
+	d->binding [i].on_focus                                 = nd->behavior.on_focus;
+	d->binding [i].on_focus_ctx                             = nd->behavior.on_focus_ctx;
+	d->binding [i].on_blur                                  = nd->behavior.on_blur;
+	d->binding [i].on_blur_ctx                              = nd->behavior.on_blur_ctx;
+	nd->behavior.on_focus                                   = cp_field_focus;
+	nd->behavior.on_focus_ctx                               = &d->binding [i];
+	nd->behavior.on_blur                                    = cp_field_blur;
+	nd->behavior.on_blur_ctx                                = &d->binding [i];
 	return true;
 }
 
@@ -564,7 +564,7 @@ static void cp_uia_spectrum_set(FluxStore *store, XentNodeId node, char const *t
 
 static char const *cp_uia_third_value(FluxStore *store, XentNodeId node) {
 	ColorPickerData *d  = cp_of_child(store, node);
-	FluxSliderData  *sd = d ? cp_slider(d, node) : NULL;
+	FluxSliderState *sd = d ? cp_slider(d, node) : NULL;
 	if (!sd) return NULL;
 	snprintf(d->uia_third, sizeof(d->uia_third), "%ld, %s", lroundf(sd->current_value), cp_name(d->visual.color));
 	return d->uia_third;
@@ -596,7 +596,7 @@ static FluxUiaHooks const cp_uia_more = {
   .toggle_state = cp_uia_more_state,
   .toggle       = cp_uia_more_toggle};
 
-XentNodeId flux_colorpicker_uia_delegate(FluxStore *store, XentNodeId node) {
+XentNodeId flux_colorpicker_uiadelegate(FluxStore *store, XentNodeId node) {
 	ColorPickerData *d = cp_data(store, node);
 	return d ? d->spectrum : XENT_NODE_INVALID;
 }
@@ -608,8 +608,8 @@ static bool cp_more_key(void *ctx, FluxKey key, bool down) {
 }
 
 static bool cp_more_init(ColorPickerData *d) {
-	d->more          = flux_factory_create_node(d->ctx, d->store, d->node, FLUX_CONTROL_CONTAINER);
-	FluxNodeData *nd = d->more == XENT_NODE_INVALID ? NULL : flux_store_find(d->store, d->more);
+	d->more         = flux_factory_createnode(d->ctx, d->store, d->node, FLUX_CONTROL_CONTAINER);
+	FluxNodeRec *nd = d->more == XENT_NODE_INVALID ? NULL : flux_store_find(d->store, d->more);
 	if (!nd) return false;
 	nd->behavior.on_click     = cp_more_toggle;
 	nd->behavior.on_click_ctx = d;
@@ -622,12 +622,12 @@ static bool cp_more_init(ColorPickerData *d) {
 
 static void cp_uia_parts(ColorPickerData *d) {
 	d->spectrum = flux_uia_part(d->ctx, d->store, d->node, d->node, 0);
-	flux_uia_part_hooks(d->store, d->spectrum, &cp_uia_spectrum);
-	flux_uia_part_label(d->ctx, d->spectrum, "Color picker", true);
-	flux_uia_part_place(
+	flux_uia_parthooks(d->store, d->spectrum, &cp_uia_spectrum);
+	flux_uia_partlabel(d->ctx, d->spectrum, "Color picker", true);
+	flux_uia_partplace(
 	  d->ctx, d->spectrum, (XentRect) {0.0f, FLUX_CP_PAD, FLUX_CP_SPECTRUM, FLUX_CP_SPECTRUM}, (XentPoint) {0}
 	);
-	FluxNodeData *more = flux_store_find(d->store, d->more);
+	FluxNodeRec *more = flux_store_find(d->store, d->more);
 	if (more) more->uia = &cp_uia_more;
 	xent_sem_setlabel(d->ctx, d->combo, "Color model");
 	if (d->spectrum && d->third) xent_node_move(d->ctx, d->node, d->spectrum, d->third);
@@ -637,7 +637,7 @@ static void cp_slider_hooks(
   ColorPickerData *d, XentNodeId node, bool (*tip)(void *, char *, size_t, FluxRect *, FluxPlacement *),
   char const *(*hover)( void *, float, float )
 ) {
-	FluxNodeData *nd = flux_store_find(d->store, node);
+	FluxNodeRec *nd = flux_store_find(d->store, node);
 	if (!nd) return;
 	nd->behavior.auto_tooltip     = tip;
 	nd->behavior.auto_tooltip_ctx = d;
@@ -668,14 +668,14 @@ static bool cp_children(ColorPickerData *d, FluxControlEnv const *env) {
 	    || d->combo == XENT_NODE_INVALID
 	    || !cp_more_init(d))
 		return false;
-	FluxNodeData *alpha        = flux_store_find(d->store, d->alpha_slider);
+	FluxNodeRec *alpha         = flux_store_find(d->store, d->alpha_slider);
 	d->alpha_key               = alpha->behavior.on_key;
 	d->alpha_key_ctx           = alpha->behavior.on_key_ctx;
 	alpha->behavior.on_key     = cp_alpha_key;
 	alpha->behavior.on_key_ctx = d;
 	cp_slider_hooks(d, d->third, cp_third_tip, cp_third_hover);
 	cp_slider_hooks(d, d->alpha_slider, cp_alpha_tip, cp_alpha_hover);
-	FluxNodeData *third        = flux_store_find(d->store, d->third);
+	FluxNodeRec *third         = flux_store_find(d->store, d->third);
 	d->third_key               = third->behavior.on_key;
 	d->third_key_ctx           = third->behavior.on_key_ctx;
 	third->behavior.on_key     = cp_third_key;
@@ -689,13 +689,13 @@ static bool cp_children(ColorPickerData *d, FluxControlEnv const *env) {
 static void cp_destroy(void *component_data) { free(component_data); }
 
 XentNodeId  flux_colorpicker_init(XentCtx *ctx, FluxStore *store, FluxControlEnv const *env) {
-	XentNodeId node = flux_factory_create_node(ctx, store, XENT_NODE_INVALID, FLUX_CONTROL_COLOR_PICKER);
+	XentNodeId node = flux_factory_createnode(ctx, store, XENT_NODE_INVALID, FLUX_CONTROL_COLOR_PICKER);
 	if (node == XENT_NODE_INVALID) return node;
-	FluxNodeData    *nd = flux_store_find(store, node);
+	FluxNodeRec     *nd = flux_store_find(store, node);
 	ColorPickerData *d  = calloc(1, sizeof(*d));
 	if (!d || !nd) {
 		free(d);
-		return flux_factory_fail_node(ctx, store, node);
+		return flux_factory_failnode(ctx, store, node);
 	}
 	*d = (ColorPickerData) {
 	  .ctx    = ctx,
@@ -723,9 +723,9 @@ XentNodeId  flux_colorpicker_init(XentCtx *ctx, FluxStore *store, FluxControlEnv
 	xent_setsize(ctx, node, (XentSize) {FLUX_CP_CONTENT_W, flux_colorpicker_geom(false, false, false).height});
 	xent_setminsize(ctx, node, (XentSize) {FLUX_CP_CONTENT_W, 0});
 	xent_setmaxsize(ctx, node, (XentSize) {392, NAN});
-	xent_set_focusable(ctx, node, true);
+	xent_setfocusable(ctx, node, true);
 	xent_sem_setlabel(ctx, node, "color spectrum");
-	if (!cp_children(d, env)) return flux_factory_fail_node(ctx, store, node);
+	if (!cp_children(d, env)) return flux_factory_failnode(ctx, store, node);
 	cp_apply(d, d->visual.color, 0, false);
 	return node;
 }
@@ -744,7 +744,7 @@ static void cp_place(ColorPickerData *d, XentNodeId node, FluxRect rect, bool vi
 	xent_setminsize(d->ctx, node, (XentSize) {0, 0});
 	xent_setpos(d->ctx, node, (XentPoint) {rect.x, rect.y});
 	xent_setsize(d->ctx, node, (XentSize) {visible ? rect.w : 0, visible ? rect.h : 0});
-	xent_set_focusable(d->ctx, node, visible && enabled);
+	xent_setfocusable(d->ctx, node, visible && enabled);
 	xent_sem_setenabled(d->ctx, node, enabled);
 }
 
@@ -754,34 +754,34 @@ static FluxUiaHooks const cp_uia_third = {
   .klass     = L"Slider",
   .text      = cp_uia_third_value,
   .set_range = cp_uia_range,
-  .orient    = flux_slider_uia_orient,
-  .steps     = flux_slider_uia_steps};
+  .orient    = flux_slider_uiaorient,
+  .steps     = flux_slider_uiasteps};
 static FluxUiaHooks const cp_uia_alpha = {
   .role      = FLUX_UIA_SLIDER,
   .patterns  = FLUX_UIA_P_RANGE,
   .klass     = L"Slider",
   .set_range = cp_uia_range,
-  .orient    = flux_slider_uia_orient,
-  .steps     = flux_slider_uia_steps};
+  .orient    = flux_slider_uiaorient,
+  .steps     = flux_slider_uiasteps};
 
 static void cp_uia_labels(ColorPickerData *d) {
 	static char const *const names [CP_FIELDS]
 	  = {"Red", "Green", "Blue", "Hue", "Saturation", "Value (Brightness)", "Opacity", NULL};
 	static char const *const third [3] = {"Hue", "Saturation", "Value (Brightness)"};
 	int                      spectrum  = d->visual.spectrum;
-	int           channel = spectrum == XTK_SPECTRUM_SATURATION_VALUE ? 0 : spectrum == XTK_SPECTRUM_HUE_VALUE ? 1 : 2;
-	FluxNodeData *t = flux_store_find(d->store, d->third), *a = flux_store_find(d->store, d->alpha_slider);
+	int          channel = spectrum == XTK_SPECTRUM_SATURATION_VALUE ? 0 : spectrum == XTK_SPECTRUM_HUE_VALUE ? 1 : 2;
+	FluxNodeRec *t = flux_store_find(d->store, d->third), *a = flux_store_find(d->store, d->alpha_slider);
 	if (t) t->uia = &cp_uia_third;
 	if (a) a->uia = &cp_uia_alpha;
-	flux_uia_part_label(d->ctx, d->third, third [channel], xent_sem_enabled(d->ctx, d->third));
-	flux_uia_part_label(d->ctx, d->alpha_slider, "Opacity", xent_sem_enabled(d->ctx, d->alpha_slider));
+	flux_uia_partlabel(d->ctx, d->third, third [channel], xent_sem_enabled(d->ctx, d->third));
+	flux_uia_partlabel(d->ctx, d->alpha_slider, "Opacity", xent_sem_enabled(d->ctx, d->alpha_slider));
 	for (int i = 0; i < CP_FIELDS; ++i) {
 		char const *name = names [i] ? names [i] : (d->visual.hsv ? "HSV hex" : "RGB hex");
-		flux_uia_part_label(d->ctx, d->field [i], name, xent_sem_enabled(d->ctx, d->field [i]));
+		flux_uia_partlabel(d->ctx, d->field [i], name, xent_sem_enabled(d->ctx, d->field [i]));
 	}
 }
 
-void flux_colorpicker_sync(XentNodeId node, FluxNodeData *nd) {
+void flux_colorpicker_sync(XentNodeId node, FluxNodeRec *nd) {
 	ColorPickerData *d = nd->component_data;
 	if (!d) return;
 	bool enabled = xent_sem_enabled(d->ctx, node);
@@ -789,7 +789,7 @@ void flux_colorpicker_sync(XentNodeId node, FluxNodeData *nd) {
 	d->dirty                  = false;
 	d->layout_enabled         = enabled;
 	bool                alpha = d->visual.alpha;
-	FluxColorPickerGeom g     = flux_colorpicker_geom_of(&d->visual);
+	FluxColorPickerGeom g     = flux_colorpicker_geomof(&d->visual);
 	float               w     = FLUX_CP_CONTENT_W;
 	bool                shown = g.entries;
 	cp_place(d, d->third, (FluxRect) {0, g.third_y, w, FLUX_CP_SLIDER_H}, true, enabled);
@@ -803,15 +803,15 @@ void flux_colorpicker_sync(XentNodeId node, FluxNodeData *nd) {
 	  d, d->field [CP_HEX], (FluxRect) {w - FLUX_CP_HEX_W, g.entries_y, FLUX_CP_HEX_W, FLUX_CP_ROW_H}, shown, enabled
 	);
 	for (int i = 0; i < 3; ++i) {
-		FluxRect row = {0, flux_colorpicker_row_y(&g, i), FLUX_CP_FIELD_W, FLUX_CP_ROW_H};
+		FluxRect row = {0, flux_colorpicker_rowy(&g, i), FLUX_CP_FIELD_W, FLUX_CP_ROW_H};
 		cp_place(d, d->field [CP_RED + i], row, shown && !d->visual.hsv, enabled);
 		cp_place(d, d->field [CP_HUE + i], row, shown && d->visual.hsv, enabled);
 	}
 	cp_place(
-	  d, d->field [CP_ALPHA], (FluxRect) {0, flux_colorpicker_row_y(&g, 3), FLUX_CP_FIELD_W, FLUX_CP_ROW_H},
+	  d, d->field [CP_ALPHA], (FluxRect) {0, flux_colorpicker_rowy(&g, 3), FLUX_CP_FIELD_W, FLUX_CP_ROW_H},
 	  shown && alpha, enabled
 	);
-	FluxTextBoxData *hex = cp_textbox(d, CP_HEX);
+	FluxTextBoxState *hex = cp_textbox(d, CP_HEX);
 	if (hex) hex->max_length = alpha ? 9u : 7u;
 	cp_uia_labels(d);
 	xent_seth(d->ctx, node, g.height);

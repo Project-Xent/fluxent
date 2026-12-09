@@ -8,7 +8,7 @@ static bool rec_check_label(XentDlBuilder *b, char const *label, FluxRect const 
 	FluxRect      tr    = {bounds->x + inset, bounds->y + 5.0f, flux_maxf(0.0f, bounds->w - inset), bounds->h - 5.0f};
 	XentTextStyle style
 	  = {.font_size = 14.0f, .font_weight = 400u, .h_align = 0u, .v_align = 0u, .flags = XENT_DL_TEXT_WRAP};
-	return flux_rec_text_ex(b, &tr, label, &style, color);
+	return flux_rec_textex(b, &tr, label, &style, color);
 }
 
 typedef struct CheckboxPalette {
@@ -111,7 +111,7 @@ static void  check_trim(FluxRenderCtx const *rc, FluxRenderSnap const *snap, boo
 	FluxTween *tw = &ce->check_anim;
 	tw->easing    = on ? ease_accept_on : ease_accept_off;
 	float v;
-	flux_rec_note_animating(rc, flux_tween_update(tw, on ? 1.0f : 0.0f, on ? 19.0 / 60.0 : 4.0 / 60.0, rc->now, &v));
+	flux_rec_noteanimating(rc, flux_tween_update(tw, on ? 1.0f : 0.0f, on ? 19.0 / 60.0 : 4.0 / 60.0, rc->now, &v));
 	*from = on ? 0.0f : 1.0f - v;
 	*to   = on ? v : 1.0f;
 }
@@ -120,7 +120,7 @@ static FluxRect checkbox_focus_bounds(FluxRect const *bounds) {
 	return (FluxRect) {bounds->x - 4.0f, bounds->y, bounds->w + 8.0f, bounds->h};
 }
 
-bool flux_rec_checkbox_box(
+bool flux_rec_checkboxbox(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *box,
   FluxControlState const *state, FluxCheckState cs
 ) {
@@ -135,14 +135,14 @@ bool flux_rec_checkbox_box(
 	float                  from = 0.0f, to = 0.0f;
 	check_trim(rc, snap, cs == FLUX_CHECK_CHECKED, &from, &to);
 
-	bool ok = flux_rec_fill_rounded(b, box, FLUX_CHECKBOX_CORNER, pal.fill);
-	if (ok) ok = flux_rec_stroke_rounded(b, box, FLUX_CHECKBOX_CORNER, pal.stroke, 1.0f);
+	bool ok = flux_rec_fillrounded(b, box, FLUX_CHECKBOX_CORNER, pal.fill);
+	if (ok) ok = flux_rec_strokerounded(b, box, FLUX_CHECKBOX_CORNER, pal.stroke, 1.0f);
 	if (ok && cs == FLUX_CHECK_INDETERMINATE) ok = check_draw_dash(b, box, snap->rtl, pal.glyph);
 	else if (ok && to > from) ok = check_draw_trim(b, box, check, snap->rtl, from, to, pal.glyph);
 	return ok;
 }
 
-bool flux_rec_build_checkbox(
+bool flux_rec_buildcheckbox(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds,
   FluxControlState const *state
 ) {
@@ -150,11 +150,11 @@ bool flux_rec_build_checkbox(
 	float                  cy  = bounds->y + bounds->h * 0.5f;
 	FluxRect               box = {bounds->x, cy - FLUX_CHECKBOX_SIZE * 0.5f, FLUX_CHECKBOX_SIZE, FLUX_CHECKBOX_SIZE};
 	FluxCheckState         cs  = snap->u.check.check_state;
-	bool                   ok  = (!t->contrast.active || flux_rec_fill_rect(b, bounds, t->contrast.window))
-	                          && flux_rec_checkbox_box(b, rc, snap, &box, state, cs);
+	bool                   ok  = (!t->contrast.active || flux_rec_fillrect(b, bounds, t->contrast.window))
+	                          && flux_rec_checkboxbox(b, rc, snap, &box, state, cs);
 	if (ok && state->focused && state->enabled) {
 		FluxRect fr = checkbox_focus_bounds(bounds);
-		ok          = flux_rec_focus_rect(b, t, &fr, FLUX_CHECKBOX_CORNER);
+		ok          = flux_rec_focusrect(b, t, &fr, FLUX_CHECKBOX_CORNER);
 	}
 	FluxColor text = t->text_primary;
 	if (t->contrast.active && cs != FLUX_CHECK_INDETERMINATE) text = t->contrast.button_text;
@@ -173,11 +173,11 @@ static bool switch_draw_track(
 		off_n = off_h = off_p = t->ctrl_alt_fill_disabled;
 		on_n = on_h = on_p = t->accent_disabled;
 	}
-	FluxColor off_c      = flux_anim_lerp_color(flux_anim_lerp_color(off_n, off_h, anim.hover), off_p, anim.press);
-	FluxColor on_c       = flux_anim_lerp_color(flux_anim_lerp_color(on_n, on_h, anim.hover), on_p, anim.press);
-	FluxColor track_fill = flux_anim_lerp_color(off_c, on_c, anim.check);
+	FluxColor off_c      = flux_anim_lerpcolor(flux_anim_lerpcolor(off_n, off_h, anim.hover), off_p, anim.press);
+	FluxColor on_c       = flux_anim_lerpcolor(flux_anim_lerpcolor(on_n, on_h, anim.hover), on_p, anim.press);
+	FluxColor track_fill = flux_anim_lerpcolor(off_c, on_c, anim.check);
 
-	if (!flux_rec_fill_rounded(b, track, track->h * 0.5f, track_fill)) return false;
+	if (!flux_rec_fillrounded(b, track, track->h * 0.5f, track_fill)) return false;
 	if (anim.check >= 0.5f) return true;
 	FluxColor off_stroke = enabled ? t->ctrl_strong_stroke_default : t->ctrl_strong_stroke_disabled;
 	if (anim.check > 0.0f) {
@@ -185,7 +185,7 @@ static bool switch_draw_track(
 		uint8_t sa      = ( uint8_t ) (flux_color_af(off_stroke) * fade * 255.0f);
 		off_stroke.rgba = (off_stroke.rgba & 0xffffff00u) | sa;
 	}
-	return flux_rec_stroke_rounded(b, track, track->h * 0.5f, off_stroke, 1.0f);
+	return flux_rec_strokerounded(b, track, track->h * 0.5f, off_stroke, 1.0f);
 }
 
 static bool switch_draw_knob(
@@ -210,7 +210,7 @@ static bool switch_draw_knob(
 		}
 	}
 	FluxRect knob = {thumb_x - knob_w * 0.5f, track->y + (track->h - knob_h) * 0.5f, knob_w, knob_h};
-	return flux_rec_fill_rounded(b, &knob, flux_minf(knob.w, knob.h) * 0.5f, color);
+	return flux_rec_fillrounded(b, &knob, flux_minf(knob.w, knob.h) * 0.5f, color);
 }
 
 typedef struct TogglePalette {
@@ -233,23 +233,23 @@ static bool switch_draw(
 ) {
 	if (t->contrast.active) {
 		TogglePalette p = switch_contrast(&t->contrast, state, on);
-		return flux_rec_fill_rounded(b, track, track->h * 0.5f, p.fill)
-		    && flux_rec_stroke_rounded(b, track, track->h * 0.5f, p.stroke, 1.0f)
+		return flux_rec_fillrounded(b, track, track->h * 0.5f, p.fill)
+		    && flux_rec_strokerounded(b, track, track->h * 0.5f, p.stroke, 1.0f)
 		    && switch_draw_knob(b, track, p.knob, state->enabled, true, anim);
 	}
 	FluxColor off      = state->enabled ? t->text_secondary : t->text_disabled;
 	FluxColor on_color = state->enabled ? t->text_on_accent_primary : t->text_on_accent_disabled;
-	FluxColor knob     = flux_anim_lerp_color(off, on_color, anim.check);
+	FluxColor knob     = flux_anim_lerpcolor(off, on_color, anim.check);
 	return switch_draw_track(b, track, t, state->enabled, anim)
 	    && switch_draw_knob(b, track, knob, state->enabled, false, anim);
 }
 
 static bool toggle_contrast_focus(XentDlBuilder *b, FluxThemeColors const *t, FluxRect const *bounds) {
 	FluxRect focus = {bounds->x - 7.0f, bounds->y - 3.0f, bounds->w + 14.0f, bounds->h + 6.0f};
-	return flux_rec_focus_rect(b, t, &focus, FLUX_CORNER_RADIUS);
+	return flux_rec_focusrect(b, t, &focus, FLUX_CORNER_RADIUS);
 }
 
-bool flux_rec_build_switch(
+bool flux_rec_buildswitch(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds,
   FluxControlState const *state
 ) {
@@ -261,7 +261,7 @@ bool flux_rec_build_switch(
 	if (!switch_draw(b, &track, t, state, on, anim)) return false;
 	if (!state->focused || !state->enabled) return true;
 	if (t->contrast.active) return toggle_contrast_focus(b, t, bounds);
-	return flux_rec_focus_rect(b, t, &track, track.h * 0.5f);
+	return flux_rec_focusrect(b, t, &track, track.h * 0.5f);
 }
 
 static TogglePalette radio_contrast_checked(FluxContrastColors const *p, FluxControlState const *state) {
@@ -286,8 +286,8 @@ static float radio_contrast_glyph_size(FluxControlState const *state, bool check
 }
 
 static bool radio_draw_circle(XentDlBuilder *b, float cx, float cy, TogglePalette p) {
-	return flux_rec_fill_circle(b, cx, cy, FLUX_RADIO_SIZE, p.fill)
-	    && flux_rec_stroke_circle(b, cx, cy, FLUX_RADIO_SIZE, p.stroke, 1.0f);
+	return flux_rec_fillcircle(b, cx, cy, FLUX_RADIO_SIZE, p.fill)
+	    && flux_rec_strokecircle(b, cx, cy, FLUX_RADIO_SIZE, p.stroke, 1.0f);
 }
 
 static bool radio_draw_contrast(
@@ -299,7 +299,7 @@ static bool radio_draw_contrast(
 	float         cx = bounds->x + FLUX_RADIO_SIZE * 0.5f, cy = bounds->y + 16.0f;
 	float         glyph = radio_contrast_glyph_size(state, checked, anim);
 	if (!radio_draw_circle(b, cx, cy, p)) return false;
-	if (!flux_rec_fill_circle(b, cx, cy, glyph, p.knob)) return false;
+	if (!flux_rec_fillcircle(b, cx, cy, glyph, p.knob)) return false;
 	if (state->focused && state->enabled && !toggle_contrast_focus(b, t, bounds)) return false;
 	FluxColor text = state->enabled ? t->contrast.button_text : t->contrast.gray_text;
 	return rec_check_label(b, snap->u.check.label, bounds, text);
@@ -311,14 +311,14 @@ static TogglePalette radio_palette(FluxThemeColors const *t, bool enabled, bool 
 		return (TogglePalette) {t->ctrl_alt_fill_disabled, t->ctrl_strong_stroke_disabled, glyph};
 	}
 	if (checked) {
-		FluxColor fill = flux_anim_lerp_color(
-		  flux_anim_lerp_color(t->accent_default, t->accent_secondary, anim.hover), t->accent_tertiary, anim.press
+		FluxColor fill = flux_anim_lerpcolor(
+		  flux_anim_lerpcolor(t->accent_default, t->accent_secondary, anim.hover), t->accent_tertiary, anim.press
 		);
 		return (TogglePalette) {fill, fill, t->text_on_accent_primary};
 	}
-	FluxColor stroke = flux_anim_lerp_color(t->ctrl_strong_stroke_default, t->ctrl_strong_stroke_disabled, anim.press);
-	FluxColor fill   = flux_anim_lerp_color(
-	  flux_anim_lerp_color(t->ctrl_alt_fill_secondary, t->ctrl_alt_fill_tertiary, anim.hover),
+	FluxColor stroke = flux_anim_lerpcolor(t->ctrl_strong_stroke_default, t->ctrl_strong_stroke_disabled, anim.press);
+	FluxColor fill   = flux_anim_lerpcolor(
+	  flux_anim_lerpcolor(t->ctrl_alt_fill_secondary, t->ctrl_alt_fill_tertiary, anim.hover),
 	  t->ctrl_alt_fill_quarternary, anim.press
 	);
 	return (TogglePalette) {fill, stroke, {0}};
@@ -328,18 +328,18 @@ static float radio_glyph_size(FluxRecStateAnim anim) {
 	float radius = flux_anim_mixf(
 	  flux_anim_mixf(FLUX_RADIO_GLYPH, FLUX_RADIO_GLYPH_HOVER, anim.hover), FLUX_RADIO_GLYPH_PRESSED, anim.press
 	);
-	return radius * 2.0f * flux_ease_out_quad(anim.check);
+	return radius * 2.0f * flux_ease_outquad(anim.check);
 }
 
 static bool
 radio_draw_glyphs(XentDlBuilder *b, FluxRect const *circle, TogglePalette p, FluxRecStateAnim anim, FluxColor preview) {
 	float cx = circle->x + circle->w * 0.5f, cy = circle->y + circle->h * 0.5f;
-	if (anim.check > 0.01f && !flux_rec_fill_circle(b, cx, cy, radio_glyph_size(anim), p.knob)) return false;
+	if (anim.check > 0.01f && !flux_rec_fillcircle(b, cx, cy, radio_glyph_size(anim), p.knob)) return false;
 	if (anim.press <= 0.01f) return true;
-	return flux_rec_fill_circle(b, cx, cy, FLUX_RADIO_PRESS_GLYPH * anim.press, preview);
+	return flux_rec_fillcircle(b, cx, cy, FLUX_RADIO_PRESS_GLYPH * anim.press, preview);
 }
 
-bool flux_rec_build_radio(
+bool flux_rec_buildradio(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds,
   FluxControlState const *state
 ) {
@@ -354,6 +354,6 @@ bool flux_rec_build_radio(
 	FluxRect  circle  = {bounds->x, cy - outer * 0.5f, outer, outer};
 	FluxColor preview = !checked && state->enabled ? t->text_on_accent_primary : (FluxColor) {0};
 	if (!radio_draw_glyphs(b, &circle, p, anim, preview)) return false;
-	if (state->focused && state->enabled && !flux_rec_focus_rect(b, t, &circle, outer * 0.5f)) return false;
+	if (state->focused && state->enabled && !flux_rec_focusrect(b, t, &circle, outer * 0.5f)) return false;
 	return rec_check_label(b, snap->u.check.label, bounds, state->enabled ? t->text_primary : t->text_disabled);
 }

@@ -1,7 +1,7 @@
 #include "controls/draw/flux_control_record_internal.h"
 #include "render/flux_anim.h"
 
-void flux_rec_note_animating(FluxRenderCtx const *rc, bool active) {
+void flux_rec_noteanimating(FluxRenderCtx const *rc, bool active) {
 	if (active && rc && rc->animations_active) *rc->animations_active = true;
 }
 
@@ -29,7 +29,7 @@ FluxRecStateAnim flux_rec_animstate(
 		  .hover = targets.hover, .press = targets.press, .focus = targets.focus, .check = targets.check};
 
 	FluxTweenChannels channels = {&ce->hover_anim, &ce->press_anim, &ce->focus_anim, &ce->check_anim};
-	flux_rec_note_animating(rc, flux_tween_update_states(&channels, targets, rc->now));
+	flux_rec_noteanimating(rc, flux_tween_updatestates(&channels, targets, rc->now));
 	return (FluxRecStateAnim) {
 	  .hover = ce->hover_anim.current,
 	  .press = ce->press_anim.current,
@@ -42,9 +42,7 @@ FluxColor flux_rec_tweenfill(FluxRenderCtx const *rc, FluxRenderSnap const *snap
 	FluxCacheEntry *ce = flux_rcache_ensure(rc->cache, snap->id);
 	if (!ce) return target;
 	FluxColor out = target;
-	flux_rec_note_animating(
-	  rc, flux_color_tween_update(&ce->color_anim, target, FLUX_ANIM_DURATION_FAST, rc->now, &out)
-	);
+	flux_rec_noteanimating(rc, flux_color_tweenupdate(&ce->color_anim, target, FLUX_ANIM_DURATION_FAST, rc->now, &out));
 	return out;
 }
 
@@ -55,16 +53,16 @@ bool flux_rec_fillsink(XentDlBuilder *b, FluxRenderCtx const *rc, FluxRect const
 		rc->fill_sink->written       = true;
 		return true;
 	}
-	return flux_rec_fill_rounded(b, r, radius, fill);
+	return flux_rec_fillrounded(b, r, radius, fill);
 }
 
-bool flux_rec_elevation_border(
+bool flux_rec_elevationborder(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRect const *bounds, float radius, bool is_accent
 ) {
 	if (!b || !bounds) return false;
 	FluxThemeColors const *t = flux_rec_theme(rc);
 	if (t->contrast.active)
-		return flux_rec_stroke_rounded(b, bounds, radius, t->contrast.window_text, FLUX_STROKE_WIDTH);
+		return flux_rec_strokerounded(b, bounds, radius, t->contrast.window_text, FLUX_STROKE_WIDTH);
 	FluxColor secondary  = flux_elevation_secondary(rc, is_accent);
 	FluxColor primary    = flux_elevation_primary(rc, is_accent);
 	bool      flip       = !rc || !rc->is_dark || is_accent;
@@ -81,20 +79,20 @@ bool flux_rec_elevation_border(
 	return xent_dl_strokerrectgrad(b, flux_rec_xrect(&inset), radius, FLUX_STROKE_WIDTH, &grad);
 }
 
-bool flux_rec_focus_rect(XentDlBuilder *b, FluxThemeColors const *t, FluxRect const *bounds, float radius) {
+bool flux_rec_focusrect(XentDlBuilder *b, FluxThemeColors const *t, FluxRect const *bounds, float radius) {
 	if (!b || !t || !bounds) return false;
 	FluxRect outer = {
 	  bounds->x - FLUX_FOCUS_OUTER_PAD, bounds->y - FLUX_FOCUS_OUTER_PAD, bounds->w + FLUX_FOCUS_OUTER_PAD * 2.0f,
 	  bounds->h + FLUX_FOCUS_OUTER_PAD * 2.0f};
 	float outer_r = radius + FLUX_FOCUS_OUTER_PAD - 1.0f;
 	if (outer_r < 0.0f) outer_r = 0.0f;
-	if (!flux_rec_stroke_rounded(b, &outer, outer_r, t->focus_stroke_outer, FLUX_FOCUS_OUTER_THICK)) return false;
+	if (!flux_rec_strokerounded(b, &outer, outer_r, t->focus_stroke_outer, FLUX_FOCUS_OUTER_THICK)) return false;
 
 	FluxRect inner = {
 	  bounds->x - FLUX_FOCUS_INNER_PAD, bounds->y - FLUX_FOCUS_INNER_PAD, bounds->w + FLUX_FOCUS_INNER_PAD * 2.0f,
 	  bounds->h + FLUX_FOCUS_INNER_PAD * 2.0f};
 	float inner_r = radius + FLUX_FOCUS_INNER_PAD;
-	return flux_rec_stroke_rounded(b, &inner, inner_r, t->focus_stroke_inner, FLUX_FOCUS_INNER_THICK);
+	return flux_rec_strokerounded(b, &inner, inner_r, t->focus_stroke_inner, FLUX_FOCUS_INNER_THICK);
 }
 
 bool flux_rec_fillgrad(

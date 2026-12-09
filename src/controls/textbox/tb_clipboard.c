@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static bool tb_copy_selection_range(FluxTextBoxInputData *tb, uint32_t *start, uint32_t *len) {
+static bool tb_copy_selection_range(FluxTextBoxInputState *tb, uint32_t *start, uint32_t *len) {
 	if (!tb_has_selection(tb)) return false;
 	uint32_t s = tb->base.selection_start < tb->base.selection_end ? tb->base.selection_start : tb->base.selection_end;
 	uint32_t e = tb->base.selection_start > tb->base.selection_end ? tb->base.selection_start : tb->base.selection_end;
@@ -13,7 +13,7 @@ static bool tb_copy_selection_range(FluxTextBoxInputData *tb, uint32_t *start, u
 	return *len > 0;
 }
 
-void tb_perform_copy(FluxTextBoxInputData *tb) {
+void tb_perform_copy(FluxTextBoxInputState *tb) {
 	uint32_t start = 0;
 	uint32_t len   = 0;
 	if (!tb_copy_selection_range(tb, &start, &len)) return;
@@ -29,7 +29,7 @@ static uint32_t tb_strip_newlines(char *text) {
 	return out;
 }
 
-static uint32_t tb_paste_limit(FluxTextBoxInputData const *tb, char const *text, uint32_t len) {
+static uint32_t tb_paste_limit(FluxTextBoxInputState const *tb, char const *text, uint32_t len) {
 	if (tb->base.max_length == 0) return len;
 	if (tb->buf_len >= tb->base.max_length) return 0;
 	uint32_t room = tb->base.max_length - tb->buf_len;
@@ -38,7 +38,7 @@ static uint32_t tb_paste_limit(FluxTextBoxInputData const *tb, char const *text,
 	return room;
 }
 
-static void tb_paste_text(FluxTextBoxInputData *tb, char *text) {
+static void tb_paste_text(FluxTextBoxInputState *tb, char *text) {
 	uint32_t len = tb->base.multiline ? ( uint32_t ) strlen(text) : tb_strip_newlines(text);
 	len          = tb_paste_limit(tb, text, len);
 	tb_push_undo(tb);
@@ -51,7 +51,7 @@ static void tb_paste_text(FluxTextBoxInputData *tb, char *text) {
 	tb->base.selection_end    = tb->base.cursor_position;
 }
 
-void tb_perform_paste(FluxTextBoxInputData *tb) {
+void tb_perform_paste(FluxTextBoxInputState *tb) {
 	if (tb->base.readonly) return;
 	char *text = flux_clipboard_text();
 	if (!text) return;

@@ -1,7 +1,7 @@
 #include "controls/factory/flux_factory.h"
 #include <fluxent/flux_host.h>
 #include <xtk/xtk_catalog.h>
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 #include "controls/behavior/flux_hyperlink_action.h"
 #include "controls/draw/flux_control_draw.h"
 #include "runtime/flux_str.h"
@@ -15,8 +15,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-void flux_button_data_destroy(void *component_data) {
-	FluxButtonData *bd = ( FluxButtonData * ) component_data;
+void flux_button_datadestroy(void *component_data) {
+	FluxButtonState *bd = ( FluxButtonState * ) component_data;
 	if (!bd) return;
 	flux_str_free(bd->label);
 	flux_str_free(bd->icon_name);
@@ -24,7 +24,7 @@ void flux_button_data_destroy(void *component_data) {
 }
 
 static void text_data_destroy(void *component_data) {
-	FluxTextData *td = ( FluxTextData * ) component_data;
+	FluxTextState *td = ( FluxTextState * ) component_data;
 	if (!td) return;
 	flux_str_free(td->content);
 	flux_str_free(td->font_family);
@@ -32,14 +32,14 @@ static void text_data_destroy(void *component_data) {
 }
 
 static void checkbox_data_destroy(void *component_data) {
-	FluxCheckboxData *cd = ( FluxCheckboxData * ) component_data;
+	FluxCheckboxState *cd = ( FluxCheckboxState * ) component_data;
 	if (!cd) return;
 	flux_str_free(cd->label);
 	free(cd);
 }
 
 static void hyperlink_data_destroy(void *component_data) {
-	FluxHyperlinkData *hd = ( FluxHyperlinkData * ) component_data;
+	FluxHyperlinkState *hd = ( FluxHyperlinkState * ) component_data;
 	if (!hd) return;
 	flux_str_free(hd->label);
 	flux_str_free(hd->url);
@@ -48,20 +48,20 @@ static void hyperlink_data_destroy(void *component_data) {
 }
 
 static void image_data_destroy(void *component_data) {
-	FluxImageData *im = ( FluxImageData * ) component_data;
+	FluxImageState *im = ( FluxImageState * ) component_data;
 	if (!im) return;
 	flux_str_free(im->source);
 	free(im);
 }
 
 static void info_badge_data_destroy(void *component_data) {
-	FluxInfoBadgeData *bd = ( FluxInfoBadgeData * ) component_data;
+	FluxInfoBadgeState *bd = ( FluxInfoBadgeState * ) component_data;
 	if (!bd) return;
 	flux_str_free(bd->icon_name);
 	free(bd);
 }
 
-void flux_leaf_default_metrics(FluxLeafMetrics const *m) {
+void flux_leaf_defaultmetrics(FluxLeafMetrics const *m) {
 	if (m->label && m->label [0]) {
 		xent_settext(m->ctx, m->node, m->label);
 		xent_setlinebreak(m->ctx, m->node, XENT_LINEBREAK_NOWRAP);
@@ -72,7 +72,7 @@ void flux_leaf_default_metrics(FluxLeafMetrics const *m) {
 	if (m->min_size.w > 0.0f || m->min_size.h > 0.0f) xent_setminsize(m->ctx, m->node, m->min_size);
 }
 
-XentNodeId flux_factory_create_node(XentCtx *ctx, FluxStore *store, XentNodeId parent, FluxControlType type) {
+XentNodeId flux_factory_createnode(XentCtx *ctx, FluxStore *store, XentNodeId parent, FluxControlType type) {
 	XentNodeId node = xent_node_create(ctx);
 	if (node == XENT_NODE_INVALID) return XENT_NODE_INVALID;
 
@@ -80,7 +80,7 @@ XentNodeId flux_factory_create_node(XentCtx *ctx, FluxStore *store, XentNodeId p
 
 	if (parent != XENT_NODE_INVALID) xent_node_append(ctx, parent, node);
 
-	FluxNodeData *nd = flux_store_ensure(store, node);
+	FluxNodeRec *nd = flux_store_ensure(store, node);
 	if (!nd) {
 		xent_node_destroy(ctx, node);
 		return XENT_NODE_INVALID;
@@ -90,7 +90,7 @@ XentNodeId flux_factory_create_node(XentCtx *ctx, FluxStore *store, XentNodeId p
 	return node;
 }
 
-XentNodeId flux_factory_fail_node(XentCtx *ctx, FluxStore *store, XentNodeId node) {
+XentNodeId flux_factory_failnode(XentCtx *ctx, FluxStore *store, XentNodeId node) {
 	flux_store_del(store, node);
 	xent_node_destroy(ctx, node);
 	return XENT_NODE_INVALID;
@@ -99,14 +99,14 @@ XentNodeId flux_factory_fail_node(XentCtx *ctx, FluxStore *store, XentNodeId nod
 XentNodeId flux_button_init(FluxButtonDesc const *info) {
 	if (!info || !info->ctx || !info->store) return XENT_NODE_INVALID;
 
-	XentNodeId node = flux_factory_create_node(info->ctx, info->store, info->parent, FLUX_CONTROL_BUTTON);
+	XentNodeId node = flux_factory_createnode(info->ctx, info->store, info->parent, FLUX_CONTROL_BUTTON);
 	if (node == XENT_NODE_INVALID) return XENT_NODE_INVALID;
 
-	FluxNodeData   *nd = flux_store_find(info->store, node);
-	FluxButtonData *bd = nd ? ( FluxButtonData * ) calloc(1, sizeof(FluxButtonData)) : NULL;
+	FluxNodeRec     *nd = flux_store_find(info->store, node);
+	FluxButtonState *bd = nd ? ( FluxButtonState * ) calloc(1, sizeof(FluxButtonState)) : NULL;
 	if (!nd || !bd) {
 		free(bd);
-		return flux_factory_fail_node(info->ctx, info->store, node);
+		return flux_factory_failnode(info->ctx, info->store, node);
 	}
 	bd->label                  = flux_str_dup(info->label);
 	bd->font_size              = 14.0f;
@@ -115,15 +115,15 @@ XentNodeId flux_button_init(FluxButtonDesc const *info) {
 	bd->on_click_ctx           = info->userdata;
 
 	nd->component_data         = bd;
-	nd->destroy_component_data = flux_button_data_destroy;
+	nd->destroy_component_data = flux_button_datadestroy;
 	nd->behavior.on_click      = info->on_click;
 	nd->behavior.on_click_ctx  = info->userdata;
 
 	xent_sem_setrole(info->ctx, node, XENT_SEM_ROLE_BUTTON);
 	if (info->label) xent_sem_setlabel(info->ctx, node, info->label);
-	xent_set_focusable(info->ctx, node, true);
+	xent_setfocusable(info->ctx, node, true);
 
-	flux_leaf_default_metrics(&(FluxLeafMetrics) {
+	flux_leaf_defaultmetrics(&(FluxLeafMetrics) {
 	  info->ctx, node, info->label, {11.0f, 5.0f, 11.0f, 6.0f},
          {0.0f, 32.0f},
          {NAN, 32.0f}
@@ -135,14 +135,14 @@ XentNodeId flux_button_init(FluxButtonDesc const *info) {
 XentNodeId flux_dropdown_init(FluxDropDownButtonDesc const *info) {
 	if (!info || !info->ctx || !info->store) return XENT_NODE_INVALID;
 
-	XentNodeId node = flux_factory_create_node(info->ctx, info->store, info->parent, FLUX_CONTROL_DROPDOWN_BUTTON);
+	XentNodeId node = flux_factory_createnode(info->ctx, info->store, info->parent, FLUX_CONTROL_DROPDOWN_BUTTON);
 	if (node == XENT_NODE_INVALID) return XENT_NODE_INVALID;
 
-	FluxNodeData   *nd = flux_store_find(info->store, node);
-	FluxButtonData *bd = nd ? ( FluxButtonData * ) calloc(1, sizeof(FluxButtonData)) : NULL;
+	FluxNodeRec     *nd = flux_store_find(info->store, node);
+	FluxButtonState *bd = nd ? ( FluxButtonState * ) calloc(1, sizeof(FluxButtonState)) : NULL;
 	if (!nd || !bd) {
 		free(bd);
-		return flux_factory_fail_node(info->ctx, info->store, node);
+		return flux_factory_failnode(info->ctx, info->store, node);
 	}
 	bd->label                  = flux_str_dup(info->label);
 	bd->icon_name              = flux_str_dup(info->icon_name);
@@ -150,13 +150,13 @@ XentNodeId flux_dropdown_init(FluxDropDownButtonDesc const *info) {
 	bd->style                  = FLUX_BUTTON_STANDARD;
 
 	nd->component_data         = bd;
-	nd->destroy_component_data = flux_button_data_destroy;
+	nd->destroy_component_data = flux_button_datadestroy;
 
 	xent_sem_setrole(info->ctx, node, XENT_SEM_ROLE_BUTTON);
 	if (info->label) xent_sem_setlabel(info->ctx, node, info->label);
-	xent_set_focusable(info->ctx, node, true);
+	xent_setfocusable(info->ctx, node, true);
 
-	flux_leaf_default_metrics(&(FluxLeafMetrics) {
+	flux_leaf_defaultmetrics(&(FluxLeafMetrics) {
 	  info->ctx, node, info->label, {11.0f, 5.0f, 31.0f, 6.0f},
          {0.0f, 32.0f},
          {32.0f, 32.0f}
@@ -168,18 +168,18 @@ XentNodeId flux_dropdown_init(FluxDropDownButtonDesc const *info) {
 XentNodeId flux_text_init(FluxTextDesc const *info) {
 	if (!info || !info->ctx || !info->store) return XENT_NODE_INVALID;
 
-	XentNodeId node = flux_factory_create_node(info->ctx, info->store, info->parent, FLUX_CONTROL_TEXT);
+	XentNodeId node = flux_factory_createnode(info->ctx, info->store, info->parent, FLUX_CONTROL_TEXT);
 	if (node == XENT_NODE_INVALID) return XENT_NODE_INVALID;
 
 	xent_settext(info->ctx, node, info->content ? info->content : "");
 	if (info->font_size > 0.0f) xent_setfontsize(info->ctx, node, info->font_size);
 	xent_setlinebreak(info->ctx, node, XENT_LINEBREAK_WORDWRAP);
 
-	FluxNodeData *nd = flux_store_find(info->store, node);
-	FluxTextData *td = nd ? ( FluxTextData * ) calloc(1, sizeof(FluxTextData)) : NULL;
+	FluxNodeRec   *nd = flux_store_find(info->store, node);
+	FluxTextState *td = nd ? ( FluxTextState * ) calloc(1, sizeof(FluxTextState)) : NULL;
 	if (!nd || !td) {
 		free(td);
-		return flux_factory_fail_node(info->ctx, info->store, node);
+		return flux_factory_failnode(info->ctx, info->store, node);
 	}
 	td->content                = flux_str_dup(info->content);
 	td->font_size              = info->font_size > 0.0f ? info->font_size : 0.0f;
@@ -201,14 +201,14 @@ XentNodeId flux_text_init(FluxTextDesc const *info) {
 	return node;
 }
 
-static FluxCheckState check_toggle_next(FluxCheckboxData const *cd) {
+static FluxCheckState check_toggle_next(FluxCheckboxState const *cd) {
 	if (cd->state == FLUX_CHECK_UNCHECKED) return FLUX_CHECK_CHECKED;
 	if (cd->state == FLUX_CHECK_CHECKED && cd->is_three_state) return FLUX_CHECK_INDETERMINATE;
 	return FLUX_CHECK_UNCHECKED;
 }
 
 static void checkbox_click_trampoline(void *ctx) {
-	FluxCheckboxData *cd = ( FluxCheckboxData * ) ctx;
+	FluxCheckboxState *cd = ( FluxCheckboxState * ) ctx;
 	if (!cd) return;
 	flux_checkbox_setstate(cd, check_toggle_next(cd));
 	if (cd->on_change) cd->on_change(cd->on_change_ctx, cd->state);
@@ -225,7 +225,7 @@ void flux_toggle_applymetrics(XentCtx *ctx, XentNodeId node, FluxControlType typ
 		return;
 	}
 	bool radio = type == FLUX_CONTROL_RADIO;
-	flux_leaf_default_metrics(&(FluxLeafMetrics) {
+	flux_leaf_defaultmetrics(&(FluxLeafMetrics) {
 	  ctx, node, radio ? label : NULL, radio ? (XentInsets) {28.0f, 6.0f, 0.0f, 6.0f}
                 : (XentInsets) {0},
                 {0.0f, 32.0f},
@@ -239,17 +239,17 @@ static void toggle_default_metrics(FluxToggleDesc const *info, XentNodeId node, 
 }
 
 static XentNodeId create_toggle_node(FluxToggleDesc const *info, FluxControlType type) {
-	XentNodeId node = flux_factory_create_node(info->ctx, info->store, info->parent, type);
+	XentNodeId node = flux_factory_createnode(info->ctx, info->store, info->parent, type);
 	if (node == XENT_NODE_INVALID) return XENT_NODE_INVALID;
 
 	xent_sem_setchecked(info->ctx, node, info->checked ? 1 : 0);
 	toggle_default_metrics(info, node, type);
 
-	FluxNodeData     *nd = flux_store_find(info->store, node);
-	FluxCheckboxData *cd = nd ? ( FluxCheckboxData * ) calloc(1, sizeof(FluxCheckboxData)) : NULL;
+	FluxNodeRec       *nd = flux_store_find(info->store, node);
+	FluxCheckboxState *cd = nd ? ( FluxCheckboxState * ) calloc(1, sizeof(FluxCheckboxState)) : NULL;
 	if (!nd || !cd) {
 		free(cd);
-		return flux_factory_fail_node(info->ctx, info->store, node);
+		return flux_factory_failnode(info->ctx, info->store, node);
 	}
 	cd->label                  = flux_str_dup(info->label);
 	cd->ctx                    = info->ctx;
@@ -264,7 +264,7 @@ static XentNodeId create_toggle_node(FluxToggleDesc const *info, FluxControlType
 	nd->behavior.on_click_ctx  = cd;
 
 	if (info->label) xent_sem_setlabel(info->ctx, node, info->label);
-	xent_set_focusable(info->ctx, node, true);
+	xent_setfocusable(info->ctx, node, true);
 
 	return node;
 }
@@ -284,8 +284,8 @@ XentNodeId flux_switch_init(FluxToggleDesc const *info) {
 	return create_toggle_node(info, FLUX_CONTROL_SWITCH);
 }
 
-void flux_progress_sync(XentCtx *ctx, XentNodeId node, FluxNodeData *nd) {
-	FluxProgressData *data = nd->component_data;
+void flux_progress_sync(XentCtx *ctx, XentNodeId node, FluxNodeRec *nd) {
+	FluxProgressCtrl *data = nd->component_data;
 	if (!data) return;
 	FluxThemeColors const *theme          = data->theme ? flux_theme_colors(data->theme) : flux_theme_defaults();
 	float                  default_border = theme->contrast.active ? 1.0f : 0.0f;
@@ -300,16 +300,16 @@ void flux_progress_sync(XentCtx *ctx, XentNodeId node, FluxNodeData *nd) {
 XentNodeId flux_progress_init(FluxProgressDesc const *info) {
 	if (!info || !info->ctx || !info->store) return XENT_NODE_INVALID;
 
-	XentNodeId node = flux_factory_create_node(info->ctx, info->store, info->parent, FLUX_CONTROL_PROGRESS);
+	XentNodeId node = flux_factory_createnode(info->ctx, info->store, info->parent, FLUX_CONTROL_PROGRESS);
 	if (node == XENT_NODE_INVALID) return XENT_NODE_INVALID;
 
 	xent_sem_setvalue(info->ctx, node, info->value, info->min_value, info->max_value);
 
-	FluxNodeData     *nd = flux_store_find(info->store, node);
-	FluxProgressData *pd = nd ? ( FluxProgressData * ) calloc(1, sizeof(FluxProgressData)) : NULL;
+	FluxNodeRec      *nd = flux_store_find(info->store, node);
+	FluxProgressCtrl *pd = nd ? ( FluxProgressCtrl * ) calloc(1, sizeof(FluxProgressCtrl)) : NULL;
 	if (!nd || !pd) {
 		free(pd);
-		return flux_factory_fail_node(info->ctx, info->store, node);
+		return flux_factory_failnode(info->ctx, info->store, node);
 	}
 	pd->value                  = info->value;
 	pd->min_value              = info->min_value;
@@ -328,16 +328,16 @@ XentNodeId flux_progress_init(FluxProgressDesc const *info) {
 XentNodeId flux_progressring_init(FluxProgressDesc const *info) {
 	if (!info || !info->ctx || !info->store) return XENT_NODE_INVALID;
 
-	XentNodeId node = flux_factory_create_node(info->ctx, info->store, info->parent, FLUX_CONTROL_PROGRESS_RING);
+	XentNodeId node = flux_factory_createnode(info->ctx, info->store, info->parent, FLUX_CONTROL_PROGRESS_RING);
 	if (node == XENT_NODE_INVALID) return XENT_NODE_INVALID;
 
 	xent_sem_setvalue(info->ctx, node, info->value, info->min_value, info->max_value);
 
-	FluxNodeData         *nd = flux_store_find(info->store, node);
-	FluxProgressRingData *pd = nd ? ( FluxProgressRingData * ) calloc(1, sizeof(FluxProgressRingData)) : NULL;
+	FluxNodeRec           *nd = flux_store_find(info->store, node);
+	FluxProgressRingState *pd = nd ? ( FluxProgressRingState * ) calloc(1, sizeof(FluxProgressRingState)) : NULL;
 	if (!nd || !pd) {
 		free(pd);
-		return flux_factory_fail_node(info->ctx, info->store, node);
+		return flux_factory_failnode(info->ctx, info->store, node);
 	}
 	pd->value                  = info->value;
 	pd->min_value              = info->min_value;
@@ -352,22 +352,22 @@ XentNodeId flux_progressring_init(FluxProgressDesc const *info) {
 }
 
 static void hyperlink_on_click(void *ctx) {
-	FluxHyperlinkData *hd = ( FluxHyperlinkData * ) ctx;
-	if (hd) flux_hyperlink_open_url(hd->url);
+	FluxHyperlinkState *hd = ( FluxHyperlinkState * ) ctx;
+	if (hd) flux_hyperlink_openurl(hd->url);
 	if (hd && hd->on_click) hd->on_click(hd->on_click_ctx);
 }
 
 XentNodeId flux_link_init(FluxHyperlinkDesc const *info) {
 	if (!info || !info->ctx || !info->store) return XENT_NODE_INVALID;
 
-	XentNodeId node = flux_factory_create_node(info->ctx, info->store, info->parent, FLUX_CONTROL_HYPERLINK);
+	XentNodeId node = flux_factory_createnode(info->ctx, info->store, info->parent, FLUX_CONTROL_HYPERLINK);
 	if (node == XENT_NODE_INVALID) return XENT_NODE_INVALID;
 
-	FluxNodeData      *nd = flux_store_find(info->store, node);
-	FluxHyperlinkData *hd = nd ? ( FluxHyperlinkData * ) calloc(1, sizeof(FluxHyperlinkData)) : NULL;
+	FluxNodeRec        *nd = flux_store_find(info->store, node);
+	FluxHyperlinkState *hd = nd ? ( FluxHyperlinkState * ) calloc(1, sizeof(FluxHyperlinkState)) : NULL;
 	if (!nd || !hd) {
 		free(hd);
-		return flux_factory_fail_node(info->ctx, info->store, node);
+		return flux_factory_failnode(info->ctx, info->store, node);
 	}
 	hd->label                  = flux_str_dup(info->label);
 	hd->url                    = flux_str_dup(info->url);
@@ -382,10 +382,10 @@ XentNodeId flux_link_init(FluxHyperlinkDesc const *info) {
 
 	xent_sem_setrole(info->ctx, node, XENT_SEM_ROLE_BUTTON);
 	if (info->label) xent_sem_setlabel(info->ctx, node, info->label);
-	xent_set_focusable(info->ctx, node, true);
+	xent_setfocusable(info->ctx, node, true);
 	xent_setself(info->ctx, node, XENT_FLEX_ALIGN_START);
 
-	flux_leaf_default_metrics(&(FluxLeafMetrics) {
+	flux_leaf_defaultmetrics(&(FluxLeafMetrics) {
 	  info->ctx, node, info->label, {11.0f, 5.0f, 11.0f, 6.0f},
          {0.0f, 32.0f},
          {NAN, 32.0f}
@@ -397,14 +397,14 @@ XentNodeId flux_link_init(FluxHyperlinkDesc const *info) {
 XentNodeId flux_image_init(FluxImageDesc const *info) {
 	if (!info || !info->ctx || !info->store) return XENT_NODE_INVALID;
 
-	XentNodeId node = flux_factory_create_node(info->ctx, info->store, info->parent, FLUX_CONTROL_IMAGE);
+	XentNodeId node = flux_factory_createnode(info->ctx, info->store, info->parent, FLUX_CONTROL_IMAGE);
 	if (node == XENT_NODE_INVALID) return XENT_NODE_INVALID;
 
-	FluxNodeData  *nd = flux_store_find(info->store, node);
-	FluxImageData *im = nd ? ( FluxImageData * ) calloc(1, sizeof(FluxImageData)) : NULL;
+	FluxNodeRec    *nd = flux_store_find(info->store, node);
+	FluxImageState *im = nd ? ( FluxImageState * ) calloc(1, sizeof(FluxImageState)) : NULL;
 	if (!nd || !im) {
 		free(im);
-		return flux_factory_fail_node(info->ctx, info->store, node);
+		return flux_factory_failnode(info->ctx, info->store, node);
 	}
 	im->source                 = flux_str_dup(info->source);
 	im->stretch                = info->stretch;
@@ -417,18 +417,18 @@ XentNodeId flux_image_init(FluxImageDesc const *info) {
 	return node;
 }
 
-void flux_prop_image_source(FluxStore *store, XentNodeId id, char const *source) {
-	FluxNodeData *nd = flux_store_find(store, id);
+void flux_prop_imagesource(FluxStore *store, XentNodeId id, char const *source) {
+	FluxNodeRec *nd = flux_store_find(store, id);
 	if (!nd || nd->component_type != FLUX_CONTROL_IMAGE) return;
-	FluxImageData *im = ( FluxImageData * ) nd->component_data;
+	FluxImageState *im = ( FluxImageState * ) nd->component_data;
 	flux_str_replace(&im->source, source);
 	flux_image_bind(flux_store_ctx(store), id, im);
 }
 
-void flux_prop_image_nine(FluxStore *store, XentNodeId id, XtkPropertyId prop, float value) {
-	FluxNodeData *nd = flux_store_find(store, id);
+void flux_prop_imagenine(FluxStore *store, XentNodeId id, XtkPropertyId prop, float value) {
+	FluxNodeRec *nd = flux_store_find(store, id);
 	if (!nd || nd->component_type != FLUX_CONTROL_IMAGE) return;
-	XentInsets *n = &(( FluxImageData * ) nd->component_data)->nine;
+	XentInsets *n = &(( FluxImageState * ) nd->component_data)->nine;
 	switch (prop) {
 	case XTK_PROP_NINE_GRID_LEFT  : n->left = value; break;
 	case XTK_PROP_NINE_GRID_TOP   : n->top = value; break;
@@ -437,31 +437,31 @@ void flux_prop_image_nine(FluxStore *store, XentNodeId id, XtkPropertyId prop, f
 	}
 }
 
-void flux_prop_image_stretch(FluxStore *store, XentNodeId id, FluxImageStretch stretch) {
-	FluxNodeData *nd = flux_store_find(store, id);
+void flux_prop_imagestretch(FluxStore *store, XentNodeId id, FluxImageStretch stretch) {
+	FluxNodeRec *nd = flux_store_find(store, id);
 	if (!nd || nd->component_type != FLUX_CONTROL_IMAGE) return;
-	FluxImageData *im = ( FluxImageData * ) nd->component_data;
-	im->stretch       = stretch;
+	FluxImageState *im = ( FluxImageState * ) nd->component_data;
+	im->stretch        = stretch;
 	flux_image_bind(flux_store_ctx(store), id, im);
 }
 
 XentNodeId flux_scroll_init(FluxContainerDesc const *info) {
 	if (!info || !info->ctx || !info->store) return XENT_NODE_INVALID;
 
-	XentNodeId node = flux_factory_create_node(info->ctx, info->store, info->parent, FLUX_CONTROL_SCROLL);
+	XentNodeId node = flux_factory_createnode(info->ctx, info->store, info->parent, FLUX_CONTROL_SCROLL);
 	if (node == XENT_NODE_INVALID) return XENT_NODE_INVALID;
 
-	FluxNodeData   *nd = flux_store_find(info->store, node);
-	FluxScrollData *sd = nd ? ( FluxScrollData * ) calloc(1, sizeof(FluxScrollData)) : NULL;
+	FluxNodeRec     *nd = flux_store_find(info->store, node);
+	FluxScrollState *sd = nd ? ( FluxScrollState * ) calloc(1, sizeof(FluxScrollState)) : NULL;
 	if (!nd || !sd) {
 		free(sd);
-		return flux_factory_fail_node(info->ctx, info->store, node);
+		return flux_factory_failnode(info->ctx, info->store, node);
 	}
 	sd->h_vis                  = FLUX_SCROLL_AUTO;
 	sd->v_vis                  = FLUX_SCROLL_AUTO;
 
 	nd->component_data         = sd;
-	nd->destroy_component_data = flux_scroll_data_destroy;
+	nd->destroy_component_data = flux_scroll_datadestroy;
 
 	xent_setproto(info->ctx, node, XENT_PROTOCOL_FLEX);
 	xent_setflexdir(info->ctx, node, XENT_FLEX_COLUMN);
@@ -478,14 +478,14 @@ static XentSize info_badge_default_size(FluxInfoBadgeMode mode, int32_t value) {
 XentNodeId flux_badge_init(FluxInfoBadgeDesc const *info) {
 	if (!info || !info->ctx || !info->store) return XENT_NODE_INVALID;
 
-	XentNodeId node = flux_factory_create_node(info->ctx, info->store, info->parent, FLUX_CONTROL_INFO_BADGE);
+	XentNodeId node = flux_factory_createnode(info->ctx, info->store, info->parent, FLUX_CONTROL_INFO_BADGE);
 	if (node == XENT_NODE_INVALID) return XENT_NODE_INVALID;
 
-	FluxNodeData      *nd = flux_store_find(info->store, node);
-	FluxInfoBadgeData *bd = nd ? ( FluxInfoBadgeData * ) calloc(1, sizeof(FluxInfoBadgeData)) : NULL;
+	FluxNodeRec        *nd = flux_store_find(info->store, node);
+	FluxInfoBadgeState *bd = nd ? ( FluxInfoBadgeState * ) calloc(1, sizeof(FluxInfoBadgeState)) : NULL;
 	if (!nd || !bd) {
 		free(bd);
-		return flux_factory_fail_node(info->ctx, info->store, node);
+		return flux_factory_failnode(info->ctx, info->store, node);
 	}
 	bd->mode                   = info->mode;
 	bd->value                  = info->value;
@@ -498,11 +498,11 @@ XentNodeId flux_badge_init(FluxInfoBadgeDesc const *info) {
 }
 
 void flux_badge_configure(FluxStore *store, XentNodeId id, FluxInfoBadgeMode mode, int32_t value, char const *icon) {
-	FluxNodeData *nd = flux_store_find(store, id);
+	FluxNodeRec *nd = flux_store_find(store, id);
 	if (!nd || nd->component_type != FLUX_CONTROL_INFO_BADGE) return;
-	FluxInfoBadgeData *bd = ( FluxInfoBadgeData * ) nd->component_data;
-	bd->mode              = mode;
-	bd->value             = value;
+	FluxInfoBadgeState *bd = ( FluxInfoBadgeState * ) nd->component_data;
+	bd->mode               = mode;
+	bd->value              = value;
 	flux_str_replace(&bd->icon_name, icon);
 	xent_setsize(flux_store_ctx(store), id, info_badge_default_size(mode, value));
 }

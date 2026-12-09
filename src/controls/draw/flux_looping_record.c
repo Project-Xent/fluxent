@@ -25,8 +25,8 @@ static bool looping_rec_button(
 		bg = hovered && !pressed ? t->contrast.highlight : t->contrast.window;
 		fg = pressed ? t->contrast.highlight : hovered ? t->contrast.highlight_text : t->contrast.button_text;
 	}
-	if (!flux_rec_fill_rect(b, r, bg)) return false;
-	return flux_rec_glyph_wc(b, r, glyph, pressed ? LOOP_GLYPH_PRESSED : LOOP_GLYPH_SIZE, fg);
+	if (!flux_rec_fillrect(b, r, bg)) return false;
+	return flux_rec_glyphwc(b, r, glyph, pressed ? LOOP_GLYPH_PRESSED : LOOP_GLYPH_SIZE, fg);
 }
 
 XentDl *flux_looping_record(
@@ -36,12 +36,12 @@ XentDl *flux_looping_record(
 	if (!b) return NULL;
 	bool focus_ok = true;
 	if (state->focused && state->enabled)
-		focus_ok = flux_rec_focus_rect(b, flux_rec_theme(rc), bounds, FLUX_CORNER_RADIUS);
+		focus_ok = flux_rec_focusrect(b, flux_rec_theme(rc), bounds, FLUX_CORNER_RADIUS);
 	if (!focus_ok || !snap->u.looping.buttons_shown) return flux_rec_finish(b, focus_ok);
 
 	FluxThemeColors const *t    = flux_rec_theme(rc);
-	FluxRect               up   = flux_looping_up_rect(bounds);
-	FluxRect               down = flux_looping_down_rect(bounds);
+	FluxRect               up   = flux_looping_uprect(bounds);
+	FluxRect               down = flux_looping_downrect(bounds);
 	float                  hx   = state->hovered ? snap->hover_local_x : -1.0f;
 	float                  hy   = state->hovered ? snap->hover_local_y : -1.0f;
 
@@ -61,7 +61,7 @@ looping_item_label(XentDlBuilder *b, FluxRect const *content, FluxRenderSnap con
 	FluxRect r
 	  = {content->x + (left ? 9.0f : 0.0f), content->y + 3.0f, content->w - (left ? 9.0f : 0.0f), content->h - 9.0f};
 	XentTextStyle style = {.font_size = size, .font_weight = 400u, .h_align = left ? 0u : 1u, .v_align = 1u};
-	return flux_rec_text_ex(b, &r, snap->u.loop_item.label, &style, color);
+	return flux_rec_textex(b, &r, snap->u.loop_item.label, &style, color);
 }
 
 static bool looping_accent_text(
@@ -89,11 +89,11 @@ static bool looping_item_fill(
   FluxControlState const *state
 ) {
 	if (state->enabled && state->pressed)
-		return flux_rec_fill_rounded(b, root, FLUX_CORNER_RADIUS, t->subtle_fill_tertiary);
+		return flux_rec_fillrounded(b, root, FLUX_CORNER_RADIUS, t->subtle_fill_tertiary);
 	if (state->enabled && state->hovered && state->pointer_type == FLUX_POINTER_MOUSE)
-		return flux_rec_fill_rounded(b, root, FLUX_CORNER_RADIUS, t->subtle_fill_secondary);
+		return flux_rec_fillrounded(b, root, FLUX_CORNER_RADIUS, t->subtle_fill_secondary);
 	if (snap->u.loop_item.selected && !snap->u.loop_item.accent)
-		return flux_rec_fill_rounded(b, content, FLUX_CORNER_RADIUS, t->subtle_fill_secondary);
+		return flux_rec_fillrounded(b, content, FLUX_CORNER_RADIUS, t->subtle_fill_secondary);
 	return true;
 }
 
@@ -105,17 +105,17 @@ static bool looping_item_contrast(
 	bool      ok      = true;
 	FluxColor fg      = p->button_text;
 	if (snap->u.loop_item.selected) {
-		ok = flux_rec_fill_rect(b, content, p->highlight);
+		ok = flux_rec_fillrect(b, content, p->highlight);
 		fg = p->highlight_text;
 	}
 	else if (state->enabled && (state->pressed || hovered)) {
-		ok = flux_rec_fill_rounded(b, root, FLUX_CORNER_RADIUS, state->pressed ? p->window : p->highlight);
+		ok = flux_rec_fillrounded(b, root, FLUX_CORNER_RADIUS, state->pressed ? p->window : p->highlight);
 		fg = state->pressed ? p->highlight : p->highlight_text;
 	}
 	return ok && looping_item_label(b, content, snap, size, fg);
 }
 
-XentDl *flux_looping_item_record(
+XentDl *flux_looping_itemrecord(
   FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
 ) {
 	XentDlBuilder *b = xent_dl_begin();

@@ -31,7 +31,7 @@ static GalleryAsset const assets [] = {
   {L"frame.png",   frame,   sizeof(frame)  },
 };
 
-static wchar_t const kPrefix [] = L"FluxentGallery-";
+static wchar_t const kPrefix [] = L"FluXentGallery-";
 
 static bool          temp_dir(wchar_t out [MAX_PATH]) {
 	DWORD n = GetTempPathW(MAX_PATH, out);

@@ -17,14 +17,14 @@ static bool types_ensure(FluxHostState *R, uint32_t index) {
 	return true;
 }
 
-bool flux_host_types_set(FluxHostState *R, XentNodeId node, XtkCtrlId type) {
+bool flux_host_typesset(FluxHostState *R, XentNodeId node, XtkCtrlId type) {
 	uint32_t index = xent_node_index(node);
 	if (!types_ensure(R, index)) return false;
 	R->types [index] = type;
 	return true;
 }
 
-XtkCtrlId flux_host_types_get(FluxHostState const *R, XentNodeId node) {
+XtkCtrlId flux_host_typesget(FluxHostState const *R, XentNodeId node) {
 	uint32_t index = xent_node_index(node);
 	if (index >= R->types_cap) return XTK_CTRL_ID_INVALID;
 	return R->types [index];
@@ -45,13 +45,13 @@ static bool invalidate_ensure(FluxHostState *R, uint32_t index) {
 	return true;
 }
 
-bool flux_host_note_invalidate(FluxHostState *R, XtkCtrl control, uint32_t mask) {
+bool flux_host_noteinvalidate(FluxHostState *R, XtkCtrl control, uint32_t mask) {
 	if (!mask) return true;
 	if (control == XTK_CTRL_INVALID) {
 		R->pending_invalidation |= mask;
 		return true;
 	}
-	uint32_t index = xent_node_index(flux_host_as_node(control));
+	uint32_t index = xent_node_index(flux_host_asnode(control));
 	if (!invalidate_ensure(R, index)) return false;
 	R->invalidate [index]   |= mask;
 	R->pending_invalidation |= mask;
@@ -82,7 +82,7 @@ static bool grow_staged_invalidations(Prepare *P) {
 	return true;
 }
 
-bool flux_host_stage_invalidate(Prepare *P, XtkCtrl control, uint32_t mask) {
+bool flux_host_stageinvalidate(Prepare *P, XtkCtrl control, uint32_t mask) {
 	if (!mask) return true;
 	PendingInvalidation *old = staged_invalidation(P, control);
 	if (old) {
@@ -94,45 +94,45 @@ bool flux_host_stage_invalidate(Prepare *P, XtkCtrl control, uint32_t mask) {
 	return true;
 }
 
-bool flux_host_stage_prop_invalidation(Prepare *P, XtkCtrl control, XtkPropertyId id) {
+bool flux_host_stagepropinvalidation(Prepare *P, XtkCtrl control, XtkPropertyId id) {
 	XtkPropDesc const *prop = xtk_catalog_property(id);
-	return !prop || flux_host_stage_invalidate(P, control, prop->invalidates);
+	return !prop || flux_host_stageinvalidate(P, control, prop->invalidates);
 }
 
-bool flux_host_stage_lifecycle(Prepare *P, XtkCtrl control, bool create) {
-	XtkCtrlId          type = flux_host_types_get(P->R, flux_host_as_node(control));
+bool flux_host_stagelifecycle(Prepare *P, XtkCtrl control, bool create) {
+	XtkCtrlId          type = flux_host_typesget(P->R, flux_host_asnode(control));
 	XtkCtrlDesc const *desc = xtk_catalog_control(type);
 	if (!desc && P->R->comp) desc = xtk_comp_desc(P->R->comp, type);
 	if (!desc) return true;
-	return flux_host_stage_invalidate(P, control, create ? desc->create_invalidates : desc->destroy_invalidates);
+	return flux_host_stageinvalidate(P, control, create ? desc->create_invalidates : desc->destroy_invalidates);
 }
 
-bool flux_host_prepare_invalidations(Prepare *P) {
+bool flux_host_prepareinvalidations(Prepare *P) {
 	uint32_t max_index = 0u;
 	for (uint32_t i = 0; i < P->invalidation_count; i++) {
 		XtkCtrl control = P->invalidations [i].control;
 		if (control == XTK_CTRL_INVALID) continue;
-		uint32_t index = xent_node_index(flux_host_as_node(control));
+		uint32_t index = xent_node_index(flux_host_asnode(control));
 		if (index > max_index) max_index = index;
 	}
 	return max_index == 0u || invalidate_ensure(P->R, max_index);
 }
 
-void flux_host_publish_invalidations(Prepare *P) {
+void flux_host_publishinvalidations(Prepare *P) {
 	for (uint32_t i = 0; i < P->invalidation_count; i++) {
 		PendingInvalidation const *entry  = &P->invalidations [i];
 		P->R->pending_invalidation       |= entry->mask;
-		if (!flux_host_node_live(P->R, entry->control)) continue;
-		uint32_t index            = xent_node_index(flux_host_as_node(entry->control));
+		if (!flux_host_nodelive(P->R, entry->control)) continue;
+		uint32_t index            = xent_node_index(flux_host_asnode(entry->control));
 		P->R->invalidate [index] |= entry->mask;
 	}
 }
 
 static void purge_sidecar_node(FluxHostState *R, XtkCtrl control) {
 	if (R->comp) xtk_comp_dropinst(R->comp, control);
-	flux_host_clear_props(R, control);
-	flux_host_clear_subs(R, control);
-	uint32_t index = xent_node_index(flux_host_as_node(control));
+	flux_host_clearprops(R, control);
+	flux_host_clearsubs(R, control);
+	uint32_t index = xent_node_index(flux_host_asnode(control));
 	if (index < R->invalidate_cap) R->invalidate [index] = 0u;
 }
 
@@ -140,79 +140,79 @@ static void purge_subtree_walk(FluxHostState *R, XentNodeId node) {
 	for (XentNodeId child = xent_node_first(R->ctx, node); child != XENT_NODE_INVALID;
 	  child               = xent_node_next(R->ctx, child))
 		purge_subtree_walk(R, child);
-	purge_sidecar_node(R, flux_host_as_control(node));
+	purge_sidecar_node(R, flux_host_ascontrol(node));
 }
 
-void flux_host_purge_sidecar(FluxHostState *R, XentNodeId root) { purge_subtree_walk(R, root); }
+void flux_host_purgesidecar(FluxHostState *R, XentNodeId root) { purge_subtree_walk(R, root); }
 
-bool flux_host_is_live(XtkHost const *host, XtkCtrl control) {
-	FluxHostState const *R = flux_host_state_c(host);
-	return R && flux_host_node_live(R, control);
+bool flux_host_live(XtkHost const *host, XtkCtrl control) {
+	FluxHostState const *R = flux_host_statec(host);
+	return R && flux_host_nodelive(R, control);
 }
 
 uint64_t flux_host_revision(XtkHost const *host) {
-	FluxHostState const *R = flux_host_state_c(host);
+	FluxHostState const *R = flux_host_statec(host);
 	return R ? R->revision : 0u;
 }
 
-XtkCtrl flux_host_scene_root(XtkHost const *host) {
-	FluxHostState const *R = flux_host_state_c(host);
-	return R ? flux_host_as_control(R->root) : XTK_CTRL_INVALID;
+XtkCtrl flux_host_sceneroot(XtkHost const *host) {
+	FluxHostState const *R = flux_host_statec(host);
+	return R ? flux_host_ascontrol(R->root) : XTK_CTRL_INVALID;
 }
 
-XtkCtrlId flux_host_control_type(XtkHost const *host, XtkCtrl control) {
-	FluxHostState const *R = flux_host_state_c(host);
-	if (!R || !flux_host_node_live(R, control)) return XTK_CTRL_ID_INVALID;
-	return flux_host_types_get(R, flux_host_as_node(control));
+XtkCtrlId flux_host_controltype(XtkHost const *host, XtkCtrl control) {
+	FluxHostState const *R = flux_host_statec(host);
+	if (!R || !flux_host_nodelive(R, control)) return XTK_CTRL_ID_INVALID;
+	return flux_host_typesget(R, flux_host_asnode(control));
 }
 
 XtkCtrl flux_host_parent(XtkHost const *host, XtkCtrl control) {
-	FluxHostState const *R = flux_host_state_c(host);
-	if (!R || !flux_host_node_live(R, control)) return XTK_CTRL_INVALID;
-	return flux_host_as_control(xent_node_parent(R->ctx, flux_host_as_node(control)));
+	FluxHostState const *R = flux_host_statec(host);
+	if (!R || !flux_host_nodelive(R, control)) return XTK_CTRL_INVALID;
+	return flux_host_ascontrol(xent_node_parent(R->ctx, flux_host_asnode(control)));
 }
 
-XtkCtrl flux_host_first_child(XtkHost const *host, XtkCtrl control) {
-	FluxHostState const *R = flux_host_state_c(host);
-	if (!R || !flux_host_node_live(R, control)) return XTK_CTRL_INVALID;
-	return flux_host_as_control(xent_node_first(R->ctx, flux_host_as_node(control)));
+XtkCtrl flux_host_firstchild(XtkHost const *host, XtkCtrl control) {
+	FluxHostState const *R = flux_host_statec(host);
+	if (!R || !flux_host_nodelive(R, control)) return XTK_CTRL_INVALID;
+	return flux_host_ascontrol(xent_node_first(R->ctx, flux_host_asnode(control)));
 }
 
-XtkCtrl flux_host_next_sibling(XtkHost const *host, XtkCtrl control) {
-	FluxHostState const *R = flux_host_state_c(host);
-	if (!R || !flux_host_node_live(R, control)) return XTK_CTRL_INVALID;
-	return flux_host_as_control(xent_node_next(R->ctx, flux_host_as_node(control)));
+XtkCtrl flux_host_nextsibling(XtkHost const *host, XtkCtrl control) {
+	FluxHostState const *R = flux_host_statec(host);
+	if (!R || !flux_host_nodelive(R, control)) return XTK_CTRL_INVALID;
+	return flux_host_ascontrol(xent_node_next(R->ctx, flux_host_asnode(control)));
 }
 
 XtkCtrlDesc const *flux_host_descriptor(XtkHost const *host, XtkCtrlId type) {
 	XtkCtrlDesc const *d = xtk_catalog_control(type);
 	if (d) return d;
-	FluxHostState const *R = flux_host_state_c(host);
+	FluxHostState const *R = flux_host_statec(host);
 	return R && R->comp ? xtk_comp_desc(R->comp, type) : NULL;
 }
 
-bool flux_host_res_valid(XtkHost const *host, XtkResource resource, XtkResourceTypeId type) {
+bool flux_host_resvalid(XtkHost const *host, XtkResource resource, XtkResourceTypeId type) {
 	( void ) host;
 	( void ) type;
 	return resource != XTK_RESOURCE_INVALID;
 }
 
-bool flux_host_resource_retain(XtkHost *host, XtkResource resource, XtkResourceTypeId type) {
+bool flux_host_resourceretain(XtkHost *host, XtkResource resource, XtkResourceTypeId type) {
 	( void ) host;
 	( void ) type;
 	return resource != XTK_RESOURCE_INVALID;
 }
 
-void flux_host_resource_release(XtkHost *host, XtkResource resource, XtkResourceTypeId type) {
+void flux_host_resourcerelease(XtkHost *host, XtkResource resource, XtkResourceTypeId type) {
 	( void ) host;
 	( void ) resource;
 	( void ) type;
 }
 
 uint32_t flux_host_invalidation(XtkHost const *host, XtkCtrl control) {
-	FluxHostState const *R = flux_host_state_c(host);
-	if (!R || !flux_host_node_live(R, control)) return XTK_INVALIDATE_NONE;
-	uint32_t index = xent_node_index(flux_host_as_node(control));
+	FluxHostState const *R = flux_host_statec(host);
+	if (!R || !flux_host_nodelive(R, control)) return XTK_INVALIDATE_NONE;
+	uint32_t index = xent_node_index(flux_host_asnode(control));
 	if (index >= R->invalidate_cap) return XTK_INVALIDATE_NONE;
 	return R->invalidate [index];
 }
@@ -244,9 +244,9 @@ XtkHost *flux_host_create(void) {
 	if (!R->ctx || !R->comp) return create_failed(R);
 	R->store = flux_store_create(64);
 	if (!R->store || !flux_store_bind(R->store, R->ctx)) return create_failed(R);
-	R->root = flux_factory_create_node(R->ctx, R->store, XENT_NODE_INVALID, FLUX_CONTROL_CONTAINER);
+	R->root = flux_factory_createnode(R->ctx, R->store, XENT_NODE_INVALID, FLUX_CONTROL_CONTAINER);
 	if (R->root == XENT_NODE_INVALID) return create_failed(R);
-	if (!flux_host_types_set(R, R->root, XTK_CTRL_CONTAINER)) return create_failed(R);
+	if (!flux_host_typesset(R, R->root, XTK_CTRL_CONTAINER)) return create_failed(R);
 	R->owns_tree = true;
 	R->host.vt   = &flux_host_vtable;
 	R->host.impl = R;
@@ -254,7 +254,7 @@ XtkHost *flux_host_create(void) {
 	R->next_sub  = 0u;
 	flux_store_sethost(R->store, &R->host);
 	XtkCtrlDesc const *root_desc = xtk_catalog_control(XTK_CTRL_CONTAINER);
-	if (!root_desc || !flux_host_note_invalidate(R, flux_host_as_control(R->root), root_desc->create_invalidates))
+	if (!root_desc || !flux_host_noteinvalidate(R, flux_host_ascontrol(R->root), root_desc->create_invalidates))
 		return create_failed(R);
 	return &R->host;
 }
@@ -273,7 +273,7 @@ XtkHost *flux_host_adopt(XentCtx *ctx, FluxStore *store, XentNodeId root) {
 	R->store     = store;
 	R->root      = root;
 	R->owns_tree = false;
-	if (!flux_host_types_set(R, root, XTK_CTRL_CONTAINER)) {
+	if (!flux_host_typesset(R, root, XTK_CTRL_CONTAINER)) {
 		xtk_comp_destroy(R->comp);
 		xtk_alloc_free(R);
 		return NULL;
@@ -310,7 +310,7 @@ void flux_host_destroy(XtkHost *host) {
 	FluxHostState *R = flux_host_state(host);
 	if (!R) return;
 	for (uint32_t i = 0; i < R->prop_cap; i++)
-		if (R->props [i].live) flux_host_value_clear(&R->props [i].value);
+		if (R->props [i].live) flux_host_valueclear(&R->props [i].value);
 	xtk_alloc_free(R->props);
 	xtk_alloc_free(R->subs);
 	xtk_alloc_free(R->types);
@@ -349,17 +349,17 @@ XtkHostVtable const flux_host_vtable = {
   .prepare     = flux_host_prepare,
   .commit      = flux_host_commit,
   .abort       = flux_host_abort,
-  .live        = flux_host_is_live,
+  .live        = flux_host_live,
   .revision    = flux_host_revision,
-  .root        = flux_host_scene_root,
-  .type        = flux_host_control_type,
+  .root        = flux_host_sceneroot,
+  .type        = flux_host_controltype,
   .parent      = flux_host_parent,
-  .first       = flux_host_first_child,
-  .next        = flux_host_next_sibling,
+  .first       = flux_host_firstchild,
+  .next        = flux_host_nextsibling,
   .desc        = flux_host_descriptor,
-  .prop        = flux_host_get_property,
-  .res_valid   = flux_host_res_valid,
-  .res_retain  = flux_host_resource_retain,
-  .res_release = flux_host_resource_release,
+  .prop        = flux_host_property,
+  .res_valid   = flux_host_resvalid,
+  .res_retain  = flux_host_resourceretain,
+  .res_release = flux_host_resourcerelease,
   .dispatch    = flux_host_dispatch,
 };

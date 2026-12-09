@@ -6,7 +6,7 @@
 #include "a11y/flux_uia_app.h"
 #include "a11y/flux_uia_ids.h"
 #include "controls/flux_control_uia.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 
 #include <float.h>
 #include <math.h>
@@ -18,26 +18,26 @@ static bool tb_is_field(FluxControlType type) {
 	return type == FLUX_CONTROL_TEXT_INPUT || type == FLUX_CONTROL_PASSWORD_BOX || type == FLUX_CONTROL_NUMBER_BOX;
 }
 
-static FluxTextBoxInputData *tb_uia_data(FluxStore *store, XentNodeId node) {
-	FluxNodeData *nd = flux_store_find(store, node);
+static FluxTextBoxInputState *tb_uia_data(FluxStore *store, XentNodeId node) {
+	FluxNodeRec *nd = flux_store_find(store, node);
 	bool ok = nd && (nd->component_type == FLUX_CONTROL_TEXT_INPUT || nd->component_type == FLUX_CONTROL_NUMBER_BOX);
-	return ok ? ( FluxTextBoxInputData * ) nd->component_data : NULL;
+	return ok ? ( FluxTextBoxInputState * ) nd->component_data : NULL;
 }
 
-void flux_textbox_uia_name(FluxStore *store, XentNodeId node, char *out, size_t size) {
+void flux_textbox_uianame(FluxStore *store, XentNodeId node, char *out, size_t size) {
 	if (!out || size == 0) return;
 	out [0] = '\0';
-	flux_suggest_uia_boxname(store, node, out, size);
+	flux_suggest_uiaboxname(store, node, out, size);
 	if (out [0]) return;
-	FluxNodeData *nd = flux_store_find(store, node);
+	FluxNodeRec *nd = flux_store_find(store, node);
 	if (!nd || !tb_is_field(nd->component_type) || !nd->component_data) return;
-	char const *placeholder = (( FluxTextBoxInputData * ) nd->component_data)->base.placeholder;
+	char const *placeholder = (( FluxTextBoxInputState * ) nd->component_data)->base.placeholder;
 	if (placeholder && placeholder [0]) snprintf(out, size, "%s", placeholder);
 }
 
-bool flux_textbox_uia_view(FluxStore *store, XentNodeId node, FluxUiaTextView *out) {
-	FluxTextBoxInputData *tb   = tb_uia_data(store, node);
-	XentRect              rect = {0};
+bool flux_textbox_uiaview(FluxStore *store, XentNodeId node, FluxUiaTextView *out) {
+	FluxTextBoxInputState *tb   = tb_uia_data(store, node);
+	XentRect               rect = {0};
 	if (!tb) return false;
 	xent_layout_rect(tb->ctx, node, &rect);
 	float visible = tb_text_max_w(tb, flux_node_type(store, node));
@@ -60,8 +60,8 @@ bool flux_textbox_uia_view(FluxStore *store, XentNodeId node, FluxUiaTextView *o
 	return true;
 }
 
-void flux_textbox_uia_select(FluxStore *store, XentNodeId node, uint32_t start, uint32_t end) {
-	FluxTextBoxInputData *tb = tb_uia_data(store, node);
+void flux_textbox_uiaselect(FluxStore *store, XentNodeId node, uint32_t start, uint32_t end) {
+	FluxTextBoxInputState *tb = tb_uia_data(store, node);
 	if (!tb) return;
 	tb->caret_column_held    = false;
 	tb->base.selection_start = start;
@@ -70,8 +70,8 @@ void flux_textbox_uia_select(FluxStore *store, XentNodeId node, uint32_t start, 
 	tb_update_scroll(tb);
 }
 
-void flux_textbox_uia_reveal(FluxStore *store, XentNodeId node, uint32_t start, uint32_t end) {
-	FluxTextBoxInputData *tb = tb_uia_data(store, node);
+void flux_textbox_uiareveal(FluxStore *store, XentNodeId node, uint32_t start, uint32_t end) {
+	FluxTextBoxInputState *tb = tb_uia_data(store, node);
 	if (!tb) return;
 	uint32_t cursor          = tb->base.cursor_position;
 	tb->base.cursor_position = end;
@@ -81,19 +81,19 @@ void flux_textbox_uia_reveal(FluxStore *store, XentNodeId node, uint32_t start, 
 	tb->base.cursor_position = cursor;
 }
 
-static FluxTextBoxInputData *nb_uia_data(FluxStore *store, XentNodeId node) {
-	FluxTextBoxInputData *tb = tb_uia_data(store, node);
+static FluxTextBoxInputState *nb_uia_data(FluxStore *store, XentNodeId node) {
+	FluxTextBoxInputState *tb = tb_uia_data(store, node);
 	return tb && tb->nb ? tb : NULL;
 }
 
 static bool nb_uia_spin(FluxStore *store, XentNodeId node) { return xent_sem_expanded(flux_store_ctx(store), node); }
 
-int         flux_number_uia_heads(FluxStore *store, XentNodeId node) {
+int         flux_number_uiaheads(FluxStore *store, XentNodeId node) {
 	if (!nb_uia_data(store, node)) return 0;
 	return nb_uia_spin(store, node) ? 3 : 1;
 }
 
-int flux_number_uia_kind(FluxStore *store, XentNodeId node, int sub, unsigned *patterns) {
+int flux_number_uiakind(FluxStore *store, XentNodeId node, int sub, unsigned *patterns) {
 	( void ) store;
 	( void ) node;
 	bool edit = sub == FLUX_UIA_SUB_HEAD;
@@ -101,7 +101,7 @@ int flux_number_uia_kind(FluxStore *store, XentNodeId node, int sub, unsigned *p
 	return edit ? FLUX_UIA_EDIT : FLUX_UIA_BUTTON;
 }
 
-bool flux_number_uia_rect(FluxStore *store, XentNodeId node, int sub, XentRect *rect) {
+bool flux_number_uiarect(FluxStore *store, XentNodeId node, int sub, XentRect *rect) {
 	XentRect r = *rect;
 	float    x = r.x + r.w - FLUX_NUMBER_BOX_SPIN_W;
 	if (sub == FLUX_UIA_SUB_HEAD + 1) {
@@ -145,7 +145,7 @@ static char const *nb_uia_label(FluxStore *store, XentNodeId node) {
 }
 
 static void nb_uia_editor_name(FluxStore *store, XentNodeId node, char *out, size_t size) {
-	FluxTextBoxInputData *tb = nb_uia_data(store, node);
+	FluxTextBoxInputState *tb = nb_uia_data(store, node);
 	if (!tb) return;
 	char const *label = nb_uia_label(store, node);
 	if (!label || !label [0]) {
@@ -157,40 +157,40 @@ static void nb_uia_editor_name(FluxStore *store, XentNodeId node, char *out, siz
 	nb_uia_bound(out, size, "Maximum", tb->nb->maximum, DBL_MAX);
 }
 
-void flux_number_uia_name(FluxStore *store, XentNodeId node, int sub, char *out, size_t size) {
+void flux_number_uianame(FluxStore *store, XentNodeId node, int sub, char *out, size_t size) {
 	if (sub == FLUX_UIA_SUB_HEAD + 1) snprintf(out, size, "Increase");
 	if (sub == FLUX_UIA_SUB_HEAD + 2) snprintf(out, size, "Decrease");
 	if (sub == FLUX_UIA_SUB_HEAD) nb_uia_editor_name(store, node, out, size);
 }
 
-bool flux_number_uia_focused(FluxStore *store, XentNodeId node, int sub) {
+bool flux_number_uiafocused(FluxStore *store, XentNodeId node, int sub) {
 	( void ) store;
 	( void ) node;
 	return sub == FLUX_UIA_SUB_HEAD;
 }
 
-bool flux_number_uia_enabled(FluxStore *store, XentNodeId node, int sub) {
-	FluxTextBoxInputData *tb = nb_uia_data(store, node);
+bool flux_number_uiaenabled(FluxStore *store, XentNodeId node, int sub) {
+	FluxTextBoxInputState *tb = nb_uia_data(store, node);
 	if (!tb || !xent_sem_enabled(flux_store_ctx(store), node)) return false;
 	if (sub == FLUX_UIA_SUB_HEAD) return true;
 	return nb_spin_enabled(tb->nb, sub == FLUX_UIA_SUB_HEAD + 1);
 }
 
-bool flux_number_uia_invoke(FluxStore *store, XentNodeId node, int sub) {
-	FluxTextBoxInputData *tb = nb_uia_data(store, node);
-	if (!tb || sub == FLUX_UIA_SUB_HEAD || !flux_number_uia_enabled(store, node, sub)) return false;
+bool flux_number_uiainvoke(FluxStore *store, XentNodeId node, int sub) {
+	FluxTextBoxInputState *tb = nb_uia_data(store, node);
+	if (!tb || sub == FLUX_UIA_SUB_HEAD || !flux_number_uiaenabled(store, node, sub)) return false;
 	flux_uia_note(store, node, sub, FLUX_UIA_EVT_INVOKED);
 	nb_step_value(tb, sub == FLUX_UIA_SUB_HEAD + 1 ? tb->nb->small_change : -tb->nb->small_change);
 	return true;
 }
 
-void flux_number_uia_settext(FluxStore *store, XentNodeId node, char const *text) {
-	FluxTextBoxInputData *tb = nb_uia_data(store, node);
+void flux_number_uiasettext(FluxStore *store, XentNodeId node, char const *text) {
+	FluxTextBoxInputState *tb = nb_uia_data(store, node);
 	if (tb) tb_replace_text(tb, text);
 }
 
-void flux_number_uia_steps(FluxStore *store, XentNodeId node, double *small_step, double *large_step) {
-	FluxTextBoxInputData *tb = nb_uia_data(store, node);
+void flux_number_uiasteps(FluxStore *store, XentNodeId node, double *small_step, double *large_step) {
+	FluxTextBoxInputState *tb = nb_uia_data(store, node);
 	if (!tb) return;
 	*small_step = tb->nb->small_change;
 	*large_step = tb->nb->large_change;

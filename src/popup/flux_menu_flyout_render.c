@@ -1,7 +1,7 @@
 #include "flux_menu_internal.h"
 #include "controls/draw/flux_control_record_internal.h"
 #include "render/flux_icon.h"
-#include "render/flux_render_snapshot.h"
+#include "render/flux_render_snap.h"
 
 #include <string.h>
 
@@ -151,9 +151,9 @@ static bool rec_menu_text(MenuRecContext const *dc, MenuTextDraw const *draw) {
 	  .v_align     = draw->valign,
 	  .flags
 	  = ( uint8_t ) ((draw->icon_font ? XENT_DL_TEXT_ICON : 0u) | (draw->mirrorable ? XENT_DL_TEXT_MIRRORABLE : 0u)),
-	  .font_family = draw->icon_font ? flux_icon_font_family() : NULL,
+	  .font_family = draw->icon_font ? flux_icon_fontfamily() : NULL,
 	};
-	return flux_rec_text_ex(dc->b, draw->box, draw->text, &style, draw->color);
+	return flux_rec_textex(dc->b, draw->box, draw->text, &style, draw->color);
 }
 
 static bool menu_item_submenu_open(FluxMenu *m, StoredItem const *it, int index) {
@@ -208,12 +208,12 @@ static bool menu_rec_focus_ring(MenuRecContext const *dc, FluxRect const *ir) {
 	float const inner_w    = 1.0f;
 	float       oh         = outer_w * 0.5f;
 	FluxRect    outer_rect = {ir->x + oh, ir->y + oh, ir->w - outer_w, ir->h - outer_w};
-	bool     ok  = flux_rec_stroke_rounded(dc->b, &outer_rect, FLUX_MENU_ITEM_CORNER, dc->colors->focus_outer, outer_w);
+	bool     ok  = flux_rec_strokerounded(dc->b, &outer_rect, FLUX_MENU_ITEM_CORNER, dc->colors->focus_outer, outer_w);
 	float    ins = outer_w + inner_w * 0.5f;
 	FluxRect inner_rect = {ir->x + ins, ir->y + ins, ir->w - 2.0f * ins, ir->h - 2.0f * ins};
 	float    inner_r    = FLUX_MENU_ITEM_CORNER - outer_w;
 	if (inner_r < 0.0f) inner_r = 0.0f;
-	return ok && flux_rec_stroke_rounded(dc->b, &inner_rect, inner_r, dc->colors->focus_inner, inner_w);
+	return ok && flux_rec_strokerounded(dc->b, &inner_rect, inner_r, dc->colors->focus_inner, inner_w);
 }
 
 static float menu_rec_toggle_marker(
@@ -322,7 +322,7 @@ breadcrumb_rec_item(MenuRecContext const *dc, StoredItem const *it, FluxRect con
 	FluxColor    ink   = breadcrumb_row_ink(dc->colors, it, state);
 	MenuTextDraw draw  = {it->label, &label, FLUX_MENU_ITEM_FONT_SIZE, ink, 0u, 1u};
 	FluxRect     focus = {row.x + 3.0f, row.y + 3.0f, row.w - 6.0f, row.h - 6.0f};
-	return (flux_color_af(fill) <= 0.0f || flux_rec_fill_rounded(dc->b, &row, FLUX_MENU_ITEM_CORNER, fill))
+	return (flux_color_af(fill) <= 0.0f || flux_rec_fillrounded(dc->b, &row, FLUX_MENU_ITEM_CORNER, fill))
 	    && rec_menu_text(dc, &draw)
 	    && (!state.focused_kb || !it->enabled || menu_rec_focus_ring(dc, &focus));
 }
@@ -340,7 +340,7 @@ static bool menu_rec_item(MenuRecContext const *dc, int index, FluxRect const *s
 	bool            ok      = true;
 
 	if (flux_color_af(palette.bg_fill) > 0.0f)
-		ok = flux_rec_fill_rounded(dc->b, &ir, FLUX_MENU_ITEM_CORNER, palette.bg_fill);
+		ok = flux_rec_fillrounded(dc->b, &ir, FLUX_MENU_ITEM_CORNER, palette.bg_fill);
 	if (ok && state.focused_kb && it->enabled) ok = menu_rec_focus_ring(dc, &ir);
 	text_x                    = menu_rec_toggle_marker(dc, it, &ir, palette.fg_text, text_x, &ok);
 	text_x                    = menu_rec_icon_glyph(dc, it, &ir, palette.fg_text, text_x, &ok);
@@ -381,11 +381,11 @@ XentDl *flux_menupresenter_record(
 		XentAffine2 scale = {1.0f, 0.0f, 0.0f, 0.0f, tr.border_scale_y, cy * (1.0f - tr.border_scale_y)};
 		ok                = xent_dl_pushtransform(b, scale);
 	}
-	ok              = ok && flux_rec_fill_rounded(b, bounds, FLUX_MENU_PRESENTER_CORNER, c.presenter_bg);
+	ok              = ok && flux_rec_fillrounded(b, bounds, FLUX_MENU_PRESENTER_CORNER, c.presenter_bg);
 	float    stroke = c.contrast.active ? 2.0f : FLUX_MENU_PRESENTER_BORDER;
 	float    h      = stroke * 0.5f;
 	FluxRect in     = {bounds->x + h, bounds->y + h, bounds->w - h * 2.0f, bounds->h - h * 2.0f};
-	ok              = ok && flux_rec_stroke_rounded(b, &in, FLUX_MENU_PRESENTER_CORNER, c.presenter_border, stroke);
+	ok              = ok && flux_rec_strokerounded(b, &in, FLUX_MENU_PRESENTER_CORNER, c.presenter_border, stroke);
 	if (tr.active) ok = xent_dl_poptransform(b) && ok;
 	return flux_rec_finish(b, ok);
 }

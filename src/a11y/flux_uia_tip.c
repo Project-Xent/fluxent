@@ -99,7 +99,7 @@ static HRESULT STDMETHODCALLTYPE tip_get_host(IRawElementProviderSimple *p, IRaw
 static IRawElementProviderSimpleVtbl const tip_vtbl
   = {tip_qi, tip_addref, tip_release, tip_get_options, tip_get_pattern, tip_get_property, tip_get_host};
 
-FluxUiaTip *flux_uia_tip_create(void) {
+FluxUiaTip *flux_uiatip_create(void) {
 	FluxUiaTip *self = ( FluxUiaTip * ) calloc(1, sizeof(*self));
 	if (!self) return NULL;
 	self->lpVtbl = &tip_vtbl;
@@ -107,13 +107,13 @@ FluxUiaTip *flux_uia_tip_create(void) {
 	return self;
 }
 
-void flux_uia_tip_release(FluxUiaTip *tip) {
+void flux_uiatip_release(FluxUiaTip *tip) {
 	if (!tip) return;
 	UiaDisconnectProvider(( IRawElementProviderSimple * ) tip);
 	tip_release(( IRawElementProviderSimple * ) tip);
 }
 
-void flux_uia_tip_update(FluxUiaTip *tip, HWND hwnd, char const *text) {
+void flux_uiatip_update(FluxUiaTip *tip, HWND hwnd, char const *text) {
 	if (!tip) return;
 	tip->hwnd = hwnd;
 	SysFreeString(tip->name);
@@ -124,14 +124,14 @@ void flux_uia_tip_update(FluxUiaTip *tip, HWND hwnd, char const *text) {
 	if (tip->name) MultiByteToWideChar(CP_UTF8, 0, text, -1, tip->name, wlen);
 }
 
-LRESULT flux_uia_tip_object(void *ctx, HWND hwnd, WPARAM wp, LPARAM lp) {
+LRESULT flux_uiatip_object(void *ctx, HWND hwnd, WPARAM wp, LPARAM lp) {
 	FluxUiaTip *tip = ( FluxUiaTip * ) ctx;
 	if (!tip || lp != ( LPARAM ) UiaRootObjectId) return 0;
 	tip->hwnd = hwnd;
 	return UiaReturnRawElementProvider(hwnd, wp, lp, ( IRawElementProviderSimple * ) tip);
 }
 
-void flux_uia_tip_raise(FluxUiaTip *tip, bool opened) {
+void flux_uiatip_raise(FluxUiaTip *tip, bool opened) {
 	if (!tip || !tip->hwnd || !UiaClientsAreListening()) return;
 	UiaRaiseAutomationEvent(( IRawElementProviderSimple * ) tip, opened ? TIP_EVENT_OPENED : TIP_EVENT_CLOSED);
 }

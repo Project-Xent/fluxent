@@ -1,8 +1,8 @@
 #include "popup/flux_popup_tree.h"
 #include "controls/flux_module.h"
 #include "runtime/flux_time.h"
-#include "store/flux_node_data.h"
-#include "controls/data/flux_scroll_data.h"
+#include "store/flux_node_rec.h"
+#include "controls/state/flux_scroll_state.h"
 #include "input/flux_input_internal.h"
 #include "window/flux_window_internal.h"
 
@@ -21,16 +21,16 @@ struct FluxPopupTree {
 	int64_t          last_frame;
 };
 
-void flux_popup_tree_destroy(FluxPopupTree *tree) {
+void flux_popup_treedestroy(FluxPopupTree *tree) {
 	if (!tree) return;
 	flux_engine_destroy(tree->engine);
-	flux_render_cache_destroy(tree->cache);
+	flux_rcache_destroy(tree->cache);
 	flux_text_destroy(tree->text);
 	flux_theme_destroy(tree->theme);
 	free(tree);
 }
 
-FluxPopupTree *flux_popup_tree_create(FluxWindow *owner, XentCtx *ctx, FluxStore *store, XentNodeId root) {
+FluxPopupTree *flux_popup_treecreate(FluxWindow *owner, XentCtx *ctx, FluxStore *store, XentNodeId root) {
 	FluxPopupTree *tree = calloc(1, sizeof(*tree));
 	if (!tree) return NULL;
 	tree->owner  = owner;
@@ -38,24 +38,24 @@ FluxPopupTree *flux_popup_tree_create(FluxWindow *owner, XentCtx *ctx, FluxStore
 	tree->store  = store;
 	tree->root   = root;
 	tree->engine = flux_engine_create(store);
-	tree->cache  = flux_render_cache_create(1024);
+	tree->cache  = flux_rcache_create(1024);
 	tree->text   = flux_window_text(owner);
 	if (tree->text) flux_text_retain(tree->text);
 	else tree->text = flux_text_create();
 	tree->theme = flux_theme_create();
 	if (!tree->engine || !tree->cache || !tree->text || !tree->theme) {
-		flux_popup_tree_destroy(tree);
+		flux_popup_treedestroy(tree);
 		return NULL;
 	}
 	flux_engine_bind(tree->engine, NULL);
 	return tree;
 }
 
-static bool popup_tree_wheeling(FluxNodeData const *nd) {
+static bool popup_tree_wheeling(FluxNodeRec const *nd) {
 	return nd
 	    && nd->component_type == FLUX_CONTROL_SCROLL
 	    && nd->component_data
-	    && (( FluxScrollData const * ) nd->component_data)->wheel_active;
+	    && (( FluxScrollState const * ) nd->component_data)->wheel_active;
 }
 
 static bool popup_node_under_root(XentCtx const *ctx, XentNodeId node, XentNodeId root) {
@@ -67,8 +67,8 @@ static bool popup_node_under_root(XentCtx const *ctx, XentNodeId node, XentNodeI
 }
 
 static bool popup_sync_one(FluxPopupTree *tree, XentNodeId node) {
-	FluxNodeData *nd = flux_store_find(tree->store, node);
-	bool          synced
+	FluxNodeRec *nd = flux_store_find(tree->store, node);
+	bool         synced
 	  = nd
 	 && (nd->component_type == FLUX_CONTROL_LOOPING_SELECTOR || nd->component_type == FLUX_CONTROL_SCROLL || nd->component_type == FLUX_CONTROL_PROGRESS);
 	FluxControlModule const *m = synced ? flux_module_get(nd->component_type) : NULL;
@@ -105,7 +105,7 @@ static FluxThemeColors popup_tree_colors(FluxPopupTree *tree, FluxPopup *popup) 
 	return colors;
 }
 
-bool flux_popup_tree_paint(
+bool flux_popup_treepaint(
   FluxPopupTree *tree, FluxPopup *popup, FluxRenderCtx const *surface, double *out_next_redraw
 ) {
 	if (out_next_redraw) *out_next_redraw = 0.0;
@@ -114,7 +114,7 @@ bool flux_popup_tree_paint(
 	if (!xent_layout_rect(tree->ctx, tree->root, &box)) return false;
 	xent_layout(tree->ctx, tree->root, box.w, box.h);
 	bool syncing = popup_tree_sync(tree, tree->root);
-	if (xent_has_layout_dirty(tree->ctx, tree->root)) xent_layout(tree->ctx, tree->root, box.w, box.h);
+	if (xent_layout_dirty(tree->ctx, tree->root)) xent_layout(tree->ctx, tree->root, box.w, box.h);
 	flux_engine_collect(tree->engine, tree->ctx, tree->root);
 
 	int64_t         now    = flux_perf_now();
@@ -136,7 +136,7 @@ bool flux_popup_tree_paint(
 	flux_engine_execute(tree->engine, &rc);
 	FluxInput     *input = flux_store_input(tree->store);
 	FluxUiaContext info  = {tree->ctx, tree->root, flux_popup_hwnd(popup), tree->store, tree->text};
-	if (input) flux_access_keys_paint(&input->access_keys, &info, input, &rc);
+	if (input) flux_accesskeys_paint(&input->access_keys, &info, input, &rc);
 	if (out_next_redraw) *out_next_redraw = next_redraw;
 	return animating || syncing;
 }

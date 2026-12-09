@@ -42,6 +42,7 @@ XtkEl *page_progress(XtkUi *ui, Model const *m);
 XtkEl *page_tooltip(XtkUi *ui, Model const *m);
 XtkEl *page_image(XtkUi *ui, Model const *m);
 XtkEl *page_person_picture(XtkUi *ui, Model const *m);
+XtkEl *page_shapes(XtkUi *ui, Model const *m);
 XtkEl *page_pager(XtkUi *ui, Model const *m);
 XtkEl *page_split_view(XtkUi *ui, Model const *m);
 XtkEl *page_navigation_view(XtkUi *ui, Model const *m);

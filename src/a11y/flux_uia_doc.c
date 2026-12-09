@@ -1,5 +1,5 @@
 #include "a11y/flux_uia_doc.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -18,7 +18,7 @@
 #define DOC_DEFAULT_FONT       L"Segoe UI Variable"
 
 static bool doc_wide(UiaDoc *doc) {
-	doc->has_wide = flux_wide_buffer_from_utf8(&doc->wide, doc->view.text);
+	doc->has_wide = flux_wide_bufferfromutf8(&doc->wide, doc->view.text);
 	doc->len      = doc->has_wide && doc->wide.len > 0 ? ( uint32_t ) doc->wide.len : 0u;
 	return doc->has_wide;
 }
@@ -32,7 +32,7 @@ static void doc_clamp_lines(UiaDoc *doc) {
 }
 
 static bool doc_lines(UiaDoc *doc) {
-	FluxTextLayoutQuery q = flux_uia_doc_query(doc);
+	FluxTextLayoutQuery q = flux_uiadoc_query(doc);
 	uint32_t            n = flux_text_lines(&q, NULL, 0u);
 	doc->lines            = ( FluxTextLine * ) calloc(n ? n : 1u, sizeof(*doc->lines));
 	if (!doc->lines) return false;
@@ -54,7 +54,7 @@ static bool              doc_view(FluxUiaHooks const *h, UiaDoc *doc) {
 	return doc->hooks && doc->hooks->view && doc->hooks->view(store, doc->node, &doc->view);
 }
 
-bool flux_uia_doc_open(FluxUiaContext const *info, XentNodeId node, int sub, UiaDoc *doc) {
+bool flux_uiadoc_open(FluxUiaContext const *info, XentNodeId node, int sub, UiaDoc *doc) {
 	FluxUiaHooks const *h = flux_module_uia(info->store, node);
 	memset(doc, 0, sizeof(*doc));
 	doc->info = info;
@@ -68,28 +68,28 @@ bool flux_uia_doc_open(FluxUiaContext const *info, XentNodeId node, int sub, Uia
 	return doc->view.renderer && doc_wide(doc) && doc_lines(doc);
 }
 
-void flux_uia_doc_close(UiaDoc *doc) {
-	if (doc->has_wide) flux_wide_buffer_free(&doc->wide);
+void flux_uiadoc_close(UiaDoc *doc) {
+	if (doc->has_wide) flux_wide_bufferfree(&doc->wide);
 	free(doc->lines);
 	doc->has_wide = false;
 	doc->lines    = NULL;
 }
 
-FluxTextLayoutQuery flux_uia_doc_query(UiaDoc const *doc) {
+FluxTextLayoutQuery flux_uiadoc_query(UiaDoc const *doc) {
 	return (FluxTextLayoutQuery) {doc->view.renderer, doc->view.text, &doc->view.style, doc->view.layout_w};
 }
 
-uint32_t flux_uia_doc_to16(UiaDoc const *doc, uint32_t utf8) {
+uint32_t flux_uiadoc_to16(UiaDoc const *doc, uint32_t utf8) {
 	uint32_t n = ( uint32_t ) strlen(doc->view.text);
-	return flux_utf8_to_utf16_offset(doc->view.text, n, utf8 < n ? utf8 : n);
+	return flux_utf8_toutf16offset(doc->view.text, n, utf8 < n ? utf8 : n);
 }
 
-uint32_t flux_uia_doc_to8(UiaDoc const *doc, uint32_t u16) {
-	return flux_utf16_to_utf8_offset(doc->view.text, ( uint32_t ) strlen(doc->view.text), u16);
+uint32_t flux_uiadoc_to8(UiaDoc const *doc, uint32_t u16) {
+	return flux_utf16_toutf8offset(doc->view.text, ( uint32_t ) strlen(doc->view.text), u16);
 }
 
 static uint32_t doc_cluster(UiaDoc const *doc, uint32_t pos, bool forward) {
-	FluxTextClusterQuery q = {flux_uia_doc_query(doc), pos};
+	FluxTextClusterQuery q = {flux_uiadoc_query(doc), pos};
 	uint32_t             r = forward ? flux_text_next(&q) : flux_text_prev(&q);
 	return r > doc->len ? doc->len : r;
 }
@@ -156,7 +156,7 @@ static int doc_unit(UiaDoc const *doc, int unit) {
 	return unit == TextUnit_Format || unit == TextUnit_Page ? TextUnit_Document : unit;
 }
 
-uint32_t flux_uia_doc_next(UiaDoc const *doc, int unit, uint32_t pos) {
+uint32_t flux_uiadoc_next(UiaDoc const *doc, int unit, uint32_t pos) {
 	if (pos >= doc->len) return doc->len;
 	switch (doc_unit(doc, unit)) {
 	case TextUnit_Character : return doc_cluster(doc, pos, true);
@@ -167,7 +167,7 @@ uint32_t flux_uia_doc_next(UiaDoc const *doc, int unit, uint32_t pos) {
 	}
 }
 
-uint32_t flux_uia_doc_prev(UiaDoc const *doc, int unit, uint32_t pos) {
+uint32_t flux_uiadoc_prev(UiaDoc const *doc, int unit, uint32_t pos) {
 	if (pos == 0) return 0;
 	switch (doc_unit(doc, unit)) {
 	case TextUnit_Character : return doc_cluster(doc, pos > doc->len ? doc->len : pos, false);
@@ -178,15 +178,15 @@ uint32_t flux_uia_doc_prev(UiaDoc const *doc, int unit, uint32_t pos) {
 	}
 }
 
-void flux_uia_doc_expand(UiaDoc const *doc, int unit, uint32_t pos, uint32_t *start, uint32_t *end) {
+void flux_uiadoc_expand(UiaDoc const *doc, int unit, uint32_t pos, uint32_t *start, uint32_t *end) {
 	uint32_t at = pos > doc->len ? doc->len : pos;
 	if (at == doc->len && (unit == TextUnit_Character || doc->len == 0)) {
 		*start = *end = at;
 		return;
 	}
-	if (at == doc->len) at = flux_uia_doc_prev(doc, unit, at);
-	*end   = flux_uia_doc_next(doc, unit, at);
-	*start = flux_uia_doc_prev(doc, unit, *end);
+	if (at == doc->len) at = flux_uiadoc_prev(doc, unit, at);
+	*end   = flux_uiadoc_next(doc, unit, at);
+	*start = flux_uiadoc_prev(doc, unit, *end);
 	if (*start > at) *start = at;
 }
 
@@ -230,13 +230,13 @@ static void doc_screen(UiaDoc const *doc, XentRect r, double *out) {
 }
 
 static uint32_t doc_raw_rects(UiaDoc const *doc, uint32_t start, uint32_t end, FluxRect *rects, uint32_t cap) {
-	FluxTextLayoutQuery q = flux_uia_doc_query(doc);
+	FluxTextLayoutQuery q = flux_uiadoc_query(doc);
 	if (start < end) return flux_text_selection(&(FluxTextSelectionQuery) {q, ( int ) start, ( int ) end, rects, cap});
 	rects [0] = flux_text_caret(&(FluxTextCaretQuery) {q, ( int ) start});
 	return 1u;
 }
 
-SAFEARRAY *flux_uia_doc_rects(UiaDoc const *doc, uint32_t start, uint32_t end) {
+SAFEARRAY *flux_uiadoc_rects(UiaDoc const *doc, uint32_t start, uint32_t end) {
 	uint32_t  cap   = doc->nline * 2u + 2u;
 	FluxRect *rects = ( FluxRect * ) calloc(cap, sizeof(*rects));
 	XentRect *kept  = ( XentRect * ) calloc(cap, sizeof(*kept));
@@ -256,7 +256,7 @@ SAFEARRAY *flux_uia_doc_rects(UiaDoc const *doc, uint32_t start, uint32_t end) {
 	return sa;
 }
 
-uint32_t flux_uia_doc_at(UiaDoc const *doc, double x, double y) {
+uint32_t flux_uiadoc_at(UiaDoc const *doc, double x, double y) {
 	POINT origin = {0, 0};
 	float scale  = 1.0f;
 	flux_uia_origin(doc->info, doc->node, &origin, &scale);
@@ -265,12 +265,12 @@ uint32_t flux_uia_doc_at(UiaDoc const *doc, double x, double y) {
 	FluxUiaTextView const *v  = &doc->view;
 	float                  tx = lx - v->origin_x;
 	FluxTextHitTestQuery   q
-	  = {flux_uia_doc_query(doc), v->style.rtl ? v->layout_w - tx : tx, ay - doc->rect.y - v->origin_y};
+	  = {flux_uiadoc_query(doc), v->style.rtl ? v->layout_w - tx : tx, ay - doc->rect.y - v->origin_y};
 	int at = flux_text_hittest(&q);
 	return at < 0 ? 0u : (( uint32_t ) at > doc->len ? doc->len : ( uint32_t ) at);
 }
 
-bool flux_uia_doc_line_shown(UiaDoc const *doc, uint32_t line) {
+bool flux_uiadoc_lineshown(UiaDoc const *doc, uint32_t line) {
 	FluxTextLine const *l   = &doc->lines [line];
 	float               top = doc->view.origin_y + l->top;
 	return top + l->height > doc->view.clip.y && top < doc->view.clip.y + doc->view.clip.h;
@@ -307,12 +307,12 @@ static bool doc_attr_color(UiaDoc const *doc, VARIANT *out) {
 static void doc_attr_font(UiaDoc const *doc, VARIANT *out) {
 	wchar_t name [128] = DOC_DEFAULT_FONT;
 	if (doc->view.style.font_family && doc->view.style.font_family [0])
-		flux_utf8_to_wchar(doc->view.style.font_family, name, ( int ) (sizeof(name) / sizeof(name [0])));
+		flux_utf8_towchar(doc->view.style.font_family, name, ( int ) (sizeof(name) / sizeof(name [0])));
 	out->bstrVal = SysAllocString(name);
 	out->vt      = out->bstrVal ? VT_BSTR : VT_EMPTY;
 }
 
-void flux_uia_doc_attr(UiaDoc const *doc, TEXTATTRIBUTEID id, VARIANT *out) {
+void flux_uiadoc_attr(UiaDoc const *doc, TEXTATTRIBUTEID id, VARIANT *out) {
 	int  i = 0;
 	bool b = false;
 	VariantInit(out);
@@ -336,7 +336,7 @@ void flux_uia_doc_attr(UiaDoc const *doc, TEXTATTRIBUTEID id, VARIANT *out) {
 	doc_unsupported(out);
 }
 
-bool flux_uia_doc_state(FluxUiaContext const *info, XentNodeId node, uint32_t *text, uint32_t *selection) {
+bool flux_uiadoc_state(FluxUiaContext const *info, XentNodeId node, uint32_t *text, uint32_t *selection) {
 	FluxUiaHooks const *h = flux_module_uia(info->store, node);
 	FluxUiaTextView     v = {0};
 	if (!h || !h->doc || !h->doc->view || !h->doc->view(info->store, node, &v)) return false;

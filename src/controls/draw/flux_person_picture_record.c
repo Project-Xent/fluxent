@@ -1,6 +1,6 @@
 #include "controls/draw/flux_control_record_internal.h"
 
-#include "controls/data/flux_person_picture_data.h"
+#include "controls/state/flux_person_picture_state.h"
 
 #include "render/flux_resource_intern.h"
 #include "render/flux_image.h"
@@ -16,7 +16,7 @@ static bool person_rec_photo(XentDlBuilder *b, FluxRenderCtx const *rc, FluxRect
 	}
 	XentRect xbox = flux_rec_xrect(box);
 	if (!xent_dl_pushclipellipse(b, xbox)) return false;
-	bool ok = xent_dl_drawimg(b, xbox, flux_resource_intern_path(path), XENT_IMAGE_FIT_UNIFORM_TO_FILL);
+	bool ok = xent_dl_drawimg(b, xbox, flux_resource_internpath(path), XENT_IMAGE_FIT_UNIFORM_TO_FILL);
 	return xent_dl_popclip(b) && ok;
 }
 
@@ -26,11 +26,11 @@ person_rec_fallback(XentDlBuilder *b, FluxRect const *box, bool is_group, char c
 	if (!is_group && initials && initials [0]) {
 		XentTextStyle style
 		  = {.font_size = size, .font_weight = ( uint16_t ) FLUX_FONT_SEMI_BOLD, .h_align = 1u, .v_align = 1u};
-		flux_rec_text_ex(b, box, initials, &style, ink);
+		flux_rec_textex(b, box, initials, &style, ink);
 		return;
 	}
 	wchar_t const *wc = is_group ? L"\xE716" : L"\xE77B";
-	flux_rec_glyph_wc(b, box, wc, size, ink);
+	flux_rec_glyphwc(b, box, wc, size, ink);
 }
 
 static bool person_rec_badge_text(XentDlBuilder *b, FluxRect const *box, char const *glyph, int num, FluxColor ink) {
@@ -42,16 +42,15 @@ static bool person_rec_badge_text(XentDlBuilder *b, FluxRect const *box, char co
 	if (num > 0) {
 		char buf [8];
 		snprintf(buf, sizeof(buf), num > 99 ? "99+" : "%d", num);
-		return flux_rec_text_ex(b, box, buf, &style, ink);
+		return flux_rec_textex(b, box, buf, &style, ink);
 	}
 	style.flags       = XENT_DL_TEXT_ICON;
-	style.font_family = flux_icon_font_family();
-	return flux_rec_text_ex(b, box, glyph, &style, ink);
+	style.font_family = flux_icon_fontfamily();
+	return flux_rec_textex(b, box, glyph, &style, ink);
 }
 
 static bool person_rec_badge(
-  XentDlBuilder *b, FluxRenderCtx const *rc, FluxPersonSnapshot const *person, FluxRect const *box,
-  FluxThemeColors const *t
+  XentDlBuilder *b, FluxRenderCtx const *rc, FluxPersonSnap const *person, FluxRect const *box, FluxThemeColors const *t
 ) {
 	char const *image = person->badge_image_path;
 	char const *glyph = person->badge_glyph;
@@ -66,8 +65,8 @@ static bool person_rec_badge(
 	FluxContrastColors const *p     = &t->contrast;
 	FluxColor                 fill  = p->active ? p->button_face : t->accent_default;
 	FluxColor                 ink   = p->active ? p->button_text : t->text_on_accent_primary;
-	bool                      ok    = flux_rec_fill_circle(b, pcx, pcy, plate, fill);
-	if (p->active) ok = ok && flux_rec_stroke_circle(b, pcx, pcy, plate - 2.0f, p->button_text, 2.0f);
+	bool                      ok    = flux_rec_fillcircle(b, pcx, pcy, plate, fill);
+	if (p->active) ok = ok && flux_rec_strokecircle(b, pcx, pcy, plate - 2.0f, p->button_text, 2.0f);
 	if (!ok) return false;
 	if (!image) return person_rec_badge_text(b, &pr, glyph, num, ink);
 	( void ) person_rec_photo(b, rc, &pr, image);
@@ -87,8 +86,8 @@ bool flux_rec_avatar(XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap c
 	FluxContrastColors const *p     = &t->contrast;
 	FluxColor                 fill  = p->active ? p->highlight_text : t->ctrl_alt_fill_quarternary;
 	FluxColor                 ink   = p->active ? p->button_text : t->text_primary;
-	bool                      ok    = flux_rec_fill_circle(b, cx, cy, d, fill)
-	                               && flux_rec_stroke_circle(b, cx, cy, d - 1.0f, t->card_stroke_default, 1.0f);
+	bool                      ok    = flux_rec_fillcircle(b, cx, cy, d, fill)
+	                               && flux_rec_strokecircle(b, cx, cy, d - 1.0f, t->card_stroke_default, 1.0f);
 	bool                      group = snap->u.person.is_group;
 	if (group || !person_rec_photo(b, rc, &box, snap->u.person.image_path))
 		person_rec_fallback(b, &box, group, snap->u.person.initials, ink);

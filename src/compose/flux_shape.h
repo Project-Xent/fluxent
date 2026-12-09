@@ -6,9 +6,9 @@
 
 typedef struct FluxShapeRect FluxShapeRect;
 
-FluxShapeRect               *flux_shape_rect_create(FluxCompositor *c, float w, float h, float radius);
+FluxShapeRect               *flux_shape_rectcreate(FluxCompositor *c, float w, float h, float radius);
 
-void                         flux_shape_rect_destroy(FluxShapeRect *s);
+void                         flux_shape_rectdestroy(FluxShapeRect *s);
 
 void                         flux_shape_setsize(FluxShapeRect *s, float w, float h);
 
@@ -16,6 +16,6 @@ void                         flux_shape_setradius(FluxShapeRect *s, float radius
 
 void                         flux_shape_setfillbrush(FluxShapeRect *s, WUC_Brush *brush);
 
-WUC_Visual                  *flux_shape_rect_visual(FluxShapeRect *s);
+WUC_Visual                  *flux_shape_rectvisual(FluxShapeRect *s);
 
 #endif

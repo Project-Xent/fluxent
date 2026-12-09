@@ -8,7 +8,7 @@
 
 #include <string.h>
 
-static FluxTextStyle text_select_style(FluxTextData const *td) {
+static FluxTextStyle text_select_style(FluxTextState const *td) {
 	FluxTextStyle ts;
 	memset(&ts, 0, sizeof(ts));
 	ts.font_family = td->font_family;
@@ -24,11 +24,11 @@ static FluxTextStyle text_select_style(FluxTextData const *td) {
 	return ts;
 }
 
-static bool text_select_ready(FluxTextData const *td) {
+static bool text_select_ready(FluxTextState const *td) {
 	return td && td->selectable && td->text && td->ctx && td->content && td->content [0];
 }
 
-static uint32_t text_select_offset_at(FluxTextData *td, float local_x, float local_y) {
+static uint32_t text_select_offset_at(FluxTextState *td, float local_x, float local_y) {
 	XentRect rect = {0};
 	xent_layout_rect(td->ctx, td->node, &rect);
 
@@ -38,17 +38,17 @@ static uint32_t text_select_offset_at(FluxTextData *td, float local_x, float loc
 	  {td->text, td->content, &ts, rect.w},
       ts.rtl ? rect.w - local_x : local_x, local_y
     };
-	return flux_utf16_to_utf8_offset(td->content, len, ( uint32_t ) flux_text_hittest(&query));
+	return flux_utf16_toutf8offset(td->content, len, ( uint32_t ) flux_text_hittest(&query));
 }
 
-static void text_select_clear(FluxTextData *td) {
+static void text_select_clear(FluxTextState *td) {
 	td->selection_start = 0u;
 	td->selection_end   = 0u;
 	td->dragging        = false;
 }
 
 static void text_select_pointer_down(void *ctx, float x, float y, int click_count) {
-	FluxTextData *td = ( FluxTextData * ) ctx;
+	FluxTextState *td = ( FluxTextState * ) ctx;
 	if (!text_select_ready(td)) return;
 
 	if (click_count >= 2) {
@@ -66,7 +66,7 @@ static void text_select_pointer_down(void *ctx, float x, float y, int click_coun
 }
 
 static void text_select_pointer_move(void *ctx, float x, float y) {
-	FluxTextData *td = ( FluxTextData * ) ctx;
+	FluxTextState *td = ( FluxTextState * ) ctx;
 	if (!text_select_ready(td) || !td->dragging) return;
 
 	td->selection_start = td->drag_anchor;
@@ -74,18 +74,18 @@ static void text_select_pointer_move(void *ctx, float x, float y) {
 }
 
 static void text_select_pointer_finish(void *ctx) {
-	FluxTextData *td = ( FluxTextData * ) ctx;
+	FluxTextState *td = ( FluxTextState * ) ctx;
 	if (td) td->dragging = false;
 }
 
-static void text_select_copy(FluxTextData *td) {
+static void text_select_copy(FluxTextState *td) {
 	uint32_t a = td->selection_start < td->selection_end ? td->selection_start : td->selection_end;
 	uint32_t e = td->selection_start > td->selection_end ? td->selection_start : td->selection_end;
 	if (e > a) ( void ) flux_clipboard_settext(td->content + a, e - a);
 }
 
 static bool text_select_key(void *ctx, FluxKey key, bool down) {
-	FluxTextData *td = ( FluxTextData * ) ctx;
+	FluxTextState *td = ( FluxTextState * ) ctx;
 	if (!down || !text_select_ready(td) || !flux_key_held(FLUX_KEY_CONTROL)) return false;
 
 	switch (key) {
@@ -99,11 +99,11 @@ static bool text_select_key(void *ctx, FluxKey key, bool down) {
 }
 
 static void text_select_blur(void *ctx) {
-	FluxTextData *td = ( FluxTextData * ) ctx;
+	FluxTextState *td = ( FluxTextState * ) ctx;
 	if (td) text_select_clear(td);
 }
 
-void flux_text_select_wire(FluxNodeData *nd, FluxTextData *td, bool selectable) {
+void flux_text_selectwire(FluxNodeRec *nd, FluxTextState *td, bool selectable) {
 	if (!nd || !td) return;
 	void *ctx                        = selectable ? td : NULL;
 	nd->behavior.on_pointer_down     = selectable ? text_select_pointer_down : NULL;
@@ -118,19 +118,19 @@ void flux_text_select_wire(FluxNodeData *nd, FluxTextData *td, bool selectable) 
 	nd->behavior.on_blur_ctx         = ctx;
 }
 
-static FluxTextData *text_uia_data(FluxStore *store, XentNodeId node) {
-	FluxNodeData *nd = flux_store_find(store, node);
-	return nd && nd->component_type == FLUX_CONTROL_TEXT ? ( FluxTextData * ) nd->component_data : NULL;
+static FluxTextState *text_uia_data(FluxStore *store, XentNodeId node) {
+	FluxNodeRec *nd = flux_store_find(store, node);
+	return nd && nd->component_type == FLUX_CONTROL_TEXT ? ( FluxTextState * ) nd->component_data : NULL;
 }
 
-void flux_text_uia_name(FluxStore *store, XentNodeId node, char *out, size_t size) {
-	FluxTextData *td = text_uia_data(store, node);
+void flux_text_uianame(FluxStore *store, XentNodeId node, char *out, size_t size) {
+	FluxTextState *td = text_uia_data(store, node);
 	if (td && td->content) snprintf(out, size, "%s", td->content);
 }
 
-bool flux_text_uia_view(FluxStore *store, XentNodeId node, FluxUiaTextView *out) {
-	FluxTextData *td   = text_uia_data(store, node);
-	XentRect      rect = {0};
+bool flux_text_uiaview(FluxStore *store, XentNodeId node, FluxUiaTextView *out) {
+	FluxTextState *td   = text_uia_data(store, node);
+	XentRect       rect = {0};
 	if (!td || !td->ctx) return false;
 	xent_layout_rect(td->ctx, node, &rect);
 	*out = (FluxUiaTextView) {
@@ -148,8 +148,8 @@ bool flux_text_uia_view(FluxStore *store, XentNodeId node, FluxUiaTextView *out)
 	return true;
 }
 
-void flux_text_uia_select(FluxStore *store, XentNodeId node, uint32_t start, uint32_t end) {
-	FluxTextData *td = text_uia_data(store, node);
+void flux_text_uiaselect(FluxStore *store, XentNodeId node, uint32_t start, uint32_t end) {
+	FluxTextState *td = text_uia_data(store, node);
 	if (!td || !td->selectable) return;
 	td->selection_start = start;
 	td->selection_end   = end;

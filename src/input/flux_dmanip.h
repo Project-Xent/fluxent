@@ -16,24 +16,24 @@ void                              flux_dmanip_destroy(FluxDManip *dm);
 
 bool                              flux_dmanip_tick(FluxDManip *dm);
 
-HRESULT                           flux_dmanip_viewport_create(FluxDManip *dm, FluxDManipViewport **out);
+HRESULT                           flux_dmanip_viewportcreate(FluxDManip *dm, FluxDManipViewport **out);
 
-void                              flux_dmanip_viewport_destroy(FluxDManipViewport *vp);
+void                              flux_dmanip_viewportdestroy(FluxDManipViewport *vp);
 
-void                              flux_dmanip_vp_setrect(FluxDManipViewport *vp, int x, int y, int w, int h);
+void                              flux_dmanip_vpsetrect(FluxDManipViewport *vp, int x, int y, int w, int h);
 
-void                              flux_dmanip_vp_setcontent(FluxDManipViewport *vp, int x, int w, int h);
-void                              flux_dmanip_vp_setaxes(FluxDManipViewport *vp, bool x, bool y);
+void                              flux_dmanip_vpsetcontent(FluxDManipViewport *vp, int x, int w, int h);
+void                              flux_dmanip_vpsetaxes(FluxDManipViewport *vp, bool x, bool y);
 
-void                              flux_dmanip_vp_setdpi(FluxDManipViewport *vp, float scale);
+void                              flux_dmanip_vpsetdpi(FluxDManipViewport *vp, float scale);
 
-void                              flux_dmanip_vp_setsnapy(FluxDManipViewport *vp, float interval);
+void                              flux_dmanip_vpsetsnapy(FluxDManipViewport *vp, float interval);
 
-HRESULT                           flux_dmanip_vp_setcontact(FluxDManipViewport *vp, uint32_t pointer_id);
+HRESULT                           flux_dmanip_vpsetcontact(FluxDManipViewport *vp, uint32_t pointer_id);
 
-void flux_dmanip_vp_onchange(FluxDManipViewport *vp, FluxDManipContentUpdatedFn cb, void *ctx);
+void flux_dmanip_vponchange(FluxDManipViewport *vp, FluxDManipContentUpdatedFn cb, void *ctx);
 
 /** `scroll_x` is physical: negative when RTL content sits left of the viewport. */
-void flux_dmanip_vp_sync(FluxDManipViewport *vp, float scroll_x, float scroll_y);
+void flux_dmanip_vpsync(FluxDManipViewport *vp, float scroll_x, float scroll_y);
 
 #endif

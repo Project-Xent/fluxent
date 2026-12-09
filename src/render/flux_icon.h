@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <string.h>
 
-char const *flux_icon_font_family(void);
+char const *flux_icon_fontfamily(void);
 
 typedef struct FluxIconEntry {
 	char const    *name;
@@ -129,7 +129,7 @@ static wchar_t const inline *flux_icon_lookup(char const *name) {
 #define FLUX_ICON_SETTINGS   L"\xE713"
 #define FLUX_ICON_ADD        L"\xE710"
 
-static int inline flux_icon_to_utf8(wchar_t const *wc, char *out, int cap) {
+static int inline flux_icon_toutf8(wchar_t const *wc, char *out, int cap) {
 	if (!wc || !wc [0] || cap < 4) {
 		if (out && cap > 0) out [0] = '\0';
 		return 0;
@@ -151,11 +151,11 @@ static int inline flux_icon_to_utf8(wchar_t const *wc, char *out, int cap) {
 }
 
 static char const inline *
-flux_fonticon_resolve_glyph(char const *glyph, char const *font_family, char *buf, size_t cap) {
+flux_fonticon_resolveglyph(char const *glyph, char const *font_family, char *buf, size_t cap) {
 	if (!glyph || !glyph [0]) return "";
 	if (!font_family || !font_family [0]) {
 		wchar_t const *wc = flux_icon_lookup(glyph);
-		if (wc && flux_icon_to_utf8(wc, buf, ( int ) cap) > 0) return buf;
+		if (wc && flux_icon_toutf8(wc, buf, ( int ) cap) > 0) return buf;
 	}
 	return glyph;
 }

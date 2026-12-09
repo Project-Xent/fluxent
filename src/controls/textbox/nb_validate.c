@@ -13,7 +13,7 @@
 #include <cwinrt/hstring.h>
 #include <cwinrt/Windows.Globalization.NumberFormatting.h>
 
-bool nb_is_number_box(FluxTextBoxInputData *tb) { return tb->nb != NULL; }
+bool nb_is_number_box(FluxTextBoxInputState *tb) { return tb->nb != NULL; }
 
 bool nb_spin_enabled(FluxNBExt const *nb, bool up) {
 	if (!nb || isnan(nb->value)) return false;
@@ -137,19 +137,19 @@ static void nb_format_free(NbFormatResult *fmt) {
 	if (fmt->text != fmt->stack) free(fmt->text);
 }
 
-void nb_coerce_value(FluxTextBoxInputData *tb) {
+void nb_coerce_value(FluxTextBoxInputState *tb) {
 	double v = tb->nb->value;
 	if (isnan(v) || tb->nb->validation != 0) return;
 	if (v > tb->nb->maximum) tb->nb->value = tb->nb->maximum;
 	else if (v < tb->nb->minimum) tb->nb->value = tb->nb->minimum;
 }
 
-void nb_sync_semantics(FluxTextBoxInputData *tb) {
+void nb_sync_semantics(FluxTextBoxInputState *tb) {
 	xent_sem_setvalue(tb->ctx, tb->node, ( float ) tb->nb->value, ( float ) tb->nb->minimum, ( float ) tb->nb->maximum);
 	xent_sem_setexpanded(tb->ctx, tb->node, tb->nb->spin_placement == 2);
 }
 
-void nb_update_text_to_value(FluxTextBoxInputData *tb) {
+void nb_update_text_to_value(FluxTextBoxInputState *tb) {
 	NbFormatResult fmt;
 	if (!nb_format_value(&fmt, tb->nb->value)) return;
 
@@ -162,7 +162,7 @@ void nb_update_text_to_value(FluxTextBoxInputData *tb) {
 	tb->nb->text_updating = false;
 }
 
-static bool nb_apply_value(FluxTextBoxInputData *tb, double new_value, double *applied) {
+static bool nb_apply_value(FluxTextBoxInputState *tb, double new_value, double *applied) {
 	if (tb->nb->value_updating) return false;
 	double old             = tb->nb->value;
 	tb->nb->value_updating = true;
@@ -178,17 +178,17 @@ static bool nb_apply_value(FluxTextBoxInputData *tb, double new_value, double *a
 	return (new_value != old) && !(isnan(new_value) && isnan(old));
 }
 
-static void nb_notify_value(FluxTextBoxInputData *tb, double value) {
+static void nb_notify_value(FluxTextBoxInputState *tb, double value) {
 	void  (*notify)(void *, double) = tb->nb->on_value_change;
 	void *notify_ctx                = tb->nb->on_value_change_ctx;
-	flux_input_route_event(
+	flux_input_routeevent(
 	  flux_store_host(tb->store), tb->node, XTK_EVENT_CHANGE_F64,
 	  (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_F64, .u.f64 = value}, XTK_EVENT_CAUSE_USER
 	);
 	if (notify) notify(notify_ctx, value);
 }
 
-void nb_project_value(FluxTextBoxInputData *tb, double new_value) { ( void ) nb_apply_value(tb, new_value, NULL); }
+void nb_project_value(FluxTextBoxInputState *tb, double new_value) { ( void ) nb_apply_value(tb, new_value, NULL); }
 
 static bool nb_unwrap_double(void *ref, double *out) {
 	if (!ref) return false;
@@ -221,7 +221,7 @@ static bool nb_parse(char const *s, double *out) {
 	return nb_parse_strtod(s, out);
 }
 
-static bool nb_apply_input(FluxTextBoxInputData *tb, double *applied) {
+static bool nb_apply_input(FluxTextBoxInputState *tb, double *applied) {
 	if (!tb->buffer || tb->buf_len == 0) return nb_apply_value(tb, NAN, applied);
 
 	double parsed;
@@ -234,7 +234,7 @@ static bool nb_apply_input(FluxTextBoxInputData *tb, double *applied) {
 	return false;
 }
 
-void nb_validate_input(FluxTextBoxInputData *tb) {
+void nb_validate_input(FluxTextBoxInputState *tb) {
 	double applied;
 	if (nb_apply_input(tb, &applied)) nb_notify_value(tb, applied);
 }
@@ -245,7 +245,7 @@ static double nb_wrap(double v, double min, double max) {
 	return v;
 }
 
-void nb_step_value(FluxTextBoxInputData *tb, double change) {
+void nb_step_value(FluxTextBoxInputState *tb, double change) {
 	double applied;
 	bool   changed = nb_apply_input(tb, &applied);
 

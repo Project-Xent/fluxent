@@ -25,7 +25,7 @@ typedef struct MsgItem {
 	char     data [];
 } MsgItem;
 
-static wchar_t const    kPostClass [] = L"FluxentPostSink";
+static wchar_t const    kPostClass [] = L"FluXentPostSink";
 
 static LRESULT CALLBACK sink_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 	if (msg != FLUX_WM_POST) return DefWindowProcW(hwnd, msg, wp, lp);

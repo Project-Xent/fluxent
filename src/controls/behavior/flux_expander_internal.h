@@ -4,12 +4,12 @@
 #include <stdbool.h>
 #include <windows.h>
 #include <xent/xent.h>
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 
 typedef struct FluxStore  FluxStore;
 typedef struct FluxWindow FluxWindow;
 
-typedef struct FluxExpanderData {
+typedef struct FluxExpanderState {
 	XentNodeId  root;
 	XentNodeId  header;
 	XentNodeId  header_text;
@@ -24,10 +24,16 @@ typedef struct FluxExpanderData {
 	bool        expanded;
 	bool        anim_active;
 	bool        anim_expanding;
+	bool        anim_started;
 	DWORD       anim_start;
+	float       shown;
+	float       anim_from;
+	float       anim_to;
 
 	void        (*on_toggle)(void *ctx, bool expanded);
 	void       *on_toggle_ctx;
-} FluxExpanderData;
+} FluxExpanderState;
+
+uint32_t flux_expander_collect(XentCtx *ctx, FluxStore *store, XentNodeId node, FluxNodeRec *nd);
 
 #endif

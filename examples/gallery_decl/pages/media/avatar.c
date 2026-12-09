@@ -62,7 +62,7 @@ XtkEl *page_person_picture(XtkUi *ui, Model const *m) {
 			  xtk_avatar(
 				ui,
 				(XtkPersonPictureDesc) {
-				  .display_name = "Fluxent User",
+				  .display_name = "FluXent User",
 				  .badge_number = m->pp_badge,
 				  .is_group     = m->pp_group,
 				  .size         = 96.0f,

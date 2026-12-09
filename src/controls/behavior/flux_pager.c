@@ -2,7 +2,7 @@
 #include "a11y/flux_uia_ids.h"
 #include "controls/behavior/flux_uia_part.h"
 #include "controls/flux_module.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 #include "runtime/flux_str.h"
 #include "controls/factory/flux_init_nav.h"
 #include "fluxent/flux_host.h"
@@ -21,15 +21,15 @@
 #include <stdlib.h>
 #include <windows.h>
 
-static FluxPagerData *pager_data(FluxStore *store, XentNodeId id) {
-	FluxNodeData *nd = flux_store_find(store, id);
+static FluxPagerState *pager_data(FluxStore *store, XentNodeId id) {
+	FluxNodeRec *nd = flux_store_find(store, id);
 	if (!nd || nd->component_type != FLUX_CONTROL_PAGER || !nd->component_data) return NULL;
-	return ( FluxPagerData * ) nd->component_data;
+	return ( FluxPagerState * ) nd->component_data;
 }
 
-static int pager_nav(FluxPagerData const *d, int slot) {
+static int pager_nav(FluxPagerState const *d, int slot) {
 	uint8_t const vis [4] = {d->first_vis, d->prev_vis, d->next_vis, d->last_vis};
-	return flux_pager_nav_state(slot, vis [slot], d->selected, d->count);
+	return flux_pager_navstate(slot, vis [slot], d->selected, d->count);
 }
 
 static int pager_count(int count) { return count < 0 ? -1 : count; }
@@ -41,7 +41,7 @@ static int pager_clamp(int count, int index) {
 	return index < 0 ? 0 : index;
 }
 
-float flux_pager_cell_width(FluxText *text, int32_t page) {
+float flux_pager_cellwidth(FluxText *text, int32_t page) {
 	if (!text || page < 10000) return FLUX_PAGER_BTN;
 	char label [16];
 	snprintf(label, sizeof(label), "%d", page);
@@ -49,23 +49,23 @@ float flux_pager_cell_width(FluxText *text, int32_t page) {
 	return fmaxf(FLUX_PAGER_BTN, ceilf(flux_text_measure(text, label, &style, 0.0f).w));
 }
 
-static int pager_elems(FluxPagerData const *d, FluxPagerElem *elems, float *tw) {
+static int pager_elems(FluxPagerState const *d, FluxPagerElem *elems, float *tw) {
 	int32_t cells [FLUX_PAGER_MAX_CELLS];
-	int     cc = flux_pager_build_cells(d->count, d->selected, !d->hide_ends, cells);
+	int     cc = flux_pager_buildcells(d->count, d->selected, !d->hide_ends, cells);
 	return flux_pager_layout(
 	  d->display_mode, pager_nav(d, 0), pager_nav(d, 1), pager_nav(d, 2), pager_nav(d, 3), cells, cc, d->box_w, elems,
 	  tw, d->text
 	);
 }
 
-static void pager_apply_size(FluxPagerData *d) {
+static void pager_apply_size(FluxPagerState *d) {
 	FluxPagerElem elems [FLUX_PAGER_MAX_CELLS + 4];
 	float         tw = 0.0f;
 	pager_elems(d, elems, &tw);
 	xent_setsize(d->ctx, d->node, (XentSize) {tw, FLUX_PAGER_HEIGHT});
 }
 
-static int pager_hit(FluxPagerData const *d, float x, float y) {
+static int pager_hit(FluxPagerState const *d, float x, float y) {
 	if (y < 0.0f || y > FLUX_PAGER_HEIGHT) return -1;
 	FluxPagerElem elems [FLUX_PAGER_MAX_CELLS + 4];
 	float         tw = 0.0f;
@@ -75,10 +75,10 @@ static int pager_hit(FluxPagerData const *d, float x, float y) {
 	return -1;
 }
 
-static void pager_parts_sync(FluxPagerData *d);
-static void pager_box_select(FluxPagerData *d);
+static void pager_parts_sync(FluxPagerState *d);
+static void pager_box_select(FluxPagerState *d);
 
-static void pager_select(FluxPagerData *d, int index) {
+static void pager_select(FluxPagerState *d, int index) {
 	index = pager_clamp(d->count, index);
 	if (index == d->selected) return;
 	flux_uia_noteprop(d->store, d->node, FLUX_UIA_PROP_SELECTION, d->selected, index);
@@ -102,7 +102,7 @@ static void pager_select(FluxPagerData *d, int index) {
 	if (d->on_select) d->on_select(d->on_select_ctx, index);
 }
 
-static XentNodeId pager_elem_part(FluxPagerData const *d, FluxPagerElem const *e, int slot) {
+static XentNodeId pager_elem_part(FluxPagerState const *d, FluxPagerElem const *e, int slot) {
 	switch (e->kind) {
 	case FLUX_PAGER_EL_FIRST : return d->nav [0];
 	case FLUX_PAGER_EL_PREV  : return d->nav [1];
@@ -127,7 +127,7 @@ static bool pager_number_elem(FluxPagerElem const *e) {
 	return e->kind == FLUX_PAGER_EL_CELL && e->page != FLUX_PAGER_ELLIPSIS_PAGE;
 }
 
-static void pager_activate(FluxPagerData *d, FluxPagerElem const *e) {
+static void pager_activate(FluxPagerState *d, FluxPagerElem const *e) {
 	if (pager_number_elem(e)) {
 		pager_select(d, e->page - 1);
 		return;
@@ -140,18 +140,18 @@ static void pager_activate(FluxPagerData *d, FluxPagerElem const *e) {
 
 static void pager_pointer_down(void *ctx, float x, float y, int clicks) {
 	( void ) clicks;
-	FluxPagerData *d = ( FluxPagerData * ) ctx;
-	d->pressed_elem  = pager_hit(d, x, y);
+	FluxPagerState *d = ( FluxPagerState * ) ctx;
+	d->pressed_elem   = pager_hit(d, x, y);
 }
 
-static void pager_pointer_focus(FluxPagerData *d, XentNodeId part) {
+static void pager_pointer_focus(FluxPagerState *d, XentNodeId part) {
 	FluxInput *input = flux_store_input(d->store);
-	if (input && part != XENT_NODE_INVALID && xent_get_focusable(d->ctx, part)) flux_input_setfocus(input, part, true);
+	if (input && part != XENT_NODE_INVALID && xent_focusable(d->ctx, part)) flux_input_setfocus(input, part, true);
 }
 
 static bool pager_chrome_hit(void *ctx, float x, float y) {
-	FluxPagerData *d = ( FluxPagerData * ) ctx;
-	XentRect       r = {0}, p = {0};
+	FluxPagerState *d = ( FluxPagerState * ) ctx;
+	XentRect        r = {0}, p = {0};
 	( void ) y;
 	if (!d->box || xent_collapsed(d->ctx, d->box)) return true;
 	xent_layout_rect(d->ctx, d->box, &r);
@@ -160,11 +160,11 @@ static bool pager_chrome_hit(void *ctx, float x, float y) {
 }
 
 static void pager_click(void *ctx) {
-	FluxPagerData *d       = ( FluxPagerData * ) ctx;
-	FluxNodeData  *nd      = flux_store_find(d->store, d->node);
-	int            hit     = nd ? pager_hit(d, nd->hover_local_x, nd->hover_local_y) : -1;
-	int            pressed = d->pressed_elem;
-	d->pressed_elem        = -1;
+	FluxPagerState *d       = ( FluxPagerState * ) ctx;
+	FluxNodeRec    *nd      = flux_store_find(d->store, d->node);
+	int             hit     = nd ? pager_hit(d, nd->hover_local_x, nd->hover_local_y) : -1;
+	int             pressed = d->pressed_elem;
+	d->pressed_elem         = -1;
 	if (hit < 0 || hit != pressed) return;
 	FluxPagerElem elems [FLUX_PAGER_MAX_CELLS + 4];
 	int           n = pager_elems(d, elems, NULL);
@@ -180,26 +180,26 @@ static void pager_click(void *ctx) {
 }
 
 static void pager_cancel(void *ctx) {
-	FluxPagerData *d = ( FluxPagerData * ) ctx;
-	d->pressed_elem  = -1;
+	FluxPagerState *d = ( FluxPagerState * ) ctx;
+	d->pressed_elem   = -1;
 }
 
 static void pager_destroy(void *component_data) {
-	FluxPagerData *d = ( FluxPagerData * ) component_data;
+	FluxPagerState *d = ( FluxPagerState * ) component_data;
 	if (!d) return;
 	flux_str_free(d->prefix);
 	flux_str_free(d->suffix);
 	free(d);
 }
 
-static FluxPagerData *pager_of_part(FluxStore *store, XentNodeId part, int *index) {
-	XentNodeId owner = flux_uia_part_owner(store, part, index);
+static FluxPagerState *pager_of_part(FluxStore *store, XentNodeId part, int *index) {
+	XentNodeId owner = flux_uia_partowner(store, part, index);
 	return owner != XENT_NODE_INVALID ? pager_data(store, owner) : NULL;
 }
 
 static bool pager_uia_go(FluxStore *store, XentNodeId part) {
-	int            index = 0;
-	FluxPagerData *d     = pager_of_part(store, part, &index);
+	int             index = 0;
+	FluxPagerState *d     = pager_of_part(store, part, &index);
 	if (!d) return false;
 	if (index >= 0) pager_select(d, index);
 	else
@@ -224,8 +224,8 @@ static void pager_uia_name(FluxStore *store, XentNodeId part, char *out, size_t 
 
 static bool pager_uia_setinfo(FluxStore *store, XentNodeId part, int *pos, int *size, int *level) {
 	( void ) level;
-	int            index = 0;
-	FluxPagerData *d     = pager_of_part(store, part, &index);
+	int             index = 0;
+	FluxPagerState *d     = pager_of_part(store, part, &index);
 	if (!d || index < 0) return false;
 	*pos  = index + 1;
 	*size = d->count < 0 ? 0 : d->count;
@@ -258,7 +258,7 @@ static XentNodeId         pager_root(XentCtx *ctx, XentNodeId node) {
 	return node;
 }
 
-static bool pager_root_key(FluxPagerData *d, FluxKey key) {
+static bool pager_root_key(FluxPagerState *d, FluxKey key) {
 	FluxInput *input = flux_store_input(d->store);
 	if (!input || (key != FLUX_KEY_LEFT && key != FLUX_KEY_RIGHT)) return false;
 	XentNodeId focus = flux_input_focus(input);
@@ -269,20 +269,20 @@ static bool pager_root_key(FluxPagerData *d, FluxKey key) {
 }
 
 static bool pager_part_key(void *ctx, FluxKey key, bool down) {
-	return down && pager_root_key(( FluxPagerData * ) ctx, key);
+	return down && pager_root_key(( FluxPagerState * ) ctx, key);
 }
 
 static bool pager_box_key(void *ctx, FluxKey key, bool down) {
-	FluxPagerData *d     = ( FluxPagerData * ) ctx;
-	FluxInput     *input = flux_store_input(d->store);
-	XentNodeId     focus = input ? flux_input_focus(input) : XENT_NODE_INVALID;
-	int            slot  = focus == d->combo ? 1 : 0;
+	FluxPagerState *d     = ( FluxPagerState * ) ctx;
+	FluxInput      *input = flux_store_input(d->store);
+	XentNodeId      focus = input ? flux_input_focus(input) : XENT_NODE_INVALID;
+	int             slot  = focus == d->combo ? 1 : 0;
 	if (d->box_key [slot] && d->box_key [slot](d->box_key_ctx [slot], key, down)) return true;
 	return down && pager_root_key(d, key);
 }
 
-static void pager_box_hook(FluxPagerData *d, XentNodeId node, int slot) {
-	FluxNodeData *nd = flux_store_find(d->store, node);
+static void pager_box_hook(FluxPagerState *d, XentNodeId node, int slot) {
+	FluxNodeRec *nd = flux_store_find(d->store, node);
 	if (!nd) return;
 	d->box_key [slot]       = nd->behavior.on_key;
 	d->box_key_ctx [slot]   = nd->behavior.on_key_ctx;
@@ -291,13 +291,13 @@ static void pager_box_hook(FluxPagerData *d, XentNodeId node, int slot) {
 }
 
 static void pager_part_click(void *ctx) {
-	FluxPagerData *d     = ( FluxPagerData * ) ctx;
-	FluxInput     *input = flux_store_input(d->store);
+	FluxPagerState *d     = ( FluxPagerState * ) ctx;
+	FluxInput      *input = flux_store_input(d->store);
 	if (input) pager_uia_go(d->store, flux_input_focus(input));
 }
 
-static void pager_part_behavior(FluxPagerData *d, XentNodeId part) {
-	FluxNodeData *nd = flux_store_find(d->store, part);
+static void pager_part_behavior(FluxPagerState *d, XentNodeId part) {
+	FluxNodeRec *nd = flux_store_find(d->store, part);
 	if (!nd) return;
 	nd->behavior.on_key       = pager_part_key;
 	nd->behavior.on_key_ctx   = d;
@@ -305,14 +305,14 @@ static void pager_part_behavior(FluxPagerData *d, XentNodeId part) {
 	nd->behavior.on_click_ctx = d;
 }
 
-int flux_pager_focus(FluxPagerData const *d, int *page) {
+int flux_pager_focus(FluxPagerState const *d, int *page) {
 	static uint8_t const kinds [4] = {FLUX_PAGER_EL_FIRST, FLUX_PAGER_EL_PREV, FLUX_PAGER_EL_NEXT, FLUX_PAGER_EL_LAST};
 	for (int k = 0; k < 4; k++) {
-		FluxNodeData const *nd = flux_store_find(d->store, d->nav [k]);
+		FluxNodeRec const *nd = flux_store_find(d->store, d->nav [k]);
 		if (nd && nd->state.focused && !nd->state.suppress_focus) return kinds [k];
 	}
 	for (int i = 0; i < FLUX_PAGER_MAX_CELLS; i++) {
-		FluxNodeData const *nd = flux_store_find(d->store, d->cells [i]);
+		FluxNodeRec const *nd = flux_store_find(d->store, d->cells [i]);
 		if (!nd || !nd->state.focused || nd->state.suppress_focus) continue;
 		*page = nd->uia_part + 1;
 		return FLUX_PAGER_EL_CELL;
@@ -330,26 +330,26 @@ static XentRect pager_cell_span(FluxPagerElem const *elems, int n) {
 	return x0 < 0.0f ? (XentRect) {0} : (XentRect) {x0, 0.0f, x1 - x0, FLUX_PAGER_HEIGHT};
 }
 
-static void pager_place_cell(FluxPagerData *d, XentNodeId node, FluxPagerElem const *e, float group_x) {
-	FluxNodeData *nd = flux_store_find(d->store, node);
+static void pager_place_cell(FluxPagerState *d, XentNodeId node, FluxPagerElem const *e, float group_x) {
+	FluxNodeRec *nd = flux_store_find(d->store, node);
 	if (nd) nd->uia_part = e->page - 1;
 	XentRect r = {e->x - group_x, 0.0f, e->w, FLUX_PAGER_HEIGHT};
-	xent_set_focusable(d->ctx, node, true);
-	flux_uia_part_place(d->ctx, node, r, (XentPoint) {0});
+	xent_setfocusable(d->ctx, node, true);
+	flux_uia_partplace(d->ctx, node, r, (XentPoint) {0});
 }
 
-static void pager_place_cells(FluxPagerData *d, FluxPagerElem const *elems, int n, XentRect *span) {
+static void pager_place_cells(FluxPagerState *d, FluxPagerElem const *elems, int n, XentRect *span) {
 	int slot = 0;
 	*span    = pager_cell_span(elems, n);
 	for (int i = 0; i < n; i++)
 		if (pager_number_elem(&elems [i])) pager_place_cell(d, d->cells [slot++], &elems [i], span->x);
 	for (; slot < FLUX_PAGER_MAX_CELLS; slot++) {
-		xent_set_focusable(d->ctx, d->cells [slot], false);
-		flux_uia_part_place(d->ctx, d->cells [slot], (XentRect) {0}, (XentPoint) {0});
+		xent_setfocusable(d->ctx, d->cells [slot], false);
+		flux_uia_partplace(d->ctx, d->cells [slot], (XentRect) {0}, (XentPoint) {0});
 	}
 }
 
-static void pager_place_navs(FluxPagerData *d, FluxPagerElem const *elems, int n) {
+static void pager_place_navs(FluxPagerState *d, FluxPagerElem const *elems, int n) {
 	XentRect at [4] = {{0}};
 	bool     on [4] = {false, false, false, false};
 	for (int i = 0; i < n; i++) {
@@ -358,13 +358,13 @@ static void pager_place_navs(FluxPagerData *d, FluxPagerElem const *elems, int n
 	}
 	for (int k = 0; k < 4; k++) {
 		on [k] = pager_nav(d, k) == FLUX_PAGER_NAV_ENABLED;
-		flux_uia_part_place(d->ctx, d->nav [k], at [k], (XentPoint) {0});
-		flux_uia_part_label(d->ctx, d->nav [k], NULL, on [k]);
-		xent_set_focusable(d->ctx, d->nav [k], on [k] && at [k].w > 0.0f);
+		flux_uia_partplace(d->ctx, d->nav [k], at [k], (XentPoint) {0});
+		flux_uia_partlabel(d->ctx, d->nav [k], NULL, on [k]);
+		xent_setfocusable(d->ctx, d->nav [k], on [k] && at [k].w > 0.0f);
 	}
 }
 
-static void pager_parts_sync(FluxPagerData *d) {
+static void pager_parts_sync(FluxPagerState *d) {
 	FluxPagerElem elems [FLUX_PAGER_MAX_CELLS + 4];
 	float         tw   = 0.0f;
 	int           n    = pager_elems(d, elems, &tw);
@@ -372,22 +372,22 @@ static void pager_parts_sync(FluxPagerData *d) {
 	if (!d->group) return;
 	pager_place_navs(d, elems, n);
 	pager_place_cells(d, elems, n, &span);
-	flux_uia_part_place(d->ctx, d->group, span, (XentPoint) {0});
+	flux_uia_partplace(d->ctx, d->group, span, (XentPoint) {0});
 	for (int i = 0; d->box && i < n; i++)
 		if (elems [i].kind == FLUX_PAGER_EL_BOX) xent_setpos(d->ctx, d->box, (XentPoint) {elems [i].x, 0.0f});
 }
 
-static char const *pager_prefix(FluxPagerData const *d) { return d->prefix && d->prefix [0] ? d->prefix : "Page"; }
+static char const *pager_prefix(FluxPagerState const *d) { return d->prefix && d->prefix [0] ? d->prefix : "Page"; }
 
-static char const *pager_suffix(FluxPagerData const *d) { return d->suffix && d->suffix [0] ? d->suffix : "of"; }
+static char const *pager_suffix(FluxPagerState const *d) { return d->suffix && d->suffix [0] ? d->suffix : "of"; }
 
-static void        pager_box_select(FluxPagerData *d) {
+static void        pager_box_select(FluxPagerState *d) {
 	int entries = d->count < 0 ? FLUX_PAGER_INFINITE_ENTRIES : d->count;
-	if (d->combo && d->selected < entries) flux_prop_combo_selected(d->store, d->combo, d->selected);
-	if (d->number) flux_prop_numberbox_value(d->store, d->number, ( double ) d->selected + 1.0);
+	if (d->combo && d->selected < entries) flux_prop_comboselected(d->store, d->combo, d->selected);
+	if (d->number) flux_prop_numberboxvalue(d->store, d->number, ( double ) d->selected + 1.0);
 }
 
-static void pager_combo_fill(FluxPagerData *d) {
+static void pager_combo_fill(FluxPagerState *d) {
 	int    n     = d->count < 0 ? FLUX_PAGER_INFINITE_ENTRIES : d->count;
 	size_t width = 12u;
 	if (( size_t ) n > SIZE_MAX / width - 1u) return;
@@ -398,12 +398,12 @@ static void pager_combo_fill(FluxPagerData *d) {
 		snprintf(label, width, "%d", i + 1);
 		items [i] = label;
 	}
-	if (pool && items) flux_prop_combo_items(d->store, d->combo, items, n);
+	if (pool && items) flux_prop_comboitems(d->store, d->combo, items, n);
 	free(( void * ) items);
 	free(pool);
 }
 
-static void pager_box_sync(FluxPagerData *d) {
+static void pager_box_sync(FluxPagerState *d) {
 	char total [16];
 	if (!d->box || !d->combo || !d->number) return;
 	bool boxed = flux_pager_boxed(d->display_mode);
@@ -414,19 +414,19 @@ static void pager_box_sync(FluxPagerData *d) {
 	xent_setcollapsed(d->ctx, d->suffix_label, d->count < 0);
 	xent_setcollapsed(d->ctx, d->total_label, d->count < 0);
 	snprintf(total, sizeof(total), "%d", d->count);
-	flux_prop_text_content(d->store, d->prefix_label, pager_prefix(d));
-	flux_prop_text_content(d->store, d->suffix_label, pager_suffix(d));
-	flux_prop_text_content(d->store, d->total_label, total);
+	flux_prop_textcontent(d->store, d->prefix_label, pager_prefix(d));
+	flux_prop_textcontent(d->store, d->suffix_label, pager_suffix(d));
+	flux_prop_textcontent(d->store, d->total_label, total);
 	if (combo) pager_combo_fill(d);
-	else flux_prop_combo_items(d->store, d->combo, NULL, 0);
-	flux_prop_numberbox_range(d->store, d->number, 1.0, d->count < 0 ? INT32_MAX : ( double ) d->count);
+	else flux_prop_comboitems(d->store, d->combo, NULL, 0);
+	flux_prop_numberboxrange(d->store, d->number, 1.0, d->count < 0 ? INT32_MAX : ( double ) d->count);
 	pager_box_select(d);
 	if (!boxed) d->box_w = 0.0f;
 }
 
-void flux_pager_sync(XentNodeId node, FluxNodeData *nd) {
-	FluxPagerData *d = ( FluxPagerData * ) nd->component_data;
-	XentRect       r = {0};
+void flux_pager_sync(XentNodeId node, FluxNodeRec *nd) {
+	FluxPagerState *d = ( FluxPagerState * ) nd->component_data;
+	XentRect        r = {0};
 	if (!d || !d->box || d->node != node) return;
 	xent_layout_rect(d->ctx, d->box, &r);
 	float w = flux_pager_boxed(d->display_mode) ? r.w : 0.0f;
@@ -437,14 +437,14 @@ void flux_pager_sync(XentNodeId node, FluxNodeData *nd) {
 }
 
 static void pager_number_changed(void *ctx, double value) {
-	if (isfinite(value)) pager_select(( FluxPagerData * ) ctx, ( int ) fmin(fmax(value, 1.0), INT32_MAX) - 1);
+	if (isfinite(value)) pager_select(( FluxPagerState * ) ctx, ( int ) fmin(fmax(value, 1.0), INT32_MAX) - 1);
 }
 
 static void pager_combo_changed(void *ctx, int index) {
-	if (index >= 0) pager_select(( FluxPagerData * ) ctx, index);
+	if (index >= 0) pager_select(( FluxPagerState * ) ctx, index);
 }
 
-static XentNodeId pager_label(FluxPagerData *d, XentInsets margin) {
+static XentNodeId pager_label(FluxPagerState *d, XentInsets margin) {
 	XentNodeId n
 	  = flux_text_init(&(FluxTextDesc) {.ctx = d->ctx, .store = d->store, .parent = d->box, .font_size = 14.0f});
 	xent_setm(d->ctx, n, margin);
@@ -452,18 +452,18 @@ static XentNodeId pager_label(FluxPagerData *d, XentInsets margin) {
 	return n;
 }
 
-static XentNodeId pager_number(FluxPagerData *d, FluxControlEnv const *env) {
+static XentNodeId pager_number(FluxPagerState *d, FluxControlEnv const *env) {
 	double     max = ( double ) d->count;
 	XentNodeId n
 	  = env->app
-	    ? flux_app_create_number(&(FluxAppNumberBoxDesc) {env->app, d->box, 1.0, max, 1.0, pager_number_changed, d})
+	    ? flux_app_createnumber(&(FluxAppNumberBoxDesc) {env->app, d->box, 1.0, max, 1.0, pager_number_changed, d})
 	    : flux_number_init(&(FluxNumberBoxDesc) {d->ctx, d->store, d->box, 1.0, max, 1.0, pager_number_changed, d});
-	flux_prop_numberbox_spin_enabled(d->store, n, false);
-	flux_prop_numberbox_changes(d->store, n, 1.0, 5.0);
+	flux_prop_numberboxspinenabled(d->store, n, false);
+	flux_prop_numberboxchanges(d->store, n, 1.0, 5.0);
 	return n;
 }
 
-static XentNodeId pager_combo(FluxPagerData *d, FluxControlEnv const *env) {
+static XentNodeId pager_combo(FluxPagerState *d, FluxControlEnv const *env) {
 	return flux_combo_init(&(FluxComboBoxDesc) {
 	  .ctx            = d->ctx,
 	  .store          = d->store,
@@ -478,9 +478,9 @@ static XentNodeId pager_combo(FluxPagerData *d, FluxControlEnv const *env) {
 	  .userdata       = d});
 }
 
-static void pager_box_make(FluxPagerData *d, FluxControlEnv const *env) {
+static void pager_box_make(FluxPagerState *d, FluxControlEnv const *env) {
 	if (!env) return;
-	d->box = flux_factory_create_node(d->ctx, d->store, d->node, FLUX_CONTROL_CONTAINER);
+	d->box = flux_factory_createnode(d->ctx, d->store, d->node, FLUX_CONTROL_CONTAINER);
 	if (d->box == XENT_NODE_INVALID) return;
 	xent_setproto(d->ctx, d->box, XENT_PROTOCOL_FLEX);
 	xent_setflexdir(d->ctx, d->box, XENT_FLEX_ROW);
@@ -499,19 +499,19 @@ static void pager_box_make(FluxPagerData *d, FluxControlEnv const *env) {
 	pager_box_sync(d);
 }
 
-static void pager_parts_make(FluxPagerData *d, FluxControlEnv const *env) {
+static void pager_parts_make(FluxPagerState *d, FluxControlEnv const *env) {
 	d->nav [0] = flux_uia_part(d->ctx, d->store, d->node, d->node, -1);
 	d->nav [1] = flux_uia_part(d->ctx, d->store, d->node, d->node, -2);
 	d->group   = flux_uia_part(d->ctx, d->store, d->node, d->node, -6);
 	pager_box_make(d, env);
 	d->nav [2] = flux_uia_part(d->ctx, d->store, d->node, d->node, -3);
 	d->nav [3] = flux_uia_part(d->ctx, d->store, d->node, d->node, -4);
-	for (int k = 0; k < 4; k++) flux_uia_part_hooks(d->store, d->nav [k], &pager_uia_button);
+	for (int k = 0; k < 4; k++) flux_uia_parthooks(d->store, d->nav [k], &pager_uia_button);
 	for (int k = 0; k < 4; k++) pager_part_behavior(d, d->nav [k]);
-	flux_uia_part_hooks(d->store, d->group, &pager_uia_group);
+	flux_uia_parthooks(d->store, d->group, &pager_uia_group);
 	for (int i = 0; d->group && i < FLUX_PAGER_MAX_CELLS; i++) {
 		d->cells [i] = flux_uia_part(d->ctx, d->store, d->node, d->group, i);
-		flux_uia_part_hooks(d->store, d->cells [i], &pager_uia_cell);
+		flux_uia_parthooks(d->store, d->cells [i], &pager_uia_cell);
 		pager_part_behavior(d, d->cells [i]);
 	}
 	pager_parts_sync(d);
@@ -520,14 +520,14 @@ static void pager_parts_make(FluxPagerData *d, FluxControlEnv const *env) {
 XentNodeId flux_pager_init(FluxPagerDesc const *info) {
 	if (!info || !info->ctx || !info->store) return XENT_NODE_INVALID;
 
-	XentNodeId node = flux_factory_create_node(info->ctx, info->store, info->parent, FLUX_CONTROL_PAGER);
+	XentNodeId node = flux_factory_createnode(info->ctx, info->store, info->parent, FLUX_CONTROL_PAGER);
 	if (node == XENT_NODE_INVALID) return XENT_NODE_INVALID;
 
-	FluxNodeData  *nd = flux_store_find(info->store, node);
-	FluxPagerData *d  = nd ? ( FluxPagerData * ) calloc(1, sizeof(*d)) : NULL;
+	FluxNodeRec    *nd = flux_store_find(info->store, node);
+	FluxPagerState *d  = nd ? ( FluxPagerState * ) calloc(1, sizeof(*d)) : NULL;
 	if (!nd || !d) {
 		free(d);
-		return flux_factory_fail_node(info->ctx, info->store, node);
+		return flux_factory_failnode(info->ctx, info->store, node);
 	}
 
 	d->ctx                           = info->ctx;
@@ -559,7 +559,7 @@ XentNodeId flux_pager_init(FluxPagerDesc const *info) {
 	nd->behavior.chrome_hit          = pager_chrome_hit;
 	nd->behavior.chrome_hit_ctx      = d;
 
-	xent_set_focusable(info->ctx, node, true);
+	xent_setfocusable(info->ctx, node, true);
 	xent_sem_setrole(info->ctx, node, XENT_SEM_ROLE_CONTAINER);
 	pager_apply_size(d);
 	pager_parts_make(d, info->env);
@@ -567,7 +567,7 @@ XentNodeId flux_pager_init(FluxPagerDesc const *info) {
 }
 
 void flux_pager_configure(FluxStore *store, XentNodeId id, int count, int selected, int display_mode) {
-	FluxPagerData *d = pager_data(store, id);
+	FluxPagerState *d = pager_data(store, id);
 	if (!d) return;
 	count = pager_count(count);
 	if (count < selected && count > -1) selected = count - 1;
@@ -581,8 +581,8 @@ void flux_pager_configure(FluxStore *store, XentNodeId id, int count, int select
 	pager_parts_sync(d);
 }
 
-void flux_pager_set_selected(FluxStore *store, XentNodeId id, int index) {
-	FluxPagerData *d = pager_data(store, id);
+void flux_pager_setselected(FluxStore *store, XentNodeId id, int index) {
+	FluxPagerState *d = pager_data(store, id);
 	if (!d) return;
 	index = pager_clamp(d->count, index);
 	if (index != d->selected) flux_uia_noteprop(store, id, FLUX_UIA_PROP_SELECTION, d->selected, index);
@@ -593,7 +593,7 @@ void flux_pager_set_selected(FluxStore *store, XentNodeId id, int index) {
 }
 
 void flux_pager_setbuttons(FluxStore *store, XentNodeId id, int first, int prev, int next, int last) {
-	FluxPagerData *d = pager_data(store, id);
+	FluxPagerState *d = pager_data(store, id);
 	if (!d) return;
 	d->first_vis = ( uint8_t ) first;
 	d->prev_vis  = ( uint8_t ) prev;
@@ -604,7 +604,7 @@ void flux_pager_setbuttons(FluxStore *store, XentNodeId id, int first, int prev,
 }
 
 void flux_pager_settext(FluxStore *store, XentNodeId id, char const *prefix, char const *suffix) {
-	FluxPagerData *d = pager_data(store, id);
+	FluxPagerState *d = pager_data(store, id);
 	if (!d) return;
 	flux_str_replace(&d->prefix, prefix);
 	flux_str_replace(&d->suffix, suffix);
@@ -614,7 +614,7 @@ void flux_pager_settext(FluxStore *store, XentNodeId id, char const *prefix, cha
 }
 
 void flux_pager_setends(FluxStore *store, XentNodeId id, bool hide) {
-	FluxPagerData *d = pager_data(store, id);
+	FluxPagerState *d = pager_data(store, id);
 	if (!d) return;
 	d->hide_ends = hide;
 	pager_apply_size(d);

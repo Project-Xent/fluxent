@@ -1,15 +1,15 @@
 #include "render/flux_lift.h"
-#include "controls/data/flux_scroll_data.h"
+#include "controls/state/flux_scroll_state.h"
 
 static void lift_shift(FluxStore *store, XentNodeId node, FluxLiftPlace *place) {
-	FluxNodeData *nd = flux_store_find(store, node);
+	FluxNodeRec *nd = flux_store_find(store, node);
 	if (!nd) return;
 	place->dx += nd->render_translate_x + nd->motion_translate_x;
 	place->dy += nd->render_translate_y + nd->motion_translate_y;
 	if (nd->component_type != FLUX_CONTROL_SCROLL || !nd->component_data) return;
-	FluxScrollData const *sd  = ( FluxScrollData const * ) nd->component_data;
-	place->dx                -= flux_scroll_off_x(sd);
-	place->dy                -= flux_scroll_off_y(sd);
+	FluxScrollState const *sd  = ( FluxScrollState const * ) nd->component_data;
+	place->dx                 -= flux_scroll_offx(sd);
+	place->dy                 -= flux_scroll_offy(sd);
 }
 
 bool flux_lift_place(XentCtx *ctx, FluxStore *store, XentNodeId node, FluxLiftPlace *out) {

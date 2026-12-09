@@ -1,5 +1,5 @@
 #include "controls/factory/flux_factory.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 #include "bridge/flux_internal.h"
 #include "runtime/flux_str.h"
 #include "controls/factory/flux_init_value.h"
@@ -10,28 +10,28 @@
 #include <windows.h>
 
 static void rating_data_destroy(void *component_data) {
-	FluxRatingData *r = ( FluxRatingData * ) component_data;
+	FluxRatingState *r = ( FluxRatingState * ) component_data;
 	if (!r) return;
 	flux_str_free(r->caption);
 	free(r);
 }
 
-static FluxRatingData *rating_data(FluxStore *store, XentNodeId id) {
-	FluxNodeData *nd = flux_store_find(store, id);
+static FluxRatingState *rating_data(FluxStore *store, XentNodeId id) {
+	FluxNodeRec *nd = flux_store_find(store, id);
 	if (!nd || nd->component_type != FLUX_CONTROL_RATING || !nd->component_data) return NULL;
-	return ( FluxRatingData * ) nd->component_data;
+	return ( FluxRatingState * ) nd->component_data;
 }
 
-static double rating_strip_w(FluxRatingData const *r) {
+static double rating_strip_w(FluxRatingState const *r) {
 	return ( double ) r->max_rating * r->star_size + ( double ) (r->max_rating - 1) * r->item_spacing;
 }
 
-static void rating_notify(FluxRatingData *r) {
+static void rating_notify(FluxRatingState *r) {
 	int    stars                          = r->value < 0 ? 0 : ( int ) ceil(r->value);
 	double value                          = r->value;
 	void   (*notify)(void *, double, int) = r->on_change;
 	void  *notify_ctx                     = r->on_change_ctx;
-	flux_input_route_event(
+	flux_input_routeevent(
 	  flux_store_host(r->store), r->node, XTK_EVENT_RATING_CHANGED,
 	  (XtkEventPayload) {
 		.kind     = XTK_EVENT_PAYLOAD_RATING,
@@ -49,13 +49,13 @@ static double rating_coerce(double v, int max_rating) {
 	return v;
 }
 
-static double rating_committed_value(FluxRatingData const *r, double v, double old, bool from_mouse) {
+static double rating_committed_value(FluxRatingState const *r, double v, double old, bool from_mouse) {
 	if (!r->is_clear_enabled && v <= 0) return 1;
 	if (v == old && r->is_clear_enabled && (v != ( double ) r->max_rating || from_mouse)) return -1;
 	return v > 0 ? v : -1;
 }
 
-static void rating_set_to(FluxRatingData *r, double v, bool from_mouse) {
+static void rating_set_to(FluxRatingState *r, double v, bool from_mouse) {
 	double old = r->value;
 	if (v > r->max_rating) v = r->max_rating;
 	if (v < 0) v = 0;
@@ -66,7 +66,7 @@ static void rating_set_to(FluxRatingData *r, double v, bool from_mouse) {
 	rating_notify(r);
 }
 
-static void rating_change_by(FluxRatingData *r, int delta) {
+static void rating_change_by(FluxRatingState *r, int delta) {
 	if (!delta) return;
 	double next;
 	if (r->value <= -1.0) next = r->initial_set_value;
@@ -75,7 +75,7 @@ static void rating_change_by(FluxRatingData *r, int delta) {
 	rating_set_to(r, next, false);
 }
 
-static double rating_value_at(FluxRatingData const *r, float x) {
+static double rating_value_at(FluxRatingState const *r, float x) {
 	double w = rating_strip_w(r);
 	if (( double ) x > w && !r->pointer_down) return -1.0;
 	double pct = ( double ) x / w;
@@ -87,7 +87,7 @@ static double rating_value_at(FluxRatingData const *r, float x) {
 
 static void rating_pointer_move(void *ctx, float x, float y) {
 	( void ) y;
-	FluxRatingData *r = ( FluxRatingData * ) ctx;
+	FluxRatingState *r = ( FluxRatingState * ) ctx;
 	if (r->is_read_only) return;
 	r->pointer_over = true;
 	r->hover_value  = rating_value_at(r, x);
@@ -97,12 +97,12 @@ static void rating_pointer_down(void *ctx, float x, float y, int clicks) {
 	( void ) x;
 	( void ) y;
 	( void ) clicks;
-	FluxRatingData *r = ( FluxRatingData * ) ctx;
+	FluxRatingState *r = ( FluxRatingState * ) ctx;
 	if (!r->is_read_only) r->pointer_down = true;
 }
 
 static void rating_click(void *ctx) {
-	FluxRatingData *r = ( FluxRatingData * ) ctx;
+	FluxRatingState *r = ( FluxRatingState * ) ctx;
 	if (r->is_read_only) return;
 	double value    = r->hover_value;
 	r->pointer_down = false;
@@ -110,7 +110,7 @@ static void rating_click(void *ctx) {
 }
 
 static void rating_hover_changed(void *ctx, bool hovered) {
-	FluxRatingData *r = ( FluxRatingData * ) ctx;
+	FluxRatingState *r = ( FluxRatingState * ) ctx;
 	if (hovered) return;
 	if (r->pointer_down) return;
 	r->pointer_over = false;
@@ -118,15 +118,15 @@ static void rating_hover_changed(void *ctx, bool hovered) {
 }
 
 static void rating_cancel(void *ctx) {
-	FluxRatingData *r = ( FluxRatingData * ) ctx;
-	r->pointer_down   = false;
-	r->pointer_over   = false;
-	r->hover_value    = -1;
+	FluxRatingState *r = ( FluxRatingState * ) ctx;
+	r->pointer_down    = false;
+	r->pointer_over    = false;
+	r->hover_value     = -1;
 }
 
 static bool rating_key(void *ctx, FluxKey key, bool down) {
 	if (!down) return false;
-	FluxRatingData *r = ( FluxRatingData * ) ctx;
+	FluxRatingState *r = ( FluxRatingState * ) ctx;
 	if (r->is_read_only) return false;
 	switch (key) {
 	case FLUX_KEY_LEFT  :
@@ -139,7 +139,7 @@ static bool rating_key(void *ctx, FluxKey key, bool down) {
 	}
 }
 
-static void rating_fill_defaults(FluxRatingData *r, FluxRatingDesc const *info) {
+static void rating_fill_defaults(FluxRatingState *r, FluxRatingDesc const *info) {
 	r->store             = info->store;
 	r->max_rating        = info->max_rating > 0 ? info->max_rating : 5;
 	r->value             = info->value > 0.0 ? rating_coerce(info->value, r->max_rating) : -1.0;
@@ -157,7 +157,7 @@ static void rating_fill_defaults(FluxRatingData *r, FluxRatingDesc const *info) 
 	r->on_change_ctx     = info->userdata;
 }
 
-static void rating_wire_interactive(XentCtx *ctx, XentNodeId node, FluxNodeData *nd, FluxRatingData *r) {
+static void rating_wire_interactive(XentCtx *ctx, XentNodeId node, FluxNodeRec *nd, FluxRatingState *r) {
 	if (r->is_read_only) return;
 	nd->behavior.on_pointer_move      = rating_pointer_move;
 	nd->behavior.on_pointer_move_ctx  = r;
@@ -171,10 +171,10 @@ static void rating_wire_interactive(XentCtx *ctx, XentNodeId node, FluxNodeData 
 	nd->behavior.on_cancel_ctx        = r;
 	nd->behavior.on_key               = rating_key;
 	nd->behavior.on_key_ctx           = r;
-	xent_set_focusable(ctx, node, true);
+	xent_setfocusable(ctx, node, true);
 }
 
-static float rating_preferred_width(XentCtx *ctx, FluxRatingData const *r) {
+static float rating_preferred_width(XentCtx *ctx, FluxRatingState const *r) {
 	float w = ( float ) rating_strip_w(r);
 	if (!r->caption || !r->caption [0]) return w;
 	XentTextMetrics tm = {0};
@@ -194,14 +194,14 @@ static float rating_preferred_width(XentCtx *ctx, FluxRatingData const *r) {
 XentNodeId flux_rating_init(FluxRatingDesc const *info) {
 	if (!info || !info->ctx || !info->store) return XENT_NODE_INVALID;
 
-	XentNodeId node = flux_factory_create_node(info->ctx, info->store, info->parent, FLUX_CONTROL_RATING);
+	XentNodeId node = flux_factory_createnode(info->ctx, info->store, info->parent, FLUX_CONTROL_RATING);
 	if (node == XENT_NODE_INVALID) return XENT_NODE_INVALID;
 
-	FluxNodeData   *nd = flux_store_find(info->store, node);
-	FluxRatingData *r  = nd ? ( FluxRatingData * ) calloc(1, sizeof(*r)) : NULL;
+	FluxNodeRec     *nd = flux_store_find(info->store, node);
+	FluxRatingState *r  = nd ? ( FluxRatingState * ) calloc(1, sizeof(*r)) : NULL;
 	if (!nd || !r) {
 		free(r);
-		return flux_factory_fail_node(info->ctx, info->store, node);
+		return flux_factory_failnode(info->ctx, info->store, node);
 	}
 	rating_fill_defaults(r, info);
 	r->node                    = node;
@@ -219,8 +219,8 @@ static int rating_fraction(double value) {
 	return hundred % 10 == 0 ? 1 : 2;
 }
 
-char const *flux_rating_uia_value(FluxStore *store, XentNodeId id) {
-	FluxRatingData *r = rating_data(store, id);
+char const *flux_rating_uiavalue(FluxStore *store, XentNodeId id) {
+	FluxRatingState *r = rating_data(store, id);
 	if (!r) return NULL;
 	double v = r->value == -1.0 ? r->placeholder_value : r->value;
 	if (r->value == -1.0 && r->placeholder_value == -1.0) snprintf(r->uia_value, sizeof(r->uia_value), "Rating Unset");
@@ -232,24 +232,24 @@ char const *flux_rating_uia_value(FluxStore *store, XentNodeId id) {
 	return r->uia_value;
 }
 
-void flux_rating_uia_settext(FluxStore *store, XentNodeId id, char const *text) {
-	FluxRatingData *r   = rating_data(store, id);
-	char           *end = NULL;
-	double          v   = text ? strtod(text, &end) : 0.0;
+void flux_rating_uiasettext(FluxStore *store, XentNodeId id, char const *text) {
+	FluxRatingState *r   = rating_data(store, id);
+	char            *end = NULL;
+	double           v   = text ? strtod(text, &end) : 0.0;
 	if (!r || !end || end == text) return;
 	r->value = v > 0.0 ? rating_coerce(v, r->max_rating) : -1.0;
 	rating_notify(r);
 }
 
-void flux_rating_uia_setrange(FluxStore *store, XentNodeId id, double value) {
-	FluxRatingData *r = rating_data(store, id);
+void flux_rating_uiasetrange(FluxStore *store, XentNodeId id, double value) {
+	FluxRatingState *r = rating_data(store, id);
 	if (!r) return;
 	r->value = value > 0.0 ? rating_coerce(value, r->max_rating) : -1.0;
 	rating_notify(r);
 }
 
-bool flux_rating_uia_range(FluxStore *store, XentNodeId id, double *value, double *lo, double *hi) {
-	FluxRatingData *r = rating_data(store, id);
+bool flux_rating_uiarange(FluxStore *store, XentNodeId id, double *value, double *lo, double *hi) {
+	FluxRatingState *r = rating_data(store, id);
 	if (!r) return false;
 	*value = r->value == -1.0 ? 0.0 : r->value;
 	*lo    = 0.0;
@@ -257,12 +257,12 @@ bool flux_rating_uia_range(FluxStore *store, XentNodeId id, double *value, doubl
 	return true;
 }
 
-bool flux_rating_uia_readonly(FluxStore *store, XentNodeId id) {
-	FluxRatingData *r = rating_data(store, id);
+bool flux_rating_uiareadonly(FluxStore *store, XentNodeId id) {
+	FluxRatingState *r = rating_data(store, id);
 	return !r || r->is_read_only;
 }
 
-void flux_rating_uia_steps(FluxStore *store, XentNodeId id, double *small_step, double *large_step) {
+void flux_rating_uiasteps(FluxStore *store, XentNodeId id, double *small_step, double *large_step) {
 	( void ) store;
 	( void ) id;
 	*small_step = 1.0;
@@ -270,26 +270,26 @@ void flux_rating_uia_steps(FluxStore *store, XentNodeId id, double *small_step, 
 }
 
 void flux_rating_retarget(FluxStore *store, XentNodeId id) {
-	FluxRatingData *r = rating_data(store, id);
+	FluxRatingState *r = rating_data(store, id);
 	if (!r) return;
 	r->store = store;
 	r->node  = id;
 }
 
-void flux_rating_set_value(FluxStore *store, XentNodeId id, double value) {
-	FluxRatingData *r = rating_data(store, id);
+void flux_rating_setvalue(FluxStore *store, XentNodeId id, double value) {
+	FluxRatingState *r = rating_data(store, id);
 	if (r) r->value = value > 0.0 ? rating_coerce(value, r->max_rating) : -1.0;
 }
 
-void flux_rating_set_max(FluxStore *store, XentNodeId id, int max_rating) {
-	FluxRatingData *r = rating_data(store, id);
+void flux_rating_setmax(FluxStore *store, XentNodeId id, int max_rating) {
+	FluxRatingState *r = rating_data(store, id);
 	if (!r) return;
 	r->max_rating = max_rating > 0 ? max_rating : 5;
 	xent_setsize(flux_store_ctx(store), id, (XentSize) {rating_preferred_width(flux_store_ctx(store), r), 32.0f});
 }
 
-void flux_rating_set_caption(FluxStore *store, XentNodeId id, char const *caption) {
-	FluxRatingData *r = rating_data(store, id);
+void flux_rating_setcaption(FluxStore *store, XentNodeId id, char const *caption) {
+	FluxRatingState *r = rating_data(store, id);
 	if (!r) return;
 	flux_str_free(r->caption);
 	r->caption = caption && caption [0] ? flux_str_dup(caption) : NULL;
@@ -297,14 +297,14 @@ void flux_rating_set_caption(FluxStore *store, XentNodeId id, char const *captio
 }
 
 void flux_rating_setreadonly(FluxStore *store, XentNodeId id, bool ro) {
-	FluxRatingData *r = rating_data(store, id);
+	FluxRatingState *r = rating_data(store, id);
 	if (r) r->is_read_only = ro;
 }
 
 void flux_rating_setbehavior(
   FluxStore *store, XentNodeId id, double placeholder, int initial_value, bool clear_enabled
 ) {
-	FluxRatingData *r = rating_data(store, id);
+	FluxRatingState *r = rating_data(store, id);
 	if (!r) return;
 	r->placeholder_value = placeholder;
 	r->initial_set_value = initial_value > 0 ? initial_value : 1;

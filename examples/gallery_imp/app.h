@@ -177,6 +177,7 @@ bool       page_progress_build(PageBuild *b);
 bool       page_tooltip_build(PageBuild *b);
 bool       page_image_build(PageBuild *b);
 bool       page_person_picture_build(PageBuild *b);
+bool       page_shapes_build(PageBuild *b);
 bool       page_flipview_build(PageBuild *b);
 bool       page_pager_build(PageBuild *b);
 bool       page_menus_build(PageBuild *b);

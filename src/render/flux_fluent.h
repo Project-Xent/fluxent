@@ -78,21 +78,21 @@ typedef struct FluxStateColorMap {
 	FluxColor normal;
 } FluxStateColorMap;
 
-static FluxColor inline flux_resolve_state_color(FluxStateColorMap const *m, bool enabled, bool focused, bool hovered) {
+static FluxColor inline flux_resolve_statecolor(FluxStateColorMap const *m, bool enabled, bool focused, bool hovered) {
 	if (!enabled) return m->disabled;
 	if (focused) return m->focused;
 	if (hovered) return m->hovered;
 	return m->normal;
 }
 
-static FluxColor inline flux_input_fill_color(FluxThemeColors const *t, bool enabled, bool focused, bool hovered) {
+static FluxColor inline flux_input_fillcolor(FluxThemeColors const *t, bool enabled, bool focused, bool hovered) {
 	FluxStateColorMap m = {
 	  .disabled = t->ctrl_fill_disabled,
 	  .focused  = t->ctrl_fill_input_active,
 	  .hovered  = t->ctrl_fill_secondary,
 	  .normal   = t->ctrl_fill_default,
 	};
-	return flux_resolve_state_color(&m, enabled, focused, hovered);
+	return flux_resolve_statecolor(&m, enabled, focused, hovered);
 }
 
 static float inline flux_clamp01(float v) {
@@ -143,7 +143,7 @@ static void inline flux_elevation_band(FluxRect const *bounds, bool flip, float 
 	*band_end = *band_start + band_h;
 }
 
-static D2D1_BRUSH_PROPERTIES inline flux_default_brush_props(void) {
+static D2D1_BRUSH_PROPERTIES inline flux_default_brushprops(void) {
 	D2D1_BRUSH_PROPERTIES bp;
 	bp.opacity       = 1.0f;
 	bp.transform._11 = 1;

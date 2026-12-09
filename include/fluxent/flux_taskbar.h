@@ -23,11 +23,11 @@ typedef struct FluxTaskbarButton {
 typedef void (*FluxTaskbarButtonFn)(void *ctx, uint32_t index);
 
 /** Returns S_FALSE when the taskbar button is pending. The latest state is applied when Explorer creates it. */
-HRESULT      flux_taskbar_set_progress(FluxWindow *win, FluxTaskbarProgress state, uint64_t completed, uint64_t total);
+HRESULT      flux_taskbar_setprogress(FluxWindow *win, FluxTaskbarProgress state, uint64_t completed, uint64_t total);
 /** Copies the icon and description. A null icon clears the overlay. */
-HRESULT      flux_taskbar_set_overlay(FluxWindow *win, HICON icon, wchar_t const *description);
+HRESULT      flux_taskbar_setoverlay(FluxWindow *win, HICON icon, wchar_t const *description);
 /** Copies the buttons, icons and tooltips. Borrows ctx until replaced or the window is destroyed. */
-HRESULT      flux_taskbar_set_buttons(
+HRESULT      flux_taskbar_setbuttons(
   FluxWindow *win, FluxTaskbarButton const *buttons, uint32_t count, FluxTaskbarButtonFn callback, void *ctx
 );
 

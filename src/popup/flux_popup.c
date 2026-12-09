@@ -8,7 +8,7 @@
 #include "render/flux_render_internal.h"
 #include "render/flux_scroll_geom.h"
 #include "theme/flux_theme_contrast.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 #include "fluxent/flux_input.h"
 #include "input/flux_input_internal.h"
 #include "a11y/flux_uia.h"
@@ -210,14 +210,14 @@ FluxPopup *flux_popup_create(FluxWindow *owner) {
 
 static void popup_mark_uia_dirty(FluxPopup const *popup, XentNodeId owner) {
 	if (!popup || !popup->store) return;
-	flux_uia_mark_dirty(popup->store, owner, FLUX_UIA_DIRTY_TREE | FLUX_UIA_DIRTY_PATTERN);
-	flux_uia_mark_dirty(popup->store, popup->content_root, FLUX_UIA_DIRTY_TREE);
+	flux_uia_markdirty(popup->store, owner, FLUX_UIA_DIRTY_TREE | FLUX_UIA_DIRTY_PATTERN);
+	flux_uia_markdirty(popup->store, popup->content_root, FLUX_UIA_DIRTY_TREE);
 }
 
 static void popup_host_detach(FluxPopup *popup) {
 	if (!popup->host_input) return;
-	FluxNodeData *root  = flux_store_find(popup->store, popup->content_root);
-	FluxNodeData *owner = flux_store_find(popup->store, popup->host_owner);
+	FluxNodeRec *root  = flux_store_find(popup->store, popup->content_root);
+	FluxNodeRec *owner = flux_store_find(popup->store, popup->host_owner);
 	if (root) root->popup = NULL;
 	if (owner && owner->uia_popup == popup->content_root) owner->uia_popup = XENT_NODE_INVALID;
 	popup_mark_uia_dirty(popup, popup->host_owner);
@@ -236,7 +236,7 @@ void flux_popup_destroy(FluxPopup *popup) {
 		DestroyWindow(popup->popup_hwnd);
 	}
 	popup_host_detach(popup);
-	flux_popup_tree_destroy(popup->tree);
+	flux_popup_treedestroy(popup->tree);
 	if (popup->record_brush) ID2D1SolidColorBrush_Release(popup->record_brush);
 	if (popup->shadow_fx) (( IUnknown * ) popup->shadow_fx)->lpVtbl->Release(( IUnknown * ) popup->shadow_fx);
 	if (popup->shadow_caster)
@@ -247,9 +247,9 @@ void flux_popup_destroy(FluxPopup *popup) {
 
 bool flux_popup_setcontent(FluxPopup *popup, XentCtx *ctx, FluxStore *store, XentNodeId content_root) {
 	if (!popup || !ctx || !store || !xent_node_valid(ctx, content_root)) return false;
-	FluxPopupTree *tree = flux_popup_tree_create(popup->owner, ctx, store, content_root);
+	FluxPopupTree *tree = flux_popup_treecreate(popup->owner, ctx, store, content_root);
 	if (!tree) return false;
-	flux_popup_tree_destroy(popup->tree);
+	flux_popup_treedestroy(popup->tree);
 	popup->tree         = tree;
 	popup->ctx          = ctx;
 	popup->store        = store;
@@ -310,7 +310,7 @@ static void popup_clamp_content_height(FluxPopup const *popup, RECT const *work,
 	if (*content_h > work_h_dip) *content_h = work_h_dip;
 }
 
-float flux_popup_fit_content_height(FluxPopup const *popup, float height) {
+float flux_popup_fitcontentheight(FluxPopup const *popup, float height) {
 	RECT work = popup_owner_work_rect(popup);
 	popup_clamp_content_height(popup, &work, popup_scale_for_owner(popup), &height);
 	return height;
@@ -497,7 +497,7 @@ typedef struct PopupInsets {
 } PopupInsets;
 
 static PopupInsets popup_insets(FluxPopup const *popup) {
-	if (!popup->shadow || !flux_graphics_composition_enabled(popup->graphics)) return (PopupInsets) {0};
+	if (!popup->shadow || !flux_graphics_compositionenabled(popup->graphics)) return (PopupInsets) {0};
 	return (PopupInsets) {16.0f, 8.0f, 16.0f, 24.0f};
 }
 
@@ -954,7 +954,7 @@ bool flux_popup_lightdismissvisible(HWND owner_hwnd) {
 	return false;
 }
 
-bool flux_popup_commandbar_access_scope(HWND owner, FluxUiaContext *info) {
+bool flux_popup_commandbaraccessscope(HWND owner, FluxUiaContext *info) {
 	for (int i = 0; i < g_popup_registry_count; i++) {
 		FluxPopup const *p = g_popup_registry [i];
 		if (!p->is_visible || p->owner_hwnd != owner || !p->tree) continue;
@@ -970,7 +970,7 @@ void flux_popup_onownerpress(FluxPopup *popup, FluxPopupOwnerPressFn cb, void *c
 	popup->owner_press_ctx = ctx;
 }
 
-bool flux_popup_ownerpress_passes(HWND owner, XentNodeId node) {
+bool flux_popup_ownerpresspasses(HWND owner, XentNodeId node) {
 	for (int i = 0; i < g_popup_registry_count; i++) {
 		FluxPopup const *p = g_popup_registry [i];
 		if (!p || !p->is_visible || !p->dismiss_on_outside || p->owner_hwnd != owner) continue;
@@ -1082,7 +1082,7 @@ static bool popup_ensure_record_brush(FluxPopup *popup, ID2D1DeviceContext *d2d)
 		popup->record_brush = NULL;
 	}
 	D2D1_COLOR_F          black = {0.0f, 0.0f, 0.0f, 1.0f};
-	D2D1_BRUSH_PROPERTIES props = flux_default_brush_props();
+	D2D1_BRUSH_PROPERTIES props = flux_default_brushprops();
 	HRESULT               hr
 	  = ID2D1RenderTarget_CreateSolidColorBrush(( ID2D1RenderTarget * ) d2d, &black, &props, &popup->record_brush);
 	if (SUCCEEDED(hr)) popup->record_brush_gen = gen;
@@ -1100,7 +1100,7 @@ static void popup_replay_record(FluxPopup *popup) {
 	  .brush = popup->record_brush,
 	  .text  = popup->record_text,
 	};
-	( void ) flux_xtk_replay_rc(&rc, list);
+	( void ) flux_xtk_replayrc(&rc, list);
 	xent_dl_free(list);
 }
 
@@ -1135,7 +1135,7 @@ static void popup_paint_tree(FluxPopup *popup) {
 		scaled._31               = popup->tree_cx * (1.0f - popup->tree_sx) * saved._11 + saved._31;
 		scaled._32               = popup->tree_cy * (1.0f - popup->tree_sy) * saved._22 + saved._32;
 		ID2D1RenderTarget_SetTransform(( ID2D1RenderTarget * ) d2d, &scaled);
-		popup->tree_busy = flux_popup_tree_paint(popup->tree, popup, &rc, &next_redraw);
+		popup->tree_busy = flux_popup_treepaint(popup->tree, popup, &rc, &next_redraw);
 		ID2D1RenderTarget_SetTransform(( ID2D1RenderTarget * ) d2d, &saved);
 	}
 	if (popup->tree_busy && popup->is_visible) flux_anim_register(&popup->tree_busy, popup_tree_step);
@@ -1185,7 +1185,7 @@ static void popup_paint_now(FluxPopup *popup) {
 	if (!flux_gfx_current(popup->graphics)) ( void ) flux_gfx_devicechange(popup->graphics);
 
 	float blur            = flux_theme_systemcontrast() ? 0.0f : POPUP_ACRYLIC_BLUR;
-	popup->acrylic_active = flux_gfx_enable_acrylic(popup->graphics, blur);
+	popup->acrylic_active = flux_gfx_enableacrylic(popup->graphics, blur);
 
 	flux_gfx_setopacity(popup->graphics, popup_picker_opacity(popup));
 	flux_gfx_begin(popup->graphics);
@@ -1328,15 +1328,15 @@ static void popup_host_mouse(void *ctx, FluxPopup *popup, FluxPopupMouseEvent ev
 	case FLUX_POPUP_MOUSE_LEAVE : ev.x = ev.y = -1.0f; break;
 	default : ev.buttons = GetKeyState(VK_LBUTTON) < 0 || popup->last_input_touch ? FLUX_POINTER_BUTTON_LEFT : 0; break;
 	}
-	bool dirty = flux_input_dispatch_dirty(popup->host_input, popup->content_root, &ev);
+	bool dirty = flux_input_dispatchdirty(popup->host_input, popup->content_root, &ev);
 	if (dirty) InvalidateRect(popup->popup_hwnd, NULL, FALSE);
 }
 
 bool flux_popup_sethost(FluxPopup *popup, FluxInput *input, XentNodeId owner) {
-	FluxNodeData *root = popup && popup->tree && input ? flux_store_find(popup->store, popup->content_root) : NULL;
+	FluxNodeRec *root = popup && popup->tree && input ? flux_store_find(popup->store, popup->content_root) : NULL;
 	if (!root) return false;
 	popup_host_detach(popup);
-	FluxNodeData *nd  = flux_store_find(popup->store, owner);
+	FluxNodeRec *nd   = flux_store_find(popup->store, owner);
 	popup->host_input = input;
 	popup->host_owner = owner;
 	root->popup       = popup;
@@ -1350,11 +1350,11 @@ bool flux_popup_sethost(FluxPopup *popup, FluxInput *input, XentNodeId owner) {
 
 void flux_popup_rebind(FluxPopup *popup, XentNodeId owner) {
 	if (!popup || !popup->store || popup->content_root == XENT_NODE_INVALID) return;
-	FluxNodeData *root = flux_store_find(popup->store, popup->content_root);
-	FluxNodeData *nd   = flux_store_find(popup->store, owner);
+	FluxNodeRec *root = flux_store_find(popup->store, popup->content_root);
+	FluxNodeRec *nd   = flux_store_find(popup->store, owner);
 	if (!root || !nd) return;
-	XentNodeId    prev_owner = popup->host_owner;
-	FluxNodeData *old        = flux_store_find(popup->store, prev_owner);
+	XentNodeId   prev_owner = popup->host_owner;
+	FluxNodeRec *old        = flux_store_find(popup->store, prev_owner);
 	if (old && old != nd && old->uia_popup == popup->content_root) old->uia_popup = XENT_NODE_INVALID;
 	popup->host_owner = owner;
 	root->popup       = popup;

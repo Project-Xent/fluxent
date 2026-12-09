@@ -53,6 +53,7 @@ extern FluxPropHandler const flux_props_datepicker [];
 extern FluxPropHandler const flux_props_timepicker [];
 extern FluxPropHandler const flux_props_calendar [];
 extern FluxPropHandler const flux_props_colorpicker [];
+extern FluxPropHandler const flux_props_colheader [];
 extern FluxPropHandler const flux_props_colitem [];
 extern FluxPropHandler const flux_props_commandbar [];
 extern FluxPropHandler const flux_props_appbar [];

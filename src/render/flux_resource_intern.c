@@ -23,7 +23,7 @@ static char            *res_dup(char const *s) {
 	return p;
 }
 
-XentResourceId flux_resource_intern_path(char const *path) {
+XentResourceId flux_resource_internpath(char const *path) {
 	if (!path || !path [0]) return XENT_RESOURCE_INVALID;
 	for (uint32_t i = 0; i < g_count; i++)
 		if (g_slots [i].path && strcmp(g_slots [i].path, path) == 0) return g_slots [i].id;
@@ -42,4 +42,4 @@ char const *flux_resource_path(XentResourceId id) {
 	return NULL;
 }
 
-XtkResource flux_image_respath(char const *path) { return ( XtkResource ) flux_resource_intern_path(path); }
+XtkResource flux_image_respath(char const *path) { return ( XtkResource ) flux_resource_internpath(path); }

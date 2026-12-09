@@ -108,7 +108,7 @@ static void layout_key_free(FluxLayoutCacheKey *k) {
 	fmt_key_free(&k->fmt_spec);
 }
 
-void flux_text_caches_release(FluxText *tr) {
+void flux_text_cachesrelease(FluxText *tr) {
 	if (!tr || !tr->caches) return;
 	FluxTextCaches *c = tr->caches;
 	for (int i = 0; i < FLUX_FORMAT_CACHE_CAP; i++) {
@@ -172,11 +172,11 @@ static int16_t alloc_fmt_slot(FluxTextCaches *c) {
 static IDWriteTextFormat *create_styled_format(FluxText *tr, FluxTextStyle const *s, DWRITE_WORD_WRAPPING wrap) {
 	wchar_t const *family = tr->default_font ? tr->default_font : FLUX_DEFAULT_FONT_FAMILY;
 	wchar_t        fam_buf [FLUX_FAMILY_BUF];
-	if (s->font_family && s->font_family [0] && flux_utf8_to_wchar(s->font_family, fam_buf, FLUX_FAMILY_BUF) > 0)
+	if (s->font_family && s->font_family [0] && flux_utf8_towchar(s->font_family, fam_buf, FLUX_FAMILY_BUF) > 0)
 		family = fam_buf;
 	wchar_t        loc_buf [32] = L"";
 	wchar_t const *locale       = L"";
-	if (s->locale && s->locale [0] && flux_utf8_to_wchar(s->locale, loc_buf, 32) > 0) locale = loc_buf;
+	if (s->locale && s->locale [0] && flux_utf8_towchar(s->locale, loc_buf, 32) > 0) locale = loc_buf;
 	float              size   = s->font_size > 0.0f ? s->font_size : 14.0f;
 	DWRITE_FONT_WEIGHT weight = ( DWRITE_FONT_WEIGHT ) (s->font_weight > 0 ? s->font_weight : 400);
 
@@ -362,13 +362,13 @@ get_or_create_layout_ex(FluxText *tr, TextLayoutRequest const *req, DWRITE_WORD_
 
 	IDWriteTextFormat *fmt = get_or_create_format_ex(tr, req->style, wrap);
 	FluxWideBuffer     wide;
-	if (!fmt || !c || !flux_wide_buffer_from_utf8(&wide, txt)) return NULL;
+	if (!fmt || !c || !flux_wide_bufferfromutf8(&wide, txt)) return NULL;
 	IDWriteTextLayout *layout = NULL;
 	HRESULT            hr     = IDWriteFactory_CreateTextLayout(
 	  tr->factory, wide.text, ( UINT32 ) wide.len, fmt, req->max_w, req->max_h, &layout
 	);
 	int wlen = wide.len;
-	flux_wide_buffer_free(&wide);
+	flux_wide_bufferfree(&wide);
 	if (FAILED(hr) || !layout) return NULL;
 	text_configure_layout(tr, layout, txt, req->style);
 	if (out_wlen) *out_wlen = wlen;

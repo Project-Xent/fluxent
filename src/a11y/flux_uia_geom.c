@@ -1,9 +1,9 @@
 #include "a11y/flux_uia_object.h"
 #include "a11y/flux_uia_ids.h"
 #include "a11y/flux_uia_tree.h"
-#include "controls/data/flux_scroll_data.h"
+#include "controls/state/flux_scroll_state.h"
 #include "controls/flux_module.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 
 #include <fluxent/flux_popup.h>
 
@@ -27,7 +27,7 @@ static void geom_cut(XentRect *r, XentRect c) {
 	*r = x1 < x0 || y1 < y0 ? (XentRect) {0} : (XentRect) {x0, y0, x1 - x0, y1 - y0};
 }
 
-static bool geom_moved(FluxNodeData const *nd) {
+static bool geom_moved(FluxNodeRec const *nd) {
 	return nd->render_scale != 1.0f
 	    || nd->render_scale_x != 1.0f
 	    || nd->render_scale_y != 1.0f
@@ -64,18 +64,18 @@ static bool geom_top(FluxUiaContext const *info, XentNodeId top, XentRect *clip)
 		*clip = (XentRect) {0.0f, 0.0f, ( float ) client.right / scale, ( float ) client.bottom / scale};
 		return true;
 	}
-	FluxNodeData const *nd = flux_store_find(info->store, top);
+	FluxNodeRec const *nd = flux_store_find(info->store, top);
 	return nd && nd->popup && flux_popup_visible(nd->popup);
 }
 
-static void geom_scroll(FluxNodeData const *nd, GeomWalk *w) {
+static void geom_scroll(FluxNodeRec const *nd, GeomWalk *w) {
 	if (nd->component_type != FLUX_CONTROL_SCROLL || !nd->component_data) return;
-	FluxScrollData const *sd  = ( FluxScrollData const * ) nd->component_data;
-	w->ox                    -= flux_scroll_off_x(sd);
-	w->oy                    -= flux_scroll_off_y(sd);
+	FluxScrollState const *sd  = ( FluxScrollState const * ) nd->component_data;
+	w->ox                     -= flux_scroll_offx(sd);
+	w->oy                     -= flux_scroll_offy(sd);
 }
 
-static void geom_frame(FluxNodeData const *nd, GeomWalk *w, bool clips) {
+static void geom_frame(FluxNodeRec const *nd, GeomWalk *w, bool clips) {
 	XentRect r = w->visual;
 	if (clips && nd->render_clip_subtree && geom_moved(nd)) geom_cut(&w->clip, r);
 	float tx     = nd->render_translate_x + nd->motion_translate_x;
@@ -90,7 +90,7 @@ static void geom_frame(FluxNodeData const *nd, GeomWalk *w, bool clips) {
 }
 
 static void geom_step(FluxUiaContext const *info, XentNodeId n, GeomWalk *w, bool clips, bool self) {
-	FluxNodeData const *nd = flux_store_find(info->store, n);
+	FluxNodeRec const *nd = flux_store_find(info->store, n);
 	xent_layout_rect(info->ctx, n, &w->layout);
 	w->visual  = (XentRect) {w->layout.x + w->ox, w->layout.y + w->oy, w->layout.w, w->layout.h};
 	w->shown  &= !xent_collapsed(info->ctx, n);
@@ -160,10 +160,10 @@ static XentNodeId geom_deepest(FluxUiaContext const *info, XentNodeId node, doub
 
 static int geom_sub_at(FluxUiaContext const *info, XentNodeId node, double x, double y) {
 	FluxUia probe = {.info = *info, .node = node, .sub = -1};
-	int     first = 0, last = -1, heads = flux_uia_sub_heads(&probe);
+	int     first = 0, last = -1, heads = flux_uia_subheads(&probe);
 	for (int i = 0; i < heads; i++)
 		if (geom_hit(info, node, FLUX_UIA_SUB_HEAD + i, x, y)) return FLUX_UIA_SUB_HEAD + i;
-	if (!flux_uia_sub_range(info, node, &first, &last)) return -1;
+	if (!flux_uia_subrange(info, node, &first, &last)) return -1;
 	for (int i = first; i <= last; i++)
 		if (geom_hit(info, node, i, x, y)) return i;
 	return -1;

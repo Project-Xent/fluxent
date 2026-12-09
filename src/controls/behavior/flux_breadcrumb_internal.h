@@ -3,15 +3,15 @@
 
 #include <stdbool.h>
 #include <xent/xent.h>
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 
-typedef struct FluxStore             FluxStore;
-typedef struct FluxWindow            FluxWindow;
-typedef struct FluxTheme             FluxTheme;
-typedef struct FluxText              FluxText;
-typedef struct FluxInput             FluxInput;
-typedef struct FluxMenu              FluxMenu;
-typedef struct FluxBreadcrumbBarData FluxBreadcrumbBarData;
+typedef struct FluxStore              FluxStore;
+typedef struct FluxWindow             FluxWindow;
+typedef struct FluxTheme              FluxTheme;
+typedef struct FluxText               FluxText;
+typedef struct FluxInput              FluxInput;
+typedef struct FluxMenu               FluxMenu;
+typedef struct FluxBreadcrumbBarState FluxBreadcrumbBarState;
 
 #define FLUX_BREADCRUMB_ITEM_H        26.0f
 #define FLUX_BREADCRUMB_FONT          14.0f
@@ -25,17 +25,17 @@ typedef struct FluxBreadcrumbBarData FluxBreadcrumbBarData;
 #define FLUX_BREADCRUMB_ELLIPSIS      L"\xE712"
 
 typedef struct FluxBreadcrumbItem {
-	FluxBreadcrumbBarData *bar;
-	XentNodeId             node;
-	int                    elem;
+	FluxBreadcrumbBarState *bar;
+	XentNodeId              node;
+	int                     elem;
 } FluxBreadcrumbItem;
 
 typedef struct FluxBreadcrumbFlyoutSlot {
-	FluxBreadcrumbBarData *bar;
-	int                    index;
+	FluxBreadcrumbBarState *bar;
+	int                     index;
 } FluxBreadcrumbFlyoutSlot;
 
-struct FluxBreadcrumbBarData {
+struct FluxBreadcrumbBarState {
 	XentCtx                  *ctx;
 	FluxStore                *store;
 	FluxWindow               *window;

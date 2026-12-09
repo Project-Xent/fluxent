@@ -2,7 +2,7 @@
 #define FLUX_INIT_POPUP_H
 
 #include "fluxent/fluxent.h"
-#include "controls/data/flux_component_data.h"
+#include "controls/state/flux_component_state.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -28,12 +28,12 @@ typedef struct FluxComboBoxDesc {
 
 XentNodeId  flux_combo_init(FluxComboBoxDesc const *info);
 
-void        flux_prop_combo_selected(FluxStore *store, XentNodeId id, int index);
-void        flux_prop_combo_placeholder(FluxStore *store, XentNodeId id, char const *placeholder);
-void        flux_prop_combo_items(FluxStore *store, XentNodeId id, char const *const *items, int count);
-void        flux_prop_combo_editable(FluxStore *store, XentNodeId id, bool editable);
-bool        flux_combo_handle_wheel(FluxStore *store, XentNodeId id, float delta);
-void        flux_prop_combo_text(FluxStore *store, XentNodeId id, char const *text);
+void        flux_prop_comboselected(FluxStore *store, XentNodeId id, int index);
+void        flux_prop_comboplaceholder(FluxStore *store, XentNodeId id, char const *placeholder);
+void        flux_prop_comboitems(FluxStore *store, XentNodeId id, char const *const *items, int count);
+void        flux_prop_comboeditable(FluxStore *store, XentNodeId id, bool editable);
+bool        flux_combo_handlewheel(FluxStore *store, XentNodeId id, float delta);
+void        flux_prop_combotext(FluxStore *store, XentNodeId id, char const *text);
 
 char const *flux_combo_text(FluxStore *store, XentNodeId id);
 
@@ -57,16 +57,16 @@ typedef struct FluxAutoSuggestDesc {
 } FluxAutoSuggestDesc;
 
 XentNodeId flux_suggest_init(FluxAutoSuggestDesc const *info);
-void       flux_suggest_sync(XentCtx *ctx, XentNodeId node, FluxNodeData *nd);
+void       flux_suggest_sync(XentCtx *ctx, XentNodeId node, FluxNodeRec *nd);
 
-void       flux_suggest_set_suggestions(FluxStore *store, XentNodeId asb, char const *const *items, int count);
+void       flux_suggest_setsuggestions(FluxStore *store, XentNodeId asb, char const *const *items, int count);
 
-void       flux_suggest_set_content(FluxStore *store, XentNodeId asb, char const *text);
+void       flux_suggest_setcontent(FluxStore *store, XentNodeId asb, char const *text);
 
-void       flux_suggest_set_placeholder(FluxStore *store, XentNodeId asb, char const *placeholder);
+void       flux_suggest_setplaceholder(FluxStore *store, XentNodeId asb, char const *placeholder);
 
-void       flux_suggest_set_enabled(FluxStore *store, XentNodeId asb, bool enabled);
-void       flux_suggest_set_query_icon(FluxStore *store, XentNodeId asb, char const *icon);
+void       flux_suggest_setenabled(FluxStore *store, XentNodeId asb, bool enabled);
+void       flux_suggest_setqueryicon(FluxStore *store, XentNodeId asb, char const *icon);
 
 typedef struct FluxContentDialogDesc {
 	XentCtx    *ctx;
@@ -95,7 +95,7 @@ void       flux_dialog_hide(FluxStore *store, XentNodeId dialog);
 void       flux_dialog_unmount(FluxStore *store, XentNodeId dialog);
 void       flux_dialog_retarget(XentCtx *ctx, FluxStore *store, XentNodeId dst);
 
-void       flux_dialog_sync_host(FluxStore *store, XentNodeId dialog, bool open);
+void       flux_dialog_synchost(FluxStore *store, XentNodeId dialog, bool open);
 void       flux_dialog_setdefaultbutton(FluxStore *store, XentNodeId dialog, XtkDialogButton button);
 void       flux_dialog_configure(
   FluxStore *store, XentNodeId dialog, char const *title, char const *primary, char const *secondary, char const *close,
@@ -151,11 +151,11 @@ void       flux_teachtip_show(FluxStore *store, XentNodeId tip);
 
 void       flux_teachtip_hide(FluxStore *store, XentNodeId tip);
 
-void       flux_teachtip_set_target(FluxStore *store, XentNodeId tip, XentNodeId target);
+void       flux_teachtip_settarget(FluxStore *store, XentNodeId tip, XentNodeId target);
 
-void       flux_teachtip_set_placement(FluxStore *store, XentNodeId tip, FluxTeachingTipPlacement placement);
+void       flux_teachtip_setplacement(FluxStore *store, XentNodeId tip, FluxTeachingTipPlacement placement);
 
-void       flux_teachtip_set_texts(FluxStore *store, XentNodeId tip, char const *title, char const *subtitle);
+void       flux_teachtip_settexts(FluxStore *store, XentNodeId tip, char const *title, char const *subtitle);
 void       flux_teachtip_configure(
   FluxStore *store, XentNodeId tip, char const *icon, char const *action_text, bool action_accent,
   char const *close_text, bool light_dismiss, int tail_visibility, float placement_margin

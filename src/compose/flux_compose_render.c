@@ -2,13 +2,13 @@
   #define COBJMACROS
 #endif
 
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 #include "compose/flux_compose_render.h"
 #include "compose/flux_surface.h"
 #include "compose/flux_visual_tree.h"
 #include "compose/flux_interaction.h"
 
-#include "controls/data/flux_scroll_data.h"
+#include "controls/state/flux_scroll_state.h"
 #include "controls/factory/flux_init_container.h"
 #include "fluxent/flux_control_type.h"
 #include "render/flux_engine.h"
@@ -49,7 +49,7 @@ struct FluxComposeRender {
 	int                            frame_h;
 };
 
-FluxComposeRender *flux_compose_render_create(
+FluxComposeRender *flux_compose_rendercreate(
   FluxCompositor *c, WUC_CompositionGraphicsDevice *gdev, WUC_Visual *root, FluxEngine *engine
 ) {
 	if (!c || !gdev || !root || !engine) return NULL;
@@ -60,7 +60,7 @@ FluxComposeRender *flux_compose_render_create(
 	r->gdev   = gdev;
 	r->engine = engine;
 	r->root   = root;
-	r->vt     = flux_visual_tree_create(c, root);
+	r->vt     = flux_visual_treecreate(c, root);
 	if (!r->vt) {
 		free(r);
 		return NULL;
@@ -98,7 +98,7 @@ static void frame_release(FluxComposeRender *r) {
 static bool frame_create(FluxComposeRender *r, int w, int h) {
 	r->frame = flux_surface_create(r->c, r->gdev, w, h);
 	if (!r->frame || FAILED(wuc_comp_create_sprite_visual(r->comp, &r->frame_sprite))) return false;
-	r->frame_visual                = flux_compose_as_visual(r->frame_sprite);
+	r->frame_visual                = flux_compose_asvisual(r->frame_sprite);
 	WUC_VisualCollection *children = r->frame_visual ? root_children(r->root) : NULL;
 	if (!children) return false;
 
@@ -137,13 +137,13 @@ static void content_release(ContentNode *cn) {
 	cn->owner        = XENT_NODE_INVALID;
 }
 
-void flux_compose_render_destroy(FluxComposeRender *r) {
+void flux_compose_renderdestroy(FluxComposeRender *r) {
 	if (!r) return;
 	for (uint32_t i = 0; i < r->cap; i++)
 		if (r->nodes [i].in_use) content_release(&r->nodes [i]);
 	free(r->nodes);
 	frame_release(r);
-	flux_visual_tree_destroy(r->vt);
+	flux_visual_treedestroy(r->vt);
 	free(r);
 }
 
@@ -189,7 +189,7 @@ static bool content_ensure(FluxComposeRender *r, XentNodeId node) {
 
 static void content_create_tracker(FluxComposeRender *r, ContentNode *cn, XentNodeId node) {
 	WUC_Container *container = flux_vtree_visual(r->vt, node);
-	WUC_Visual    *cv        = container ? flux_compose_as_visual(container) : NULL;
+	WUC_Visual    *cv        = container ? flux_compose_asvisual(container) : NULL;
 	if (!cv) return;
 	cn->tracker = flux_interaction_create(r->c, cv);
 	(( IUnknown * ) cv)->lpVtbl->Release(( IUnknown * ) cv);
@@ -200,13 +200,14 @@ static void content_bind_scroll_tracker(FluxComposeRender *r, XentNodeId node, W
 	if (!cn) return;
 	if (!cn->tracker) content_create_tracker(r, cn, node);
 	if (!cn->tracker || flux_vtree_trackerbound(r->vt, node)) return;
-	HRESULT hr       = flux_interaction_bind_offset(cn->tracker, holder);
+	HRESULT hr       = flux_interaction_bindoffset(cn->tracker, holder);
 	cn->scroll_bound = SUCCEEDED(hr);
 	flux_vtree_bindtracker(r->vt, node, cn->scroll_bound);
 }
 
-static bool
-content_scroll_poll(ContentNode *cn, FluxScrollData *sd, float scale, bool *anim_active, float *out_px, float *out_py) {
+static bool content_scroll_poll(
+  ContentNode *cn, FluxScrollState *sd, float scale, bool *anim_active, float *out_px, float *out_py
+) {
 	*out_px     = 0.0f;
 	*out_py     = 0.0f;
 	bool moved  = flux_interaction_poll(cn->tracker, out_px, out_py);
@@ -220,10 +221,10 @@ content_scroll_poll(ContentNode *cn, FluxScrollData *sd, float scale, bool *anim
 	return active;
 }
 
-static void content_scroll_push(ContentNode *cn, FluxScrollData const *sd, float scale, float px, float py) {
+static void content_scroll_push(ContentNode *cn, FluxScrollState const *sd, float scale, float px, float py) {
 	float tx = sd->scroll_x * scale;
 	float ty = sd->scroll_y * scale;
-	if (tx != px || ty != py) flux_interaction_scroll_to(cn->tracker, tx, ty);
+	if (tx != px || ty != py) flux_interaction_scrollto(cn->tracker, tx, ty);
 }
 
 static void content_scroll_sync(
@@ -233,21 +234,21 @@ static void content_scroll_sync(
 	WUC_Visual  *holder = flux_vtree_scrollholder(r->vt, node);
 	if (!cn || !holder) return;
 
-	FluxNodeData   *nd = flux_store_find(store, node);
-	FluxScrollData *sd = nd ? ( FluxScrollData * ) nd->component_data : NULL;
+	FluxNodeRec     *nd = flux_store_find(store, node);
+	FluxScrollState *sd = nd ? ( FluxScrollState * ) nd->component_data : NULL;
 	if (!sd || sd->virtualized) return;
 
 	content_bind_scroll_tracker(r, node, holder);
 	if (!cn->scroll_bound) return;
 
-	flux_interaction_set_extent(cn->tracker, (sd->content_w - rect->w) * scale, (sd->content_h - rect->h) * scale);
+	flux_interaction_setextent(cn->tracker, (sd->content_w - rect->w) * scale, (sd->content_h - rect->h) * scale);
 	float px = 0.0f, py = 0.0f;
 	bool  active = content_scroll_poll(cn, sd, scale, anim_active, &px, &py);
-	flux_interaction_set_manual(cn->tracker, !active, sd->scroll_x * scale, sd->scroll_y * scale);
+	flux_interaction_setmanual(cn->tracker, !active, sd->scroll_x * scale, sd->scroll_y * scale);
 	if (!active) content_scroll_push(cn, sd, scale, px, py);
 }
 
-bool flux_compose_redirect_scroll(FluxComposeRender *r, XentNodeId node, uint32_t pointer_id) {
+bool flux_compose_redirectscroll(FluxComposeRender *r, XentNodeId node, uint32_t pointer_id) {
 	ContentNode *cn = content_owned(r, node);
 	if (!cn || !cn->tracker) return false;
 	return SUCCEEDED(flux_interaction_redirectpid(cn->tracker, pointer_id));
@@ -274,16 +275,16 @@ static void compose_render_node(
 	WUC_Container *container = flux_vtree_visual(r->vt, node);
 	if (!container || w < 1 || h < 1 || !render_reserve(r, node) || !content_ensure(r, node)) return;
 
-	FluxNodeData *nd = flux_store_find(store, node);
+	FluxNodeRec *nd = flux_store_find(store, node);
 	if (nd && nd->component_type == FLUX_CONTROL_SCROLL) {
-		FluxScrollData *sd = ( FluxScrollData * ) nd->component_data;
-		float           cw = sd ? sd->content_w : 0.0f;
-		float           ch = sd ? sd->content_h : 0.0f;
-		float           sx = sd ? sd->scroll_x : 0.0f;
-		float           sy = sd ? sd->scroll_y : 0.0f;
+		FluxScrollState *sd = ( FluxScrollState * ) nd->component_data;
+		float            cw = sd ? sd->content_w : 0.0f;
+		float            ch = sd ? sd->content_h : 0.0f;
+		float            sx = sd ? sd->scroll_x : 0.0f;
+		float            sy = sd ? sd->scroll_y : 0.0f;
 		flux_scroll_measure(ctx, node, sd);
 		if (sd && (sd->content_w != cw || sd->content_h != ch || sx != nd->prev_scroll_x || sy != nd->prev_scroll_y)) {
-			flux_uia_mark_dirty(store, node, FLUX_UIA_DIRTY_PATTERN);
+			flux_uia_markdirty(store, node, FLUX_UIA_DIRTY_PATTERN);
 			nd->prev_scroll_x = sx;
 			nd->prev_scroll_y = sy;
 		}
@@ -356,9 +357,9 @@ static void frame_paint(
 	flux_engine_collect(r->engine, ctx, root);
 	uint64_t env_hash  = compose_env_hash(w, h, scale, rc_tmpl, clear);
 	FluxRect dirty_dip = {0};
-	bool     partial   = flux_engine_dirty_rect(r->engine, env_hash, rect.w, rect.h, false, &dirty_dip);
+	bool     partial   = flux_engine_dirtyrect(r->engine, env_hash, rect.w, rect.h, false, &dirty_dip);
 	if (partial && (dirty_dip.w <= 0.0f || dirty_dip.h <= 0.0f)) {
-		flux_engine_finish_frame(r->engine, env_hash);
+		flux_engine_finishframe(r->engine, env_hash);
 		return;
 	}
 	RECT req_px = {
@@ -399,21 +400,21 @@ static void frame_paint(
 	rc.d2d            = dc;
 	rc.brush          = r->frame_brush;
 	FluxRect clip_dip = {clip.left, clip.top, clip.right - clip.left, clip.bottom - clip.top};
-	flux_engine_execute_clipped(r->engine, &rc, full_surface ? NULL : &clip_dip);
-	flux_engine_finish_frame(r->engine, env_hash);
+	flux_engine_executeclipped(r->engine, &rc, full_surface ? NULL : &clip_dip);
+	flux_engine_finishframe(r->engine, env_hash);
 
 	ID2D1RenderTarget_PopAxisAlignedClip(rt);
 	flux_surface_end(r->frame);
 }
 
-void flux_compose_render_frame(
+void flux_compose_renderframe(
   FluxComposeRender *r, XentCtx *ctx, FluxStore *store, XentNodeId root, FluxRenderCtx const *rc_tmpl, FluxColor clear
 ) {
 	if (!r || !ctx || !rc_tmpl || root == XENT_NODE_INVALID) return;
 
 	float scale = rc_tmpl->dpi.dpi_x > 0.0f ? rc_tmpl->dpi.dpi_x / FLUX_DPI_BASE : 1.0f;
 
-	flux_visual_tree_reconcile(r->vt, ctx, store, root, scale);
+	flux_visual_treereconcile(r->vt, ctx, store, root, scale);
 	r->generation++;
 	compose_walk(r, ctx, store, root, scale, rc_tmpl);
 	content_sweep(r);

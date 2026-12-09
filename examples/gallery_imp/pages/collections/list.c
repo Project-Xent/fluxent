@@ -74,12 +74,42 @@ static char const *single_text(GalleryApp *g) {
 	return g->model.list_sel >= 0 ? gallery_fmt(g, "Selected row: %d", g->model.list_sel) : "Nothing selected yet.";
 }
 
+static bool ranges_equal(XtkSelRange const *a, int na, XtkSelRange const *b, int nb) {
+	if (na != nb) return false;
+	return na <= 0 || memcmp(a, b, ( size_t ) na * sizeof(*a)) == 0;
+}
+
 static char const *multi_text(GalleryApp *g) {
-	return g->model.multi_lead >= 0 ? gallery_fmt(g, "Lead selection: row %d", g->model.multi_lead)
-	                                : "Selection is control-retained; the lead index posts here.";
+	XtkCtrl            list   = g->live_control [MSG_MULTI_RANGES];
+	XtkSelRange const *ranges = NULL;
+	uint32_t           n      = list != XTK_CTRL_INVALID ? xtk_ctrl_selranges(&g->scene, list, &ranges) : 0u;
+	if (n == 0u)
+		return g->model.multi_lead >= 0 ? gallery_fmt(g, "Lead: row %d | Selected: 0", g->model.multi_lead)
+		                                : "Selection is control-retained; drag or click rows to read intervals.";
+	char buf [128];
+	int  pos = 0;
+	for (uint32_t i = 0u; i < n && pos < ( int ) sizeof(buf) - 16; i++) {
+		XtkSelRange r = ranges [i];
+		if (i > 0u) pos += snprintf(buf + pos, sizeof(buf) - ( size_t ) pos, ", ");
+		if (r.first == r.last) pos += snprintf(buf + pos, sizeof(buf) - ( size_t ) pos, "%d", r.first);
+		else pos += snprintf(buf + pos, sizeof(buf) - ( size_t ) pos, "%d..%d", r.first, r.last);
+	}
+	uint32_t count = xtk_selranges_count(ranges, n);
+	bool     has2  = xtk_ctrl_selected(&g->scene, list, 2);
+	return gallery_fmt(
+	  g, "Lead: %d | Selected: %u | Ranges: [%s] | selected(2): %s", g->model.multi_lead, count, buf,
+	  has2 ? "true" : "false"
+	);
 }
 
 static void listview_sync(GalleryApp *g) {
+	XtkCtrl            list = g->live_control [MSG_MULTI_RANGES];
+	XtkSelRange const *cur  = NULL;
+	uint32_t           ncur = list != XTK_CTRL_INVALID ? xtk_ctrl_selranges(&g->scene, list, &cur) : 0u;
+	if (list != XTK_CTRL_INVALID && !ranges_equal(cur, ( int ) ncur, g->model.multi_ranges, g->model.multi_nrange))
+		xtk_ctrl_setselranges(
+		  &g->scene, list, g->model.multi_ranges, ( uint32_t ) g->model.multi_nrange, (XtkChangeStamp) {0}
+		);
 	gallery_settext(g, g->live_output [MSG_LIST_SELECT], single_text(g));
 	gallery_settext(g, g->live_output [MSG_MULTI_SELECT], multi_text(g));
 }
@@ -89,6 +119,13 @@ static void list_example(PageBuild *b, XtkNodeRef parent, char const *caption, X
 	props.set |= XTK_LIST_H_MASK | XTK_LIST_SEL_MASK | XTK_LIST_NITEM_MASK | XTK_LIST_ITEMH_MASK | XTK_LIST_MODE_MASK;
 	XtkLocalId list = xtk_list_create(b->txn, col, &props);
 	xtk_list_onselect(b->txn, xtk_ref_local(list), page_post, page_bind(b, tag));
+	if (tag == MSG_MULTI_SELECT) {
+		xtk_list_onselectranges(b->txn, xtk_ref_local(list), page_post, page_bind(b, MSG_MULTI_RANGES));
+		page_keep(b, MSG_MULTI_RANGES, list);
+		XtkNodeRef actions = xtk_ref_local(ui_row(b->txn, col, 8.0f, true));
+		page_button(b, actions, "Select [1..3, 6..7]", MSG_MULTI_PRESET, 1);
+		page_button(b, actions, "Clear selection", MSG_MULTI_PRESET, 0);
+	}
 	page_list(b, list, list_row);
 	page_keepout(b, tag, page_note(b, col, tag == MSG_LIST_SELECT ? single_text(b->app) : multi_text(b->app)));
 }

@@ -9,7 +9,7 @@ static void be_request_frame(void *ctx) {
 	if (rt->app) flux_app_redraw(rt->app);
 }
 
-XtkRtCfg flux_xtk_runtime_config(FluxBackendCtx *bctx) {
+XtkRtCfg flux_xtk_runtimeconfig(FluxBackendCtx *bctx) {
 	return (XtkRtCfg) {
 	  .ctx           = bctx,
 	  .request_frame = be_request_frame,
@@ -28,7 +28,7 @@ XtkHost    *flux_app_attachhost(FluxApp *app) {
 	bctx.host = flux_host_adopt(bctx.ctx, bctx.store, flux_app_root(app));
 	if (!bctx.host) return NULL;
 
-	XtkBackend *backend = flux_xtk_backend_create(&bctx, bctx.host);
+	XtkBackend *backend = flux_xtk_backendcreate(&bctx, bctx.host);
 	if (!backend) {
 		flux_host_destroy(bctx.host);
 		return NULL;
@@ -42,7 +42,7 @@ XtkRt *flux_app_createruntime(FluxApp *app, void *model, XtkUpdateFn update, Xtk
 	FluxBackendCtx *bctx    = flux_xtk_backendctx(backend);
 	if (!bctx) return NULL;
 
-	XtkRtCfg rt_cfg = flux_xtk_runtime_config(bctx);
+	XtkRtCfg rt_cfg = flux_xtk_runtimeconfig(bctx);
 	XtkRt   *rt     = xtk_rt_create(bctx->host, &rt_cfg, flux_app_root(app), model, update, view);
 	if (!rt) return NULL;
 	if (!flux_app_bindruntime(app, rt)) {

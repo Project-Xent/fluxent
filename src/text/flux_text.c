@@ -36,7 +36,7 @@ void flux_text_destroy(FluxText *tr) {
 		return;
 	}
 
-	flux_text_caches_release(tr);
+	flux_text_cachesrelease(tr);
 	release_fonts(tr);
 
 	if (tr->shared_brush) ID2D1SolidColorBrush_Release(tr->shared_brush);
@@ -213,7 +213,7 @@ static uint32_t text_copy_selection_rects(
 
 uint32_t flux_text_selection(FluxTextSelectionQuery const *query) {
 	uint32_t total;
-	return flux_text_selection_for_height(query, FLUX_TEXT_UNBOUNDED, &total);
+	return flux_text_selectionforheight(query, FLUX_TEXT_UNBOUNDED, &total);
 }
 
 static bool text_selection_query_valid(FluxTextSelectionQuery const *query) {
@@ -227,7 +227,7 @@ static bool text_selection_query_valid(FluxTextSelectionQuery const *query) {
 	    && query->start < query->end;
 }
 
-uint32_t flux_text_selection_for_height(FluxTextSelectionQuery const *query, float height, uint32_t *total) {
+uint32_t flux_text_selectionforheight(FluxTextSelectionQuery const *query, float height, uint32_t *total) {
 	*total = 0;
 	if (!text_selection_query_valid(query)) return 0;
 

@@ -51,11 +51,11 @@ static void frame_eval_slide_bottom(double el, bool out, bool back, float *op, f
 	*op = out ? (el < 0.25 ? 1.0f : 0.0f) : (el >= 0.25 ? 1.0f : 0.0f);
 	if (!out && !back) {
 		float t = clamp01(( float ) ((el - 0.25) / 0.35));
-		*ty     = 200.0f * (1.0f - flux_motion_exp_out(t, 6.0f));
+		*ty     = 200.0f * (1.0f - flux_motion_expout(t, 6.0f));
 	}
 	else if (out && back) {
 		float t = clamp01(( float ) (el / 0.60));
-		*ty     = 200.0f * flux_motion_exp_in(t, 6.0f);
+		*ty     = 200.0f * flux_motion_expin(t, 6.0f);
 	}
 }
 
@@ -80,7 +80,7 @@ static void frame_eval_drill(double el, bool out, bool back, float *op, float *s
 }
 
 static void
-eval_frame_track(FluxFrameAnim const *fa, FluxNodeData *nd, double el, float *op, float *tx, float *ty, float *sc) {
+eval_frame_track(FluxFrameAnim const *fa, FluxNodeRec *nd, double el, float *op, float *tx, float *ty, float *sc) {
 	if (fa->kind == FLUX_NAV_TRANSITION_ENTRANCE) {
 		frame_eval_entrance(el, fa->is_outgoing, fa->is_back, op, ty);
 		return;
@@ -101,7 +101,7 @@ eval_frame_track(FluxFrameAnim const *fa, FluxNodeData *nd, double el, float *op
 	}
 }
 
-bool flux_motion_step_frame(struct FluxMotionState *st, FluxNodeData *nd, double now, bool animate) {
+bool flux_motion_stepframe(struct FluxMotionState *st, FluxNodeRec *nd, double now, bool animate) {
 	FluxFrameAnim *fa = &st->frame_anim;
 	if (!fa->active) return false;
 	double el = now - fa->start_time;
@@ -130,9 +130,9 @@ static void start_one_frame_anim(
 	double dur = frame_duration_for(kind, outgoing, is_back);
 	if (out_dur) *out_dur = dur;
 	if (dur <= 0.0 || node == XENT_NODE_INVALID) return;
-	struct FluxMotionState *st = flux_motion_ensure_state(store, node);
+	struct FluxMotionState *st = flux_motion_ensurestate(store, node);
 	if (!st) return;
-	flux_motion_track_node(store, node);
+	flux_motion_tracknode(store, node);
 	st->frame_anim = (FluxFrameAnim) {
 	  .active      = true,
 	  .is_outgoing = outgoing,
@@ -141,8 +141,8 @@ static void start_one_frame_anim(
 	  .start_time  = now,
 	  .duration    = dur,
 	};
-	FluxNodeData *nd = flux_store_find(store, node);
-	if (nd) flux_motion_step_frame(st, nd, now, true);
+	FluxNodeRec *nd = flux_store_find(store, node);
+	if (nd) flux_motion_stepframe(st, nd, now, true);
 	( void ) ctx;
 }
 
@@ -150,12 +150,12 @@ static void drop_detached_node(FluxStore *store, XentCtx *ctx, XentNodeId node) 
 	if (node != XENT_NODE_INVALID && xent_node_valid(ctx, node)) flux_tree_drop(store, node);
 }
 
-void flux_motion_start_frame_pair(
-  FluxStore *store, XentCtx *ctx, FluxNodeData *frame_nd, XentNodeId outgoing, XentNodeId incoming
+void flux_motion_startframepair(
+  FluxStore *store, XentCtx *ctx, FluxNodeRec *frame_nd, XentNodeId outgoing, XentNodeId incoming
 ) {
-	struct FluxMotionSystem *sys = flux_motion_ensure_system(store, ctx);
-	if (sys && frame_nd) flux_motion_retire_drop_parent(sys, frame_nd->node_id);
-	FluxFrameControlData *fd = frame_nd ? ( FluxFrameControlData * ) frame_nd->component_data : NULL;
+	struct FluxMotionSystem *sys = flux_motion_ensuresystem(store, ctx);
+	if (sys && frame_nd) flux_motion_retiredropparent(sys, frame_nd->node_id);
+	FluxFrameControlState *fd = frame_nd ? ( FluxFrameControlState * ) frame_nd->component_data : NULL;
 	bool skip = !fd || !sys || !sys->anims_enabled || fd->active_transition == FLUX_NAV_TRANSITION_SUPPRESS;
 	if (skip) {
 		drop_detached_node(store, ctx, outgoing);
@@ -166,7 +166,7 @@ void flux_motion_start_frame_pair(
 	if (outgoing != XENT_NODE_INVALID) {
 		double out_dur = 0.0;
 		start_one_frame_anim(store, ctx, outgoing, fd->active_transition, true, fd->active_back, now, &out_dur);
-		if (out_dur <= 0.0 || !flux_motion_retire_add(sys, frame_nd->node_id, outgoing, true, now + out_dur))
+		if (out_dur <= 0.0 || !flux_motion_retireadd(sys, frame_nd->node_id, outgoing, true, now + out_dur))
 			drop_detached_node(store, ctx, outgoing);
 	}
 	if (incoming != XENT_NODE_INVALID)

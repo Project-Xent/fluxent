@@ -25,7 +25,7 @@ static float rec_dpi_scale_y(FluxRenderCtx const *rc) {
 	return sy > 0.0f ? sy : 1.0f;
 }
 
-FluxRect flux_rec_snap_bounds(FluxRenderCtx const *rc, FluxRect const *bounds) {
+FluxRect flux_rec_snapbounds(FluxRenderCtx const *rc, FluxRect const *bounds) {
 	if (!bounds) return (FluxRect) {0};
 	return flux_snap_bounds(bounds, rec_dpi_scale_x(rc), rec_dpi_scale_y(rc));
 }
@@ -50,24 +50,24 @@ XentDl *flux_rec_finish(XentDlBuilder *b, bool ok) {
 	return xent_dl_end(b);
 }
 
-bool flux_rec_fill_rect(XentDlBuilder *b, FluxRect const *r, FluxColor c) {
+bool flux_rec_fillrect(XentDlBuilder *b, FluxRect const *r, FluxColor c) {
 	if (flux_color_af(c) <= 0.0f) return true;
 	return xent_dl_fillrect(b, flux_rec_xrect(r), flux_rec_xcolor(c));
 }
 
-bool flux_rec_fill_rounded(XentDlBuilder *b, FluxRect const *r, float radius, FluxColor c) {
+bool flux_rec_fillrounded(XentDlBuilder *b, FluxRect const *r, float radius, FluxColor c) {
 	if (flux_color_af(c) <= 0.0f) return true;
 	return xent_dl_fillrrect(b, flux_rec_xrect(r), radius, flux_rec_xcolor(c));
 }
 
-bool flux_rec_stroke_rounded(XentDlBuilder *b, FluxRect const *r, float radius, FluxColor c, float w) {
+bool flux_rec_strokerounded(XentDlBuilder *b, FluxRect const *r, float radius, FluxColor c, float w) {
 	if (w <= 0.0f || flux_color_af(c) <= 0.0f) return true;
 	float    half  = w * 0.5f;
 	FluxRect inset = {r->x + half, r->y + half, r->w - half * 2.0f, r->h - half * 2.0f};
 	return xent_dl_strokerrect(b, flux_rec_xrect(&inset), radius, flux_rec_xcolor(c), w);
 }
 
-bool flux_rec_inner_border_rounded(
+bool flux_rec_innerborderrounded(
   XentDlBuilder *b, FluxRect const *bounds, float radius, float stroke_w, FluxColor fill, FluxColor stroke
 ) {
 	float    half     = stroke_w * 0.5f;
@@ -76,39 +76,39 @@ bool flux_rec_inner_border_rounded(
 	FluxRect inner
 	  = {bounds->x + stroke_w, bounds->y + stroke_w, bounds->w - stroke_w * 2.0f, bounds->h - stroke_w * 2.0f};
 	bool ok = true;
-	if (inner.w > 0.0f && inner.h > 0.0f) ok = flux_rec_fill_rounded(b, &inner, inner_r, fill);
-	return ok && flux_rec_stroke_rounded(b, bounds, stroke_r, stroke, stroke_w);
+	if (inner.w > 0.0f && inner.h > 0.0f) ok = flux_rec_fillrounded(b, &inner, inner_r, fill);
+	return ok && flux_rec_strokerounded(b, bounds, stroke_r, stroke, stroke_w);
 }
 
-bool flux_rec_fill_circle(XentDlBuilder *b, float cx, float cy, float d, FluxColor c) {
+bool flux_rec_fillcircle(XentDlBuilder *b, float cx, float cy, float d, FluxColor c) {
 	if (d <= 0.0f || flux_color_af(c) <= 0.0f) return true;
 	float    r   = d * 0.5f;
 	XentRect box = {cx - r, cy - r, d, d};
 	return xent_dl_fillellipse(b, box, flux_rec_xcolor(c));
 }
 
-bool flux_rec_stroke_circle(XentDlBuilder *b, float cx, float cy, float d, FluxColor c, float w) {
+bool flux_rec_strokecircle(XentDlBuilder *b, float cx, float cy, float d, FluxColor c, float w) {
 	if (d <= 0.0f || w <= 0.0f || flux_color_af(c) <= 0.0f) return true;
 	float    r   = d * 0.5f;
 	XentRect box = {cx - r, cy - r, d, d};
 	return xent_dl_strokeellipse(b, box, flux_rec_xcolor(c), w, XENT_STROKE_CAP_FLAT);
 }
 
-bool flux_rec_stroke_arc(
+bool flux_rec_strokearc(
   XentDlBuilder *b, FluxRect const *bounds, float start_deg, float sweep_deg, FluxColor c, float w, XentStrokeCap cap
 ) {
 	if (w <= 0.0f || sweep_deg == 0.0f || flux_color_af(c) <= 0.0f) return true;
 	return xent_dl_strokearc(b, flux_rec_xrect(bounds), start_deg, sweep_deg, flux_rec_xcolor(c), w, cap);
 }
 
-bool flux_rec_line_h(XentDlBuilder *b, float x0, float x1, float y, float h, FluxColor c) {
+bool flux_rec_lineh(XentDlBuilder *b, float x0, float x1, float y, float h, FluxColor c) {
 	if (x1 <= x0 || h <= 0.0f || flux_color_af(c) <= 0.0f) return true;
 	float mid = y + h * 0.5f;
 	return xent_dl_strokeline(b, x0, mid, x1, mid, flux_rec_xcolor(c), h, XENT_STROKE_CAP_FLAT);
 }
 
 bool flux_rec_linehs(XentDlBuilder *b, FluxRenderCtx const *rc, float x0, float x1, float y, float h, FluxColor c) {
-	return flux_rec_line_h(b, x0, x1, flux_rec_snapy(rc, y), h, c);
+	return flux_rec_lineh(b, x0, x1, flux_rec_snapy(rc, y), h, c);
 }
 
 bool flux_rec_strokev(XentDlBuilder *b, float x, float y0, float y1, float w, FluxColor c) {
@@ -120,17 +120,17 @@ bool flux_rec_strokevs(XentDlBuilder *b, FluxRenderCtx const *rc, float x, float
 	return flux_rec_strokev(b, flux_rec_snapx(rc, x), y0, y1, w, c);
 }
 
-bool flux_rec_fill_shape(XentDlBuilder *b, XentResourceId shape, FluxRect const *r, FluxColor c) {
+bool flux_rec_fillshape(XentDlBuilder *b, XentResourceId shape, FluxRect const *r, FluxColor c) {
 	if (flux_color_af(c) <= 0.0f) return true;
 	return xent_dl_fillshape(b, shape, flux_rec_xrect(r), flux_rec_xcolor(c));
 }
 
 bool flux_rec_text(XentDlBuilder *b, FluxRect const *r, char const *txt, float size, uint16_t weight, FluxColor c) {
 	XentTextStyle style = {.font_size = size, .font_weight = weight, .h_align = 0u, .v_align = 1u};
-	return flux_rec_text_ex(b, r, txt, &style, c);
+	return flux_rec_textex(b, r, txt, &style, c);
 }
 
-bool flux_rec_text_ex(XentDlBuilder *b, FluxRect const *r, char const *txt, XentTextStyle const *style, FluxColor c) {
+bool flux_rec_textex(XentDlBuilder *b, FluxRect const *r, char const *txt, XentTextStyle const *style, FluxColor c) {
 	if (!txt || !txt [0] || !style) return true;
 	if (flux_color_af(c) <= 0.0f) return true;
 	return xent_dl_drawtextstyle(b, flux_rec_xrect(r), txt, style, flux_rec_xcolor(c));
@@ -139,27 +139,27 @@ bool flux_rec_text_ex(XentDlBuilder *b, FluxRect const *r, char const *txt, Xent
 static bool rec_glyph(XentDlBuilder *b, FluxRect const *r, wchar_t const *wc, float size, FluxColor c, uint8_t flags) {
 	if (!wc || !wc [0]) return true;
 	char utf8 [8];
-	flux_icon_to_utf8(wc, utf8, sizeof(utf8));
+	flux_icon_toutf8(wc, utf8, sizeof(utf8));
 	XentTextStyle style = {
 	  .font_size   = size,
 	  .font_weight = 400u,
 	  .h_align     = 1u,
 	  .v_align     = 1u,
 	  .flags       = ( uint8_t ) (XENT_DL_TEXT_ICON | flags),
-	  .font_family = flux_icon_font_family(),
+	  .font_family = flux_icon_fontfamily(),
 	};
-	return flux_rec_text_ex(b, r, utf8, &style, c);
+	return flux_rec_textex(b, r, utf8, &style, c);
 }
 
-bool flux_rec_glyph_wc(XentDlBuilder *b, FluxRect const *r, wchar_t const *wc, float size, FluxColor c) {
+bool flux_rec_glyphwc(XentDlBuilder *b, FluxRect const *r, wchar_t const *wc, float size, FluxColor c) {
 	return rec_glyph(b, r, wc, size, c, 0u);
 }
 
-bool flux_rec_arrow_wc(XentDlBuilder *b, FluxRect const *r, wchar_t const *wc, float size, FluxColor c) {
+bool flux_rec_arrowwc(XentDlBuilder *b, FluxRect const *r, wchar_t const *wc, float size, FluxColor c) {
 	return rec_glyph(b, r, wc, size, c, XENT_DL_TEXT_MIRRORABLE);
 }
 
-bool flux_rec_fill_triangle(XentDlBuilder *b, float x0, float y0, float x1, float y1, float x2, float y2, FluxColor c) {
+bool flux_rec_filltriangle(XentDlBuilder *b, float x0, float y0, float x1, float y1, float x2, float y2, FluxColor c) {
 	if (flux_color_af(c) <= 0.0f) return true;
 	return xent_dl_filltri(b, x0, y0, x1, y1, x2, y2, flux_rec_xcolor(c));
 }
@@ -169,7 +169,7 @@ bool flux_rec_filltop(XentDlBuilder *b, FluxRect const *r, float radius, FluxCol
 	bool ok = xent_dl_pushcliprect(b, flux_rec_xrect(r));
 	if (!ok) return false;
 	FluxRect ext = {r->x, r->y, r->w, r->h + radius};
-	ok           = flux_rec_fill_rounded(b, &ext, radius, c);
+	ok           = flux_rec_fillrounded(b, &ext, radius, c);
 	return xent_dl_popclip(b) && ok;
 }
 
@@ -178,17 +178,17 @@ bool flux_rec_fillbot(XentDlBuilder *b, FluxRect const *r, float radius, FluxCol
 	bool ok = xent_dl_pushcliprect(b, flux_rec_xrect(r));
 	if (!ok) return false;
 	FluxRect ext = {r->x, r->y - radius, r->w, r->h + radius};
-	ok           = flux_rec_fill_rounded(b, &ext, radius, c);
+	ok           = flux_rec_fillrounded(b, &ext, radius, c);
 	return xent_dl_popclip(b) && ok;
 }
 
-bool flux_rec_fill_bg(XentDlBuilder *b, FluxRenderSnap const *snap, FluxRect const *bounds) {
+bool flux_rec_fillbg(XentDlBuilder *b, FluxRenderSnap const *snap, FluxRect const *bounds) {
 	if (flux_color_af(snap->background) <= 0.0f) return true;
-	if (snap->corner_radius > 0.0f) return flux_rec_fill_rounded(b, bounds, snap->corner_radius, snap->background);
-	return flux_rec_fill_rect(b, bounds, snap->background);
+	if (snap->corner_radius > 0.0f) return flux_rec_fillrounded(b, bounds, snap->corner_radius, snap->background);
+	return flux_rec_fillrect(b, bounds, snap->background);
 }
 
-bool flux_rec_stroke_border(XentDlBuilder *b, FluxRenderSnap const *snap, FluxRect const *bounds) {
+bool flux_rec_strokeborder(XentDlBuilder *b, FluxRenderSnap const *snap, FluxRect const *bounds) {
 	if (snap->border_width <= 0.0f || flux_color_af(snap->border_color) <= 0.0f) return true;
-	return flux_rec_stroke_rounded(b, bounds, snap->corner_radius, snap->border_color, snap->border_width);
+	return flux_rec_strokerounded(b, bounds, snap->corner_radius, snap->border_color, snap->border_width);
 }

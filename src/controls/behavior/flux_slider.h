@@ -1,19 +1,19 @@
 #ifndef FLUX_SLIDER_H
 #define FLUX_SLIDER_H
 
-#include "controls/data/flux_slider_data.h"
+#include "controls/state/flux_slider_state.h"
 #include "fluxent/flux_node_store.h"
 
-typedef struct FluxSliderInputData {
-	FluxSliderData base;
-	XentCtx       *ctx;
-	FluxStore     *store;
-	XentNodeId     node;
-	float          drag_origin;
-	float          drag_value;
-	bool           drag_from_thumb;
-	bool           tip_keyboard;
-} FluxSliderInputData;
+typedef struct FluxSliderInputState {
+	FluxSliderState base;
+	XentCtx        *ctx;
+	FluxStore      *store;
+	XentNodeId      node;
+	float           drag_origin;
+	float           drag_value;
+	bool            drag_from_thumb;
+	bool            tip_keyboard;
+} FluxSliderInputState;
 
 void flux_slider_retarget(XentCtx *ctx, FluxStore *store, XentNodeId dst);
 

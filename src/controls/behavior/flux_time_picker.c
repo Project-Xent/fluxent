@@ -18,10 +18,10 @@ enum
 
 #define TIME_MAX_ITEMS 60
 
-static FluxTimePickerData *time_data(FluxStore *store, XentNodeId id) {
-	FluxNodeData *nd = flux_store_find(store, id);
+static FluxTimePickerState *time_data(FluxStore *store, XentNodeId id) {
+	FluxNodeRec *nd = flux_store_find(store, id);
 	if (!nd || nd->component_type != FLUX_CONTROL_TIME_PICKER) return NULL;
-	return ( FluxTimePickerData * ) nd->component_data;
+	return ( FluxTimePickerState * ) nd->component_data;
 }
 
 static bool time_resolve_h12(int clock) {
@@ -30,9 +30,9 @@ static bool time_resolve_h12(int clock) {
 	return !flux_locale_isclock24();
 }
 
-static int  time_step(FluxTimePickerData const *td) { return td->step > 0 ? td->step : 60; }
+static int  time_step(FluxTimePickerState const *td) { return td->step > 0 ? td->step : 60; }
 
-static void time_resolve_order(FluxTimePickerData *td) {
+static void time_resolve_order(FluxTimePickerState *td) {
 	int all [3];
 	flux_locale_timeorder(all);
 	td->columns = 0;
@@ -40,18 +40,18 @@ static void time_resolve_order(FluxTimePickerData *td) {
 		if (all [i] != COL_PERIOD || td->h12) td->order [td->columns++] = all [i];
 }
 
-static int time_column(FluxTimePickerData const *td, int kind) {
+static int time_column(FluxTimePickerState const *td, int kind) {
 	for (int i = 0; i < td->columns; ++i)
 		if (td->order [i] == kind) return i;
 	return -1;
 }
 
-static int time_hour_label(FluxTimePickerData const *td, int hour) {
+static int time_hour_label(FluxTimePickerState const *td, int hour) {
 	if (!td->h12) return hour;
 	return hour % 12 == 0 ? 12 : hour % 12;
 }
 
-static void time_face_cell(FluxTimePickerData const *td, int kind, char const *am, char const *pm, char *out) {
+static void time_face_cell(FluxTimePickerState const *td, int kind, char const *am, char const *pm, char *out) {
 	bool        has   = td->base.has_value;
 	int         hour  = has ? td->minutes / 60 : 0;
 	size_t      cap   = sizeof(td->base.text [0]);
@@ -69,15 +69,15 @@ static void time_face_cell(FluxTimePickerData const *td, int kind, char const *a
 	);
 }
 
-static int time_coerce(FluxTimePickerData const *td, int minutes) {
+static int time_coerce(FluxTimePickerState const *td, int minutes) {
 	if (minutes < 0) return -1;
 	int value = minutes % (24 * 60);
 	return value - value % 60 % time_step(td);
 }
 
-static void time_face(FluxPickerData *pd) {
-	FluxTimePickerData *td = ( FluxTimePickerData * ) pd;
-	char                am [16], pm [16];
+static void time_face(FluxPickerState *pd) {
+	FluxTimePickerState *td = ( FluxTimePickerState * ) pd;
+	char                 am [16], pm [16];
 	flux_locale_ampm(am, pm, sizeof(am));
 
 	td->minutes   = time_coerce(td, td->minutes);
@@ -97,7 +97,7 @@ typedef struct TimeItems {
 	int         count;
 } TimeItems;
 
-static void time_items_hour(FluxTimePickerData const *td, TimeItems *it) {
+static void time_items_hour(FluxTimePickerState const *td, TimeItems *it) {
 	it->count = td->h12 ? 12 : 24;
 	for (int i = 0; i < it->count; i++) {
 		snprintf(it->text [i], sizeof(it->text [i]), "%d", td->h12 && i == 0 ? 12 : i);
@@ -105,7 +105,7 @@ static void time_items_hour(FluxTimePickerData const *td, TimeItems *it) {
 	}
 }
 
-static void time_items_minute(FluxTimePickerData const *td, TimeItems *it) {
+static void time_items_minute(FluxTimePickerState const *td, TimeItems *it) {
 	it->count = 0;
 	for (int m = 0; m < 60 && it->count < TIME_MAX_ITEMS; m += time_step(td)) {
 		snprintf(it->text [it->count], sizeof(it->text [0]), "%02d", m);
@@ -121,10 +121,10 @@ static void time_items_period(TimeItems *it) {
 	it->count    = 2;
 }
 
-static void time_load(FluxPickerData *pd) {
-	FluxTimePickerData *td  = ( FluxTimePickerData * ) pd;
-	int                 now = td->minutes >= 0 ? td->minutes : flux_date_now();
-	TimeItems          *it  = ( TimeItems * ) malloc(sizeof(*it));
+static void time_load(FluxPickerState *pd) {
+	FluxTimePickerState *td  = ( FluxTimePickerState * ) pd;
+	int                  now = td->minutes >= 0 ? td->minutes : flux_date_now();
+	TimeItems           *it  = ( TimeItems * ) malloc(sizeof(*it));
 	if (!it) return;
 
 	td->loading = true;
@@ -145,8 +145,8 @@ static void time_load(FluxPickerData *pd) {
 	free(it);
 }
 
-static void time_select(FluxPickerData *pd, int column, int index) {
-	FluxTimePickerData *td = ( FluxTimePickerData * ) pd;
+static void time_select(FluxPickerState *pd, int column, int index) {
+	FluxTimePickerState *td = ( FluxTimePickerState * ) pd;
 	if (td->loading || column < 0 || column >= td->columns) return;
 	int kind = td->order [column];
 	if (kind == COL_MINUTE) {
@@ -159,17 +159,17 @@ static void time_select(FluxPickerData *pd, int column, int index) {
 	if (td->h12) td->hour = td->hour % 12 + (pm ? 12 : 0);
 }
 
-static int time_accept(FluxPickerData *pd) {
-	FluxTimePickerData *td = ( FluxTimePickerData * ) pd;
-	td->minutes            = td->hour * 60 + td->minute;
+static int time_accept(FluxPickerState *pd) {
+	FluxTimePickerState *td = ( FluxTimePickerState * ) pd;
+	td->minutes             = td->hour * 60 + td->minute;
 	time_face(pd);
 	return td->minutes;
 }
 
-static void time_fill(FluxPickerData *pd, FluxPickerFlyout *fly) {
+static void time_fill(FluxPickerState *pd, FluxPickerFlyout *fly) {
 	static char const *const names [3] = {"hour", "minute", "period"};
 	static char const *const ids [3]   = {"HourLoopingSelector", "MinuteLoopingSelector", "PeriodLoopingSelector"};
-	FluxTimePickerData      *td        = ( FluxTimePickerData * ) pd;
+	FluxTimePickerState     *td        = ( FluxTimePickerState * ) pd;
 	for (int i = 0; i < td->columns; ++i) {
 		int  kind = td->order [i];
 		bool loop = kind == COL_HOUR || (kind == COL_MINUTE && td->step > 0);
@@ -179,10 +179,10 @@ static void time_fill(FluxPickerData *pd, FluxPickerFlyout *fly) {
 	}
 }
 
-static void time_spoken(FluxPickerData const *pd, char *out, size_t size) {
-	FluxTimePickerData const *td = ( FluxTimePickerData const * ) pd;
-	SYSTEMTIME                st = {.wYear = 2000, .wMonth = 1, .wDay = 1};
-	wchar_t                   text [64];
+static void time_spoken(FluxPickerState const *pd, char *out, size_t size) {
+	FluxTimePickerState const *td = ( FluxTimePickerState const * ) pd;
+	SYSTEMTIME                 st = {.wYear = 2000, .wMonth = 1, .wDay = 1};
+	wchar_t                    text [64];
 	if (td->minutes <= 0) return;
 	st.wHour   = ( WORD ) (td->minutes / 60);
 	st.wMinute = ( WORD ) (td->minutes % 60);
@@ -204,14 +204,14 @@ static FluxPickerOps const time_ops = {
 XentNodeId flux_timepicker_init(FluxTimePickerDesc const *info) {
 	if (!info || !info->ctx || !info->store) return XENT_NODE_INVALID;
 
-	XentNodeId root = flux_factory_create_node(info->ctx, info->store, info->parent, FLUX_CONTROL_TIME_PICKER);
+	XentNodeId root = flux_factory_createnode(info->ctx, info->store, info->parent, FLUX_CONTROL_TIME_PICKER);
 	if (root == XENT_NODE_INVALID) return XENT_NODE_INVALID;
 
-	FluxTimePickerData *td = ( FluxTimePickerData * ) calloc(1, sizeof(*td));
-	if (!td) return flux_factory_fail_node(info->ctx, info->store, root);
+	FluxTimePickerState *td = ( FluxTimePickerState * ) calloc(1, sizeof(*td));
+	if (!td) return flux_factory_failnode(info->ctx, info->store, root);
 	if (!flux_picker_setup(&td->base, info->ctx, info->store, root, FLUX_CONTROL_TIME_PICKER, FLUX_TIME_PICKER_W)) {
 		free(td);
-		return flux_factory_fail_node(info->ctx, info->store, root);
+		return flux_factory_failnode(info->ctx, info->store, root);
 	}
 
 	td->base.ops           = &time_ops;
@@ -233,7 +233,7 @@ XentNodeId flux_timepicker_init(FluxTimePickerDesc const *info) {
 }
 
 void flux_timepicker_settime(FluxStore *store, XentNodeId id, int minutes) {
-	FluxTimePickerData *td = time_data(store, id);
+	FluxTimePickerState *td = time_data(store, id);
 	if (!td) return;
 	int next = time_coerce(td, minutes);
 	if (td->minutes == next) return;
@@ -242,7 +242,7 @@ void flux_timepicker_settime(FluxStore *store, XentNodeId id, int minutes) {
 	flux_picker_refresh(&td->base);
 }
 
-static void time_reset_flyout(FluxTimePickerData *td) {
+static void time_reset_flyout(FluxTimePickerState *td) {
 	flux_picker_close(td->base.store, td->base.root);
 	flux_pflyout_destroy(td->base.flyout);
 	td->base.flyout = NULL;
@@ -251,7 +251,7 @@ static void time_reset_flyout(FluxTimePickerData *td) {
 }
 
 void flux_timepicker_setclock(FluxStore *store, XentNodeId id, int clock) {
-	FluxTimePickerData *td = time_data(store, id);
+	FluxTimePickerState *td = time_data(store, id);
 	if (!td || td->clock == clock) return;
 	td->clock = clock;
 	td->h12   = time_resolve_h12(clock);
@@ -260,7 +260,7 @@ void flux_timepicker_setclock(FluxStore *store, XentNodeId id, int clock) {
 }
 
 void flux_timepicker_setstep(FluxStore *store, XentNodeId id, int step) {
-	FluxTimePickerData *td = time_data(store, id);
+	FluxTimePickerState *td = time_data(store, id);
 	if (!td) return;
 	td->step = step >= 0 && step < 60 ? step : 1;
 	time_face(&td->base);

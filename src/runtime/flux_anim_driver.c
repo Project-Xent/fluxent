@@ -25,7 +25,7 @@ unsigned long flux_anim_now(void) { return ( unsigned long ) flux_anim_ms(); }
 
 void          flux_anim_presented(void) { g_presented = true; }
 
-bool          flux_anim_take_presented(void) {
+bool          flux_anim_takepresented(void) {
 	bool was    = g_presented;
 	g_presented = false;
 	return was;

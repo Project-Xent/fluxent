@@ -3,8 +3,8 @@
 
 #include "fluxent/fluxent.h"
 #include <xtk/xtk_treemodel.h>
-#include "controls/data/flux_component_data.h"
-#include "store/flux_node_data.h"
+#include "controls/state/flux_component_state.h"
+#include "store/flux_node_rec.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -30,40 +30,42 @@ XentNodeId flux_list_init(FluxListViewDesc const *info);
 
 XentNodeId flux_listitem_init(FluxListItemDesc const *info);
 XentNodeId flux_groupheader_init(FluxListItemDesc const *info);
-uint32_t   flux_list_stick(XentCtx *ctx, FluxStore *store, XentNodeId node, struct FluxNodeData *nd);
+uint32_t   flux_list_stick(XentCtx *ctx, FluxStore *store, XentNodeId node, struct FluxNodeRec *nd);
 bool       flux_list_groups(FluxStore *store, XentNodeId list, void const *sizes, int count);
 bool       flux_list_names(FluxStore *store, XentNodeId list, void const *data, uint32_t len);
 
-XentNodeId flux_list_content_node(FluxStore *store, XentNodeId list);
+XentNodeId flux_list_contentnode(FluxStore *store, XentNodeId list);
 XentNodeId flux_list_slot(FluxStore *store, XentNodeId list, XentNodeId child);
-bool       flux_list_sync_layout(struct FluxNodeData *nd);
+bool       flux_list_synclayout(struct FluxNodeRec *nd);
 
-void       flux_list_set_extent(
+void       flux_list_setextent(
   FluxStore *store, XentNodeId list, int count, float item_height, float item_width, int columns
 );
 
 void flux_list_setmode(FluxStore *store, XentNodeId list, XtkListSelMode mode);
+void flux_list_setcontentw(FluxStore *store, XentNodeId list, float content_w);
+void flux_list_setscroll(FluxStore *store, XentNodeId list, float x, float y);
 
-void flux_list_set_selected(FluxStore *store, XentNodeId list, int selected);
+void flux_list_setselected(FluxStore *store, XentNodeId list, int selected);
 
-bool flux_list_is_selected(FluxStore *store, XentNodeId list, int index);
+bool flux_list_selected(FluxStore *store, XentNodeId list, int index);
 
-void flux_list_set_realized(FluxStore *store, XentNodeId list, int first, int last, int cols);
+void flux_list_setrealized(FluxStore *store, XentNodeId list, int first, int last, int cols);
 
-void flux_list_stage_first(FluxStore *store, XentNodeId list, int first);
+void flux_list_stagefirst(FluxStore *store, XentNodeId list, int first);
 
-void flux_list_emitrealize(struct FluxListViewData *ld);
+void flux_list_emitrealize(struct FluxListViewState *ld);
 
 void flux_list_onstale(FluxStore *store, XentNodeId list, void (*on_stale)(void *), void *ctx);
 
-void flux_list_apply_pending(FluxStore *store, XentNodeId list);
+void flux_list_applypending(FluxStore *store, XentNodeId list);
 
 bool flux_list_viewport(FluxStore *store, XentNodeId list, float *offset, float *extent, float *cross);
 
 
-bool flux_list_window_stale(XentCtx *ctx, struct FluxNodeData *nd);
+bool flux_list_windowstale(XentCtx *ctx, struct FluxNodeRec *nd);
 
-void flux_list_notify_stale(FluxStore *store, XentNodeId list);
+void flux_list_notifystale(FluxStore *store, XentNodeId list);
 
 void flux_list_scrollto(FluxStore *store, XentNodeId list, int index);
 
@@ -90,12 +92,12 @@ typedef struct FluxTreeViewDesc {
 } FluxTreeViewDesc;
 
 XentNodeId flux_tree_init(FluxTreeViewDesc const *info);
-int        flux_tree_add_node(FluxStore *store, XentNodeId tree, int parent, char const *text, char const *icon);
-bool       flux_tree_set_model(FluxStore *store, XentNodeId tree, XtkTreeModelView const *model);
-void       flux_tree_set_expanded(FluxStore *store, XentNodeId tree, int node, bool expanded);
+int        flux_tree_addnode(FluxStore *store, XentNodeId tree, int parent, char const *text, char const *icon);
+bool       flux_tree_setmodel(FluxStore *store, XentNodeId tree, XtkTreeModelView const *model);
+void       flux_tree_setexpanded(FluxStore *store, XentNodeId tree, int node, bool expanded);
 void       flux_tree_setmode(FluxStore *store, XentNodeId tree, XtkTreeSelMode mode);
-void       flux_tree_set_selected(FluxStore *store, XentNodeId tree, int node, bool selected);
-int        flux_tree_flat_node(FluxStore *store, XentNodeId tree, int flat_index);
+void       flux_tree_setselected(FluxStore *store, XentNodeId tree, int node, bool selected);
+int        flux_tree_flatnode(FluxStore *store, XentNodeId tree, int flat_index);
 
 typedef struct FluxItemsViewDesc {
 	XentCtx           *ctx;
@@ -112,8 +114,8 @@ typedef struct FluxItemsViewDesc {
 } FluxItemsViewDesc;
 
 XentNodeId flux_itemsview_init(FluxItemsViewDesc const *info);
-XentNodeId flux_itemsview_content_node(FluxStore *store, XentNodeId view);
-void       flux_itemsview_set_extent(
+XentNodeId flux_itemsview_contentnode(FluxStore *store, XentNodeId view);
+void       flux_itemsview_setextent(
   FluxStore *store, XentNodeId view, int count, float item_height, float item_width, int columns
 );
 
@@ -129,14 +131,14 @@ typedef struct FluxFlipViewDesc {
 
 XentNodeId flux_flip_init(FluxFlipViewDesc const *info);
 
-XentNodeId flux_flip_content_node(FluxStore *store, XentNodeId flip);
+XentNodeId flux_flip_contentnode(FluxStore *store, XentNodeId flip);
 
 void       flux_flip_select(FluxStore *store, XentNodeId flip, int index);
-void       flux_flip_set_vertical(FluxStore *store, XentNodeId flip, bool vertical);
+void       flux_flip_setvertical(FluxStore *store, XentNodeId flip, bool vertical);
 
-void       flux_flip_sync(XentCtx *ctx, XentNodeId flip, struct FluxNodeData *nd);
+void       flux_flip_sync(XentCtx *ctx, XentNodeId flip, struct FluxNodeRec *nd);
 
-bool       flux_flip_handle_wheel(FluxStore *store, XentNodeId flip, float wheel_y);
+bool       flux_flip_handlewheel(FluxStore *store, XentNodeId flip, float wheel_y);
 
 typedef struct FluxLoopingDesc {
 	XentCtx           *ctx;
@@ -163,14 +165,14 @@ typedef struct FluxLoopingItemDesc {
 
 XentNodeId flux_looping_init(FluxLoopingDesc const *info);
 
-XentNodeId flux_looping_item_init(FluxLoopingItemDesc const *info);
+XentNodeId flux_looping_iteminit(FluxLoopingItemDesc const *info);
 
-void       flux_looping_item_place(
+void       flux_looping_itemplace(
   FluxStore *store, XentNodeId item, int visual, float y, float width, bool selected, float band_y
 );
 
-bool flux_looping_handle_wheel(FluxStore *store, XentNodeId id, float delta);
-bool flux_looping_sync(XentNodeId node, struct FluxNodeData *nd);
+bool flux_looping_handlewheel(FluxStore *store, XentNodeId id, float delta);
+bool flux_looping_sync(XentNodeId node, struct FluxNodeRec *nd);
 
 void flux_looping_retarget(XentCtx *ctx, FluxStore *store, XentNodeId id);
 void flux_looping_setitems(FluxStore *store, XentNodeId id, char const *const *items, int count);

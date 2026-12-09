@@ -1,6 +1,6 @@
 #include "controls/draw/flux_control_draw.h"
 #include "controls/draw/flux_control_record_internal.h"
-#include "controls/data/flux_colheader_data.h"
+#include "controls/state/flux_colheader_state.h"
 #include "render/flux_render_cache.h"
 
 #include <math.h>
@@ -14,10 +14,10 @@
 #define COL_SORT_GLYPH   L"\xEDDB"
 
 typedef struct ColDraw {
-	FluxThemeColors const     *t;
-	FluxColItemSnapshot const *col;
-	FluxRect                   cell;
-	float                      angle;
+	FluxThemeColors const *t;
+	FluxColItemSnap const *col;
+	FluxRect               cell;
+	float                  angle;
 } ColDraw;
 
 static FluxColor col_alpha(FluxColor c, float k) {
@@ -55,7 +55,7 @@ static bool col_label(XentDlBuilder *b, ColDraw const *c, FluxRect const *button
 	  .max_lines   = 1u,
 	  .trim        = XENT_TEXT_TRIM_CHAR_ELLIPSIS,
 	};
-	return !c->col->label || flux_rec_text_ex(b, &area, c->col->label, &style, c->t->text_tertiary);
+	return !c->col->label || flux_rec_textex(b, &area, c->col->label, &style, c->t->text_tertiary);
 }
 
 static bool col_sort_icon(XentDlBuilder *b, ColDraw const *c, FluxRect const *button) {
@@ -69,13 +69,13 @@ static bool col_sort_icon(XentDlBuilder *b, ColDraw const *c, FluxRect const *bu
 	float    sn  = sinf(rad);
 	XentAffine2 m = {cs, -sn, cx - cs * cx + sn * cy, sn, cs, cy - sn * cx - cs * cy};
 	return xent_dl_pushtransform(b, m)
-	    && flux_rec_glyph_wc(b, &box, COL_SORT_GLYPH, FLUX_COL_SORT_SIZE, c->t->text_tertiary)
+	    && flux_rec_glyphwc(b, &box, COL_SORT_GLYPH, FLUX_COL_SORT_SIZE, c->t->text_tertiary)
 	    && xent_dl_poptransform(b);
 }
 
 static bool col_body(XentDlBuilder *b, ColDraw const *c, FluxRect const *button) {
 	FluxColor fill = col_fill(c);
-	if (fill.rgba & 0xffu && !flux_rec_fill_rect(b, button, fill)) return false;
+	if (fill.rgba & 0xffu && !flux_rec_fillrect(b, button, fill)) return false;
 	return col_label(b, c, button) && col_sort_icon(b, c, button);
 }
 
@@ -89,7 +89,7 @@ static bool col_divider(XentDlBuilder *b, FluxRenderCtx const *rc, ColDraw const
 static bool col_focus(XentDlBuilder *b, ColDraw const *c, FluxControlState const *state) {
 	if (!state->focused || !c->col->focus_part) return true;
 	FluxRect r = c->col->focus_part == FLUX_COL_PART_SPLITTER ? col_splitter(&c->cell) : col_button(&c->cell);
-	return flux_rec_focus_rect(b, c->t, &r, 0.0f);
+	return flux_rec_focusrect(b, c->t, &r, 0.0f);
 }
 
 static float col_sort_angle(FluxRenderCtx const *rc, FluxRenderSnap const *snap, uint8_t sort) {
@@ -103,7 +103,7 @@ static float col_sort_angle(FluxRenderCtx const *rc, FluxRenderSnap const *snap,
 		return target;
 	}
 	vs->aux [0] = vs->aux [1] + (target - vs->aux [1]) * p;
-	flux_rec_note_animating(rc, true);
+	flux_rec_noteanimating(rc, true);
 	return vs->aux [0];
 }
 
@@ -112,7 +112,7 @@ XentDl *flux_colbutton_record(
 ) {
 	( void ) state;
 	FLUX_REC_BEGIN();
-	FluxColItemSnapshot const *col = &snap->u.col_item;
+	FluxColItemSnap const *col = &snap->u.col_item;
 	ColDraw c = {.t = flux_rec_theme(rc), .col = col, .cell = *bounds, .angle = col_sort_angle(rc, snap, col->sort)};
 	FLUX_REC_END(col_body(b, &c, bounds));
 }
@@ -137,11 +137,11 @@ XentDl *flux_colheader_record(
 	));
 }
 
-XentDl *flux_colheader_overlay_record(
+XentDl *flux_colheader_overlayrecord(
   FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
 ) {
 	( void ) state;
-	FluxColHeaderSnapshot const *h = &snap->u.col_header;
+	FluxColHeaderSnap const *h = &snap->u.col_header;
 	if (!h->ghost) return NULL;
 	FLUX_REC_BEGIN();
 	FluxRect cell   = {bounds->x + h->ghost_x, bounds->y, h->ghost_w, bounds->h};
@@ -154,7 +154,7 @@ XentDl *flux_colheader_overlay_record(
 	};
 	FLUX_REC_END(
 	  xent_dl_pushopacity(b, FLUX_COL_GHOST_OPACITY)
-	  && flux_rec_fill_rect(b, &cell, c.t->solid_background_secondary)
+	  && flux_rec_fillrect(b, &cell, c.t->solid_background_secondary)
 	  && col_body(b, &c, &button)
 	  && col_divider(b, rc, &c)
 	  && xent_dl_popopacity(b)

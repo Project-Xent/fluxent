@@ -266,7 +266,7 @@ void *flux_hot_symbol(void *lib, char const *name) {
 
 static HotLib *current_lib(FluxHotLoader *hot) { return &hot->libs [hot->lib_count - 1u]; }
 
-void          *flux_hot_loader_current(FluxHotLoader const *hot) { return hot->libs [hot->lib_count - 1u].lib; }
+void          *flux_hot_loadercurrent(FluxHotLoader const *hot) { return hot->libs [hot->lib_count - 1u].lib; }
 
 static void    retire_previous(FluxHotLoader *hot) {
 	if (hot->lib_count < 2u || !hot->hooks.retire) return;

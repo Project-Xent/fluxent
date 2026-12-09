@@ -1,33 +1,33 @@
 #include "a11y/flux_uia_tree.h"
 #include "a11y/flux_uia_ids.h"
 #include "controls/flux_module.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 
 #include <fluxent/flux_popup.h>
 
 typedef XentNodeId (*UiaStep)(FluxUiaContext const *info, XentNodeId node);
 
 static XentNodeId  uia_owner_of(FluxUiaContext const *info, XentNodeId node) {
-	FluxNodeData const *nd = flux_store_find(info->store, node);
+	FluxNodeRec const *nd = flux_store_find(info->store, node);
 	if (!nd) return XENT_NODE_INVALID;
 	return nd->popup ? nd->uia_owner : nd->uia_adopter;
 }
 
 static bool uia_adopted(FluxUiaContext const *info, XentNodeId node) {
-	FluxNodeData const *nd = flux_store_find(info->store, node);
+	FluxNodeRec const *nd = flux_store_find(info->store, node);
 	return nd && !nd->popup && nd->uia_adopter != XENT_NODE_INVALID;
 }
 
-static XentNodeId uia_graft_of(FluxUiaContext const *info, FluxNodeData const *nd) {
+static XentNodeId uia_graft_of(FluxUiaContext const *info, FluxNodeRec const *nd) {
 	XentNodeId g = nd->uia_graft;
 	if (g == XENT_NODE_INVALID || !xent_node_valid(info->ctx, g)) return XENT_NODE_INVALID;
 	return xent_node_parent(info->ctx, g) != XENT_NODE_INVALID && !xent_collapsed(info->ctx, g) ? g : XENT_NODE_INVALID;
 }
 
 static XentNodeId uia_popup_of(FluxUiaContext const *info, XentNodeId owner) {
-	FluxNodeData const *nd = flux_store_find(info->store, owner);
+	FluxNodeRec const *nd = flux_store_find(info->store, owner);
 	if (!nd) return XENT_NODE_INVALID;
-	FluxNodeData const *root = nd->uia_popup ? flux_store_find(info->store, nd->uia_popup) : NULL;
+	FluxNodeRec const *root = nd->uia_popup ? flux_store_find(info->store, nd->uia_popup) : NULL;
 	if (root && root->popup && flux_popup_visible(root->popup)) return nd->uia_popup;
 	return uia_graft_of(info, nd);
 }
@@ -131,12 +131,12 @@ XentNodeId flux_uia_prev(FluxUiaContext const *info, XentNodeId node) {
 }
 
 static bool uia_node_active(FluxUiaContext const *info, XentNodeId node) {
-	FluxNodeData const *nd = flux_store_find(info->store, node);
+	FluxNodeRec const *nd = flux_store_find(info->store, node);
 	if (nd && nd->popup && !flux_popup_visible(nd->popup)) return false;
 	return !uia_refused(info, node);
 }
 
-bool flux_uia_in_tree(FluxUiaContext const *info, XentNodeId node) {
+bool flux_uia_intree(FluxUiaContext const *info, XentNodeId node) {
 	if (!info || !info->ctx || !xent_node_valid(info->ctx, node)) return false;
 	while (node != info->root) {
 		if (!uia_node_active(info, node)) return false;

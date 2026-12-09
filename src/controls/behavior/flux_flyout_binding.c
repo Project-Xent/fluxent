@@ -1,5 +1,5 @@
 #include "controls/factory/flux_factory.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 
 #include "fluxent/flux_flyout.h"
 #include "fluxent/flux_window.h"
@@ -17,17 +17,17 @@ static void compute_scroll_offset(XentCtx *ctx, FluxStore *store, XentNodeId nod
 			continue;
 		}
 
-		FluxNodeData   *pnd = flux_store_find(store, p);
-		FluxScrollData *sd  = pnd ? ( FluxScrollData * ) pnd->component_data : NULL;
+		FluxNodeRec     *pnd = flux_store_find(store, p);
+		FluxScrollState *sd  = pnd ? ( FluxScrollState * ) pnd->component_data : NULL;
 		if (sd) {
-			*out_x += flux_scroll_off_x(sd);
-			*out_y += flux_scroll_off_y(sd);
+			*out_x += flux_scroll_offx(sd);
+			*out_y += flux_scroll_offy(sd);
 		}
 		p = xent_node_parent(ctx, p);
 	}
 }
 
-FluxRect flux_binding_window_rect(XentCtx *ctx, FluxStore *store, XentNodeId node) {
+FluxRect flux_binding_windowrect(XentCtx *ctx, FluxStore *store, XentNodeId node) {
 	XentRect lr = {0};
 	float    sx = 0.0f, sy = 0.0f;
 	if (!ctx || !xent_layout_rect(ctx, node, &lr)) return (FluxRect) {0};
@@ -35,7 +35,7 @@ FluxRect flux_binding_window_rect(XentCtx *ctx, FluxStore *store, XentNodeId nod
 	return (FluxRect) {lr.x - sx, lr.y - sy, lr.w, lr.h};
 }
 
-FluxRect flux_binding_screen_anchor(FluxWindow *window, XentCtx *ctx, FluxStore *store, XentNodeId node) {
+FluxRect flux_binding_screenanchor(FluxWindow *window, XentCtx *ctx, FluxStore *store, XentNodeId node) {
 	FluxRect anchor = {0.0f, 0.0f, 0.0f, 0.0f};
 	if (!window || !ctx || node == XENT_NODE_INVALID) {
 		POINT cursor;
@@ -66,6 +66,17 @@ FluxRect flux_binding_screen_anchor(FluxWindow *window, XentCtx *ctx, FluxStore 
 	return anchor;
 }
 
+FluxRect flux_binding_screenpoint(
+  FluxWindow *window, XentCtx *ctx, FluxStore *store, XentNodeId node, float local_x, float local_y
+) {
+	FluxRect anchor = flux_binding_screenanchor(window, ctx, store, node);
+	if (!window || !ctx || node == XENT_NODE_INVALID) return (FluxRect) {anchor.x, anchor.y, 0.0f, 0.0f};
+	HWND  hwnd  = flux_window_hwnd(window);
+	UINT  dpi   = GetDpiForWindow(hwnd);
+	float scale = dpi > 0 ? ( float ) dpi / FLUX_DPI_BASE : 1.0f;
+	return (FluxRect) {anchor.x + local_x * scale, anchor.y + local_y * scale, 0.0f, 0.0f};
+}
+
 typedef struct FluxFlyoutBinding {
 	FluxFlyout   *flyout;
 	FluxPlacement placement;
@@ -88,7 +99,7 @@ static void menu_flyout_binding_show(FluxContextMenuBinding const *b, FluxMenuIn
 		flux_menu_dismiss(b->menu);
 		return;
 	}
-	FluxRect anchor = flux_binding_screen_anchor(b->window, b->ctx, b->store, b->node);
+	FluxRect anchor = flux_binding_screenanchor(b->window, b->ctx, b->store, b->node);
 	flux_menu_setrtl(b->menu, xent_resolved_dir(b->ctx, b->node) == XENT_DIRECTION_RTL);
 	flux_menu_bind(b->menu, b->store, b->node);
 	flux_menu_showinput(b->menu, anchor, FLUX_PLACEMENT_BOTTOM, kind);
@@ -108,9 +119,9 @@ static bool menu_flyout_on_key(void *ctx, FluxKey key, bool down) {
 	return true;
 }
 
-void flux_prop_menu_ex(FluxContextFlyoutBindingInfo const *info) {
+void flux_prop_menuex(FluxCtxFlyoutBind const *info) {
 	if (!info || !info->store || !info->menu) return;
-	FluxNodeData *nd = flux_store_find(info->store, info->id);
+	FluxNodeRec *nd = flux_store_find(info->store, info->id);
 	if (!nd) return;
 
 	FluxContextMenuBinding *b = ( FluxContextMenuBinding * ) calloc(1, sizeof(*b));

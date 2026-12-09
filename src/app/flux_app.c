@@ -1,7 +1,7 @@
 #include "render/flux_image.h"
 #include "fluxent/fluxent.h"
 #include "controls/flux_module.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 #include "fluxent/flux_window.h"
 #include "fluxent/flux_gfx.h"
 #include "fluxent/flux_input.h"
@@ -103,7 +103,7 @@ static FluxUiaContext app_access_context(FluxApp *app) {
 	if (flux_menu_visible(menu) && menu->presenter)
 		return (FluxUiaContext) {menu->ctx, menu->presenter, flux_popup_hwnd(menu->popup), menu->store, menu->text};
 	FluxUiaContext info;
-	if (flux_popup_commandbar_access_scope(flux_app_hwnd(app), &info)) return info;
+	if (flux_popup_commandbaraccessscope(flux_app_hwnd(app), &info)) return info;
 	return app_uia_context(app);
 }
 
@@ -145,7 +145,7 @@ static void app_ensure_shared_brush(FluxApp *app, FluxGfx *gfx) {
 }
 
 static void app_try_dmanip_handoff(FluxApp *app, FluxPointerEvent const *ev) {
-	if (flux_dmanip_pan_handoff(app->dmanip, app->input, app_store(app), ev->pointer_id))
+	if (flux_dmanip_panhandoff(app->dmanip, app->input, app_store(app), ev->pointer_id))
 		flux_window_abandonpointer(app->window, ev->pointer_id);
 }
 
@@ -153,7 +153,7 @@ static void app_try_interaction_handoff(FluxApp *app, FluxPointerEvent const *ev
 	if (!app->compose || !flux_input_takepan(app->input)) return;
 	XentNodeId target = flux_input_pantarget(app->input);
 	if (target == XENT_NODE_INVALID) return;
-	if (flux_compose_redirect_scroll(app->compose, target, ev->pointer_id)) {
+	if (flux_compose_redirectscroll(app->compose, target, ev->pointer_id)) {
 		flux_input_clearpan(app->input);
 		flux_window_abandonpointer(app->window, ev->pointer_id);
 	}
@@ -212,7 +212,7 @@ static bool app_defer(FluxApp *app, XentNodeId node) {
 	return true;
 }
 
-static void app_sync_layout_control(FluxApp *app, XentCtx *ctx, XentNodeId node, FluxNodeData *nd) {
+static void app_sync_layout_control(FluxApp *app, XentCtx *ctx, XentNodeId node, FluxNodeRec *nd) {
 	if (!nd || !nd->component_data) return;
 	FluxControlModule const *m = flux_module_get(nd->component_type);
 	uint32_t flags             = m && m->tree && m->tree->frame ? m->tree->frame(ctx, app_store(app), node, nd) : 0u;
@@ -272,8 +272,8 @@ static void app_sync_layout_controls(FluxApp *app, XentCtx *ctx, FluxStore *stor
 static XentNodeId app_drop_stale_focus(FluxInput *input, XentCtx *ctx, FluxStore *store) {
 	XentNodeId focus = flux_input_focus(input);
 	if (focus == XENT_NODE_INVALID) return XENT_NODE_INVALID;
-	FluxNodeData *fnd = flux_store_find(store, focus);
-	bool          ok  = xent_node_valid(ctx, focus) && xent_get_focusable(ctx, focus) && (!fnd || fnd->tab_stop >= 0);
+	FluxNodeRec *fnd = flux_store_find(store, focus);
+	bool         ok  = xent_node_valid(ctx, focus) && xent_focusable(ctx, focus) && (!fnd || fnd->tab_stop >= 0);
 	if (ok) return focus;
 	flux_input_setfocus(input, XENT_NODE_INVALID, true);
 	return XENT_NODE_INVALID;
@@ -289,17 +289,17 @@ static void app_prepare_layout_tree(FluxApp *app, FluxDpi dpi) {
 	if (app->dmanip && flux_dmanip_tick(app->dmanip)) flux_app_redraw(app);
 	xent_layout(ctx, root, dips.w, dips.h);
 	app_sync_layout_controls(app, ctx, store, root);
-	if (xent_has_layout_dirty(ctx, root)) xent_layout(ctx, root, dips.w, dips.h);
-	bool   anim_en       = app->theme ? flux_theme_animations_enabled(app->theme) : flux_animations_enabled();
+	if (xent_layout_dirty(ctx, root)) xent_layout(ctx, root, dips.w, dips.h);
+	bool   anim_en       = app->theme ? flux_theme_animated(app->theme) : flux_animations_enabled();
 	double now_s         = flux_perf_seconds(flux_perf_now());
 	bool   motion_active = flux_motion_tick(store, ctx, now_s, anim_en);
 	if (motion_active) {
-		flux_engine_invalidate_full(app->engine);
+		flux_engine_invalidatefull(app->engine);
 		flux_app_redraw(app);
 	}
-	else if (app->motion_was_active) { flux_engine_invalidate_full(app->engine); }
+	else if (app->motion_was_active) { flux_engine_invalidatefull(app->engine); }
 	app->motion_was_active = motion_active;
-	if (app->dmanip) flux_dmanip_sync_tree(app->dmanip, ctx, store, root, scale);
+	if (app->dmanip) flux_dmanip_synctree(app->dmanip, ctx, store, root, scale);
 	if (app->focus_request != XTK_CTRL_INVALID) {
 		XentNodeId target  = ( XentNodeId ) app->focus_request;
 		app->focus_request = XTK_CTRL_INVALID;
@@ -322,7 +322,7 @@ static FluxRenderCtx app_render_context(FluxApp *app, FluxGfx *gfx, FluxDpi dpi,
 	rc.now                = flux_perf_seconds(now_ticks);
 	rc.dt                 = flux_compute_dt(app->last_frame_ticks, now_ticks);
 	rc.is_dark            = app_theme_is_dark(app->theme);
-	rc.animations_enabled = app->theme ? flux_theme_animations_enabled(app->theme) : flux_animations_enabled();
+	rc.animations_enabled = app->theme ? flux_theme_animated(app->theme) : flux_animations_enabled();
 	return rc;
 }
 
@@ -346,7 +346,7 @@ static void app_sync_tooltip_theme(FluxApp *app, FluxRenderCtx const *rc) {
 
 static void app_sync_auto_tooltip(FluxApp *app) {
 	XentNodeId    node = app->input ? flux_input_focus(app->input) : XENT_NODE_INVALID;
-	FluxNodeData *nd   = node != XENT_NODE_INVALID ? flux_store_find(app_store(app), node) : NULL;
+	FluxNodeRec  *nd   = node != XENT_NODE_INVALID ? flux_store_find(app_store(app), node) : NULL;
 	char          text [64];
 	FluxRect      local     = {0};
 	FluxPlacement placement = FLUX_PLACEMENT_TOP;
@@ -358,7 +358,7 @@ static void app_sync_auto_tooltip(FluxApp *app) {
 		app->auto_tip_open = false;
 		return;
 	}
-	FluxRect r = flux_binding_window_rect(app_ctx(app), app_store(app), node);
+	FluxRect r = flux_binding_windowrect(app_ctx(app), app_store(app), node);
 	if (xent_resolved_dir(app_ctx(app), node) == XENT_DIRECTION_RTL) local.x = r.w - local.x - local.w;
 	float scale = flux_window_dpi(app->window).dpi_x / FLUX_DPI_BASE;
 	POINT pt    = {( LONG ) ((r.x + local.x) * scale), ( LONG ) ((r.y + local.y) * scale)};
@@ -372,9 +372,9 @@ static void app_sync_auto_tooltip(FluxApp *app) {
 static void app_ensure_compose(FluxApp *app, FluxGfx *gfx) {
 	if (app->compose) return;
 	FluxCompositor                *c    = flux_graphics_compositor(gfx);
-	WUC_CompositionGraphicsDevice *gdev = flux_graphics_graphics_device(gfx);
-	WUC_Visual                    *root = flux_graphics_composition_root(gfx);
-	if (c && gdev && root) app->compose = flux_compose_render_create(c, gdev, root, app->engine);
+	WUC_CompositionGraphicsDevice *gdev = flux_graphics_graphicsdevice(gfx);
+	WUC_Visual                    *root = flux_graphics_compositionroot(gfx);
+	if (c && gdev && root) app->compose = flux_compose_rendercreate(c, gdev, root, app->engine);
 }
 
 static void app_render_composition(FluxApp *app, FluxGfx *gfx, FluxDpi dpi) {
@@ -394,10 +394,10 @@ static void app_render_composition(FluxApp *app, FluxGfx *gfx, FluxDpi dpi) {
 	app_sync_tooltip_theme(app, &rc);
 	if (app->auto_tooltip) app_sync_auto_tooltip(app);
 
-	flux_compose_render_frame(app->compose, app_ctx(app), app_store(app), app_root(app), &rc, app_clear_color(app));
+	flux_compose_renderframe(app->compose, app_ctx(app), app_store(app), app_root(app), &rc, app_clear_color(app));
 
 	if (anims_active) flux_app_redraw(app);
-	if (next_redraw > 0.0) flux_window_redraw_after(app->window, next_redraw);
+	if (next_redraw > 0.0) flux_window_redrawafter(app->window, next_redraw);
 }
 
 static uint64_t app_env_hash(FluxApp const *app, FluxDpi dpi, FluxRenderCtx const *rc, FluxSize dips) {
@@ -447,7 +447,7 @@ static void app_render_classic(FluxApp *app, FluxGfx *gfx, FluxDpi dpi) {
 	FluxColor clear    = app_clear_color(app);
 	FluxRect  dirty    = {0};
 	bool      partial
-	  = flux_gfx_has_presented(gfx) && flux_engine_dirty_rect(app->engine, env_hash, dips.w, dips.h, true, &dirty);
+	  = flux_gfx_haspresented(gfx) && flux_engine_dirtyrect(app->engine, env_hash, dips.w, dips.h, true, &dirty);
 
 	flux_gfx_begin(gfx);
 	if (app->xtk_backend) flux_xtk_setrc(app->xtk_backend, &rc);
@@ -457,27 +457,27 @@ static void app_render_classic(FluxApp *app, FluxGfx *gfx, FluxDpi dpi) {
 			D2D1_RECT_F clip = {dirty.x, dirty.y, dirty.x + dirty.w, dirty.y + dirty.h};
 			ID2D1RenderTarget_PushAxisAlignedClip(( ID2D1RenderTarget * ) rc.d2d, &clip, D2D1_ANTIALIAS_MODE_ALIASED);
 			app_clear_clipped_rect(rc.d2d, app->shared_brush, &clip, clear);
-			flux_engine_execute_clipped(app->engine, &rc, &dirty);
-			flux_access_keys_paint(&app->input->access_keys, &info, app->input, &rc);
+			flux_engine_executeclipped(app->engine, &rc, &dirty);
+			flux_accesskeys_paint(&app->input->access_keys, &info, app->input, &rc);
 			ID2D1RenderTarget_PopAxisAlignedClip(( ID2D1RenderTarget * ) rc.d2d);
 		}
 		RECT dirty_px = {
 		  ( LONG ) floorf(dirty.x * scale), ( LONG ) floorf(dirty.y * scale),
 		  ( LONG ) ceilf((dirty.x + dirty.w) * scale), ( LONG ) ceilf((dirty.y + dirty.h) * scale)};
 		flux_gfx_end(gfx);
-		flux_gfx_present_dirty(gfx, kFluxAppPresentUseVsync, &dirty_px);
+		flux_gfx_presentdirty(gfx, kFluxAppPresentUseVsync, &dirty_px);
 	}
 	else {
 		flux_gfx_clear(gfx, clear);
 		flux_engine_execute(app->engine, &rc);
-		flux_access_keys_paint(&app->input->access_keys, &info, app->input, &rc);
+		flux_accesskeys_paint(&app->input->access_keys, &info, app->input, &rc);
 		flux_gfx_end(gfx);
 		flux_gfx_present(gfx, kFluxAppPresentUseVsync);
 	}
-	flux_engine_finish_frame(app->engine, env_hash);
+	flux_engine_finishframe(app->engine, env_hash);
 
 	if (anims_active) flux_app_redraw(app);
-	if (next_redraw > 0.0) flux_window_redraw_after(app->window, next_redraw);
+	if (next_redraw > 0.0) flux_window_redrawafter(app->window, next_redraw);
 }
 
 struct FluxRenderBackend {
@@ -489,7 +489,7 @@ static FluxRenderBackend const  g_backend_d2d         = {"d2d", app_render_class
 static FluxRenderBackend const  g_backend_composition = {"composition", app_render_composition};
 
 static FluxRenderBackend const *app_select_backend(FluxGfx *gfx) {
-	if (!flux_graphics_composition_enabled(gfx)) return &g_backend_d2d;
+	if (!flux_graphics_compositionenabled(gfx)) return &g_backend_d2d;
 	if (GetSystemMetrics(SM_REMOTESESSION)) return &g_backend_d2d;
 	return &g_backend_composition;
 }
@@ -506,13 +506,13 @@ static void app_pump_uia_focus(FluxApp *app) {
 
 static void app_flush_uia_notes(FluxApp *app) {
 	FluxUiaContext info = {app_ctx(app), app_root(app), flux_app_hwnd(app), app_store(app), flux_app_text(app)};
-	flux_uia_watch_flush(&info);
+	flux_uiawatch_flush(&info);
 }
 
 static void app_pump_uia_events(FluxApp *app) {
-	if (!app->uia_watch) app->uia_watch = flux_uia_watch_create();
+	if (!app->uia_watch) app->uia_watch = flux_uiawatch_create();
 	FluxUiaContext info = {app_ctx(app), app_root(app), flux_app_hwnd(app), app_store(app), flux_app_text(app)};
-	flux_uia_watch_pump(app->uia_watch, &info);
+	flux_uiawatch_pump(app->uia_watch, &info);
 }
 
 static void app_render(void *ctx) {
@@ -538,7 +538,7 @@ static void app_render(void *ctx) {
 
 static bool app_update_cursor_and_tooltip(FluxApp *app, float x, float y, bool is_touch) {
 	XentNodeId hovered = flux_input_hover(app->input);
-	int        cursor  = flux_control_cursor_for(app_ctx(app), app_store(app), hovered);
+	int        cursor  = flux_control_cursorfor(app_ctx(app), app_store(app), hovered);
 	int        eff     = is_touch ? FLUX_CURSOR_ARROW : cursor;
 	bool       changed = eff != app->last_cursor;
 	app->last_cursor   = eff;
@@ -550,8 +550,8 @@ static bool app_update_cursor_and_tooltip(FluxApp *app, float x, float y, bool i
 		return changed;
 	}
 
-	FluxNodeData *hover_nd      = (hovered != XENT_NODE_INVALID) ? flux_store_find(app_store(app), hovered) : NULL;
-	FluxRect      screen_bounds = {0};
+	FluxNodeRec *hover_nd      = (hovered != XENT_NODE_INVALID) ? flux_store_find(app_store(app), hovered) : NULL;
+	FluxRect     screen_bounds = {0};
 	if (hovered != XENT_NODE_INVALID) {
 		HWND    hwnd   = flux_window_hwnd(app->window);
 		FluxDpi tdpi   = flux_window_dpi(app->window);
@@ -575,7 +575,7 @@ static bool app_active_menu_visible(FluxApp *app, FluxMenu **out_menu) {
 }
 
 static bool app_pointer_move(FluxApp *app, FluxPointerEvent const *ev, bool is_touch) {
-	bool dirty = flux_input_dispatch_dirty(app->input, app_root(app), ev);
+	bool dirty = flux_input_dispatchdirty(app->input, app_root(app), ev);
 	if (is_touch && app->compose) app_try_interaction_handoff(app, ev);
 	else if (is_touch) app_try_dmanip_handoff(app, ev);
 	if (app_update_cursor_and_tooltip(app, ev->x, ev->y, is_touch)) dirty = true;
@@ -587,7 +587,7 @@ static bool app_lightdismiss_popups(FluxApp *app, FluxPointerEvent const *ev) {
 	if (!flux_popup_lightdismissvisible(hwnd)) return false;
 	FluxHitResult hit = flux_input_hittest(app->input, app_root(app), ev->x, ev->y);
 	if (flux_lift_within(app_ctx(app), app_store(app), hit.node)) return false;
-	if (ev->kind == FLUX_POINTER_DOWN && flux_popup_ownerpress_passes(hwnd, hit.node)) return false;
+	if (ev->kind == FLUX_POINTER_DOWN && flux_popup_ownerpresspasses(hwnd, hit.node)) return false;
 	FluxMenu *menu;
 	if (app_active_menu_visible(app, &menu)) flux_menu_dismissall(menu);
 	flux_popup_dismissowner(hwnd);
@@ -597,29 +597,29 @@ static bool app_lightdismiss_popups(FluxApp *app, FluxPointerEvent const *ev) {
 static bool app_pointer_down(FluxApp *app, FluxPointerEvent const *ev) {
 	if (app->tooltip) flux_tooltip_dismiss(app->tooltip);
 	if (app_lightdismiss_popups(app, ev)) return true;
-	return flux_input_dispatch_dirty(app->input, app_root(app), ev);
+	return flux_input_dispatchdirty(app->input, app_root(app), ev);
 }
 
 static bool app_pointer_wheel(FluxApp *app, FluxPointerEvent const *ev) {
 	if (app_lightdismiss_popups(app, ev)) return true;
-	return flux_input_dispatch_dirty(app->input, app_root(app), ev);
+	return flux_input_dispatchdirty(app->input, app_root(app), ev);
 }
 
 static void app_pointer_hittest(FluxApp *app, FluxPointerEvent const *ev) {
 	XentNodeId target = flux_input_scrollat(app->input, app_root(app), ev->x, ev->y);
 	if (target == XENT_NODE_INVALID) return;
-	if (app->compose && flux_compose_redirect_scroll(app->compose, target, ev->pointer_id)) return;
+	if (app->compose && flux_compose_redirectscroll(app->compose, target, ev->pointer_id)) return;
 	if (app->dmanip) ( void ) flux_dmanip_contact(app_store(app), target, ev->pointer_id);
 }
 
 static bool app_pointer_default(FluxApp *app, FluxPointerEvent const *ev) {
-	return flux_input_dispatch_dirty(app->input, app_root(app), ev);
+	return flux_input_dispatchdirty(app->input, app_root(app), ev);
 }
 
 static bool app_pointer_leave(FluxApp *app, FluxPointerEvent const *ev) {
 	bool had_tip = app->tooltip != NULL;
 	if (app->tooltip) flux_tooltip_dismiss(app->tooltip);
-	bool dirty = flux_input_dispatch_dirty(app->input, app_root(app), ev);
+	bool dirty = flux_input_dispatchdirty(app->input, app_root(app), ev);
 	( void ) had_tip;
 	return dirty;
 }
@@ -692,7 +692,7 @@ static bool app_handle_key_command(FluxApp *app, FluxKey key) {
 	}
 	if (flux_input_keydown(app->input, key)) return true;
 	if (flux_input_buttonkey(app->input, key, true)) return true;
-	if (key == FLUX_KEY_ENTER && flux_input_modal_enter(app->input)) return true;
+	if (key == FLUX_KEY_ENTER && flux_input_modalenter(app->input)) return true;
 	if (app_handle_arrow_key(app, key)) return true;
 	if (app_handle_activation_key(app, key)) return true;
 	if (key != FLUX_KEY_ESCAPE) return false;
@@ -708,10 +708,10 @@ static void app_handle_key_up(FluxApp *app, FluxKey key) {
 static bool app_access_key_event(FluxApp *app, FluxKey key, bool down) {
 	FluxAccessKeys *keys        = &app->input->access_keys;
 	bool            was_visible = keys->visible;
-	bool            handled     = flux_access_keys_key(keys, key, down, app->window->key_repeated);
+	bool            handled     = flux_accesskeys_key(keys, key, down, app->window->key_repeated);
 	if (!was_visible && keys->visible) {
 		FluxUiaContext info = app_access_context(app);
-		flux_access_keys_show(keys, &info, app->input);
+		flux_accesskeys_show(keys, &info, app->input);
 	}
 	if (was_visible || keys->visible) app_access_redraw(app, keys->surface);
 	return handled;
@@ -755,8 +755,8 @@ static bool app_route_key_event(FluxApp *app, FluxKey key, bool down) {
 static void app_dispatch_key(FluxApp *app, FluxKey key, bool down) {
 	if (menu_key_event(flux_app_menu(app), key, down)) return;
 	if (app_route_key_event(app, key, down)) {
-		if (down) flux_window_suppress_char(app->window);
-		else flux_input_cancel_keypress(app->input);
+		if (down) flux_window_suppresschar(app->window);
+		else flux_input_cancelkeypress(app->input);
 		return;
 	}
 	if (down) app_handle_key_command(app, key);
@@ -775,7 +775,7 @@ static void app_key(void *ctx, FluxKey key, bool down) {
 static void app_access_next_scope(FluxApp *app, HWND previous) {
 	FluxUiaContext next = app_access_context(app);
 	if (previous == next.hwnd || next.hwnd == flux_app_hwnd(app)) return;
-	flux_access_keys_show(&app->input->access_keys, &next, app->input);
+	flux_accesskeys_show(&app->input->access_keys, &next, app->input);
 	app_access_redraw(app, next.hwnd);
 }
 
@@ -786,7 +786,7 @@ static bool app_access_char(FluxApp *app, wchar_t ch, bool alt) {
 	bool            was_visible = keys->visible;
 	if (!alt && !was_visible) return false;
 	FluxUiaContext info    = app_access_context(app);
-	bool           handled = flux_access_keys_char(keys, &info, app->input, ch, alt);
+	bool           handled = flux_accesskeys_char(keys, &info, app->input, ch, alt);
 	if (was_visible) app_access_redraw(app, info.hwnd);
 	if (handled && was_visible) app_access_next_scope(app, info.hwnd);
 	return handled;
@@ -816,7 +816,7 @@ static void app_ime_composition(void *ctx, wchar_t const *text, int cursor_pos) 
 
 static void app_cleanup_dmanip_tree(FluxApp *app) {
 	if (app->dmanip && app_ctx(app) && app_store(app) && app_root(app) != XENT_NODE_INVALID)
-		flux_dmanip_cleanup_tree(app_ctx(app), app_store(app), app_root(app));
+		flux_dmanip_cleanuptree(app_ctx(app), app_store(app), app_root(app));
 }
 
 static void app_destroy_scene_runtime(FluxApp *app) {
@@ -832,10 +832,10 @@ static void app_destroy_scene_runtime(FluxApp *app) {
 
 static void app_on_node_removed(void *userdata, XentNodeId id) {
 	FluxApp *app = ( FluxApp * ) userdata;
-	flux_motion_on_node_removed(app_store(app), id);
-	if (app->engine) flux_engine_note_removed(app->engine, id);
+	flux_motion_onnoderemoved(app_store(app), id);
+	if (app->engine) flux_engine_noteremoved(app->engine, id);
 	flux_input_dropnode(app->input, id);
-	if (app->cache) flux_render_cache_remove(app->cache, id);
+	if (app->cache) flux_rcache_remove(app->cache, id);
 }
 
 static bool app_bind_scene_runtime(FluxApp *app) {
@@ -857,7 +857,7 @@ static bool app_bind_scene_runtime(FluxApp *app) {
 	if (app->text) flux_text_register(app->text, ctx);
 
 	flux_store_ondel(store, app_on_node_removed, app);
-	flux_store_setmotion(store, flux_motion_system_create(store, ctx));
+	flux_store_setmotion(store, flux_motion_systemcreate(store, ctx));
 	if (app->tooltip && app->text) flux_tooltip_settext(app->tooltip, app->text);
 	if (app->auto_tooltip && app->text) flux_tooltip_settext(app->auto_tooltip, app->text);
 
@@ -880,7 +880,7 @@ static bool app_replace_scene(FluxApp *app, FluxScene *scene) {
 static FluxWindowCfg app_window_config(FluxAppCfg const *cfg) {
 	FluxWindowCfg wcfg;
 	memset(&wcfg, 0, sizeof(wcfg));
-	wcfg.title     = cfg ? cfg->title : L"Fluxent";
+	wcfg.title     = cfg ? cfg->title : L"FluXent";
 	wcfg.width     = cfg ? cfg->width : FLUX_APP_DEFAULT_WIDTH;
 	wcfg.height    = cfg ? cfg->height : FLUX_APP_DEFAULT_HEIGHT;
 	wcfg.dark_mode = app_mode_dark(cfg ? cfg->theme : FLUX_THEME_SYSTEM);
@@ -900,7 +900,7 @@ static void *app_uia_provider(void *ctx, void *hwnd) {
 	if (!app || !app_ctx(app) || app_root(app) == XENT_NODE_INVALID) return NULL;
 
 	FluxUiaContext info = {app_ctx(app), app_root(app), ( HWND ) hwnd, app_store(app), flux_app_text(app)};
-	return flux_uia_provider_create(&info);
+	return flux_uia_providercreate(&info);
 }
 
 static void app_bind_window_callbacks(FluxApp *app) {
@@ -917,7 +917,7 @@ static void app_bind_window_callbacks(FluxApp *app) {
 }
 
 static void app_create_runtime_services(FluxApp *app, FluxThemeMode mode) {
-	app->cache = flux_render_cache_create(FLUX_APP_RENDER_CACHE_CAPACITY);
+	app->cache = flux_rcache_create(FLUX_APP_RENDER_CACHE_CAPACITY);
 	app->theme = flux_theme_create();
 	if (app->theme) flux_theme_setmode(app->theme, mode);
 	app->tooltip      = flux_tooltip_create(app->window);
@@ -964,13 +964,13 @@ static void app_release_shared_brush(FluxApp *app) {
 }
 
 static void app_destroy_render_state(FluxApp *app) {
-	if (app->compose) flux_compose_render_destroy(app->compose);
+	if (app->compose) flux_compose_renderdestroy(app->compose);
 	app->compose = NULL;
 	app_release_shared_brush(app);
-	if (app->cache) flux_render_cache_destroy(app->cache);
+	if (app->cache) flux_rcache_destroy(app->cache);
 	if (app->theme) flux_theme_destroy(app->theme);
 	if (app->engine) flux_engine_destroy(app->engine);
-	if (app->xtk_backend) flux_xtk_backend_destroy(app->xtk_backend);
+	if (app->xtk_backend) flux_xtk_backenddestroy(app->xtk_backend);
 	app->xtk_backend = NULL;
 	app->host        = NULL;
 	if (app->text) flux_text_destroy(app->text);
@@ -980,7 +980,7 @@ static void app_destroy_input_state(FluxApp *app) {
 	flux_dragdrop_destroy(app->dragdrop);
 	if (app->tooltip) flux_tooltip_destroy(app->tooltip);
 	if (app->auto_tooltip) flux_tooltip_destroy(app->auto_tooltip);
-	flux_uia_watch_destroy(app->uia_watch);
+	flux_uiawatch_destroy(app->uia_watch);
 	if (app->input) flux_input_destroy(app->input);
 }
 

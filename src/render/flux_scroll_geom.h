@@ -68,7 +68,7 @@ static float inline flux_scroll_clampf(float value, float min, float max) {
 	return value;
 }
 
-static float inline flux_scroll_thumb_size(float track_len, float viewport_len, float range) {
+static float inline flux_scroll_thumbsize(float track_len, float viewport_len, float range) {
 	float divisor = viewport_len + range;
 	if (divisor < 1.0f) divisor = 1.0f;
 
@@ -78,7 +78,7 @@ static float inline flux_scroll_thumb_size(float track_len, float viewport_len, 
 	return len;
 }
 
-static float inline flux_scroll_thumb_offset(float track_len, float thumb_len, float range, float value_off) {
+static float inline flux_scroll_thumboffset(float track_len, float thumb_len, float range, float value_off) {
 	float pct = range > 0.0f ? value_off / range : 0.0f;
 	pct       = flux_scroll_clampf(pct, 0.0f, 1.0f);
 	return (track_len - thumb_len) * pct;
@@ -95,7 +95,7 @@ static void inline flux_scroll_span(FluxRect *r, FluxRect const *bar, bool verti
 	r->w = len;
 }
 
-static void inline flux_scroll_bar_parts(
+static void inline flux_scrollbar_parts(
   FluxScrollBarParts *p, FluxRect const *bar, FluxScrollBarModel const *m, float expanded
 ) {
 	bool  vertical  = m->vertical;
@@ -106,8 +106,8 @@ static void inline flux_scroll_bar_parts(
 	if (track_len < 0.0f) track_len = 0.0f;
 
 	float range      = m->maximum - m->minimum;
-	float thumb_len  = flux_scroll_thumb_size(track_len, m->viewport, range);
-	float thumb_off  = flux_scroll_thumb_offset(track_len, thumb_len, range, m->value - m->minimum);
+	float thumb_len  = flux_scroll_thumbsize(track_len, m->viewport, range);
+	float thumb_off  = flux_scroll_thumboffset(track_len, thumb_len, range, m->value - m->minimum);
 	float track_beg  = origin + btn_len;
 	float thumb_beg  = track_beg + thumb_off;
 
@@ -121,7 +121,7 @@ static void inline flux_scroll_bar_parts(
 	flux_scroll_span(&p->large_inc, bar, vertical, thumb_beg + thumb_len, track_len - thumb_off - thumb_len);
 }
 
-static FluxScrollBarModel inline flux_scroll_geom_model(
+static FluxScrollBarModel inline flux_scroll_geommodel(
   float viewport_len, float content_len, float scroll, bool vertical
 ) {
 	float range = content_len - viewport_len;
@@ -129,13 +129,13 @@ static FluxScrollBarModel inline flux_scroll_geom_model(
 	return ( FluxScrollBarModel ) {0.0f, range, scroll, viewport_len, vertical};
 }
 
-static void inline flux_scroll_geom_vertical(
+static void inline flux_scroll_geomvertical(
   FluxScrollBarGeom *g, FluxRect const *bounds, float content_h, float scroll_y, float v_bar_h
 ) {
 	FluxRect           bar   = {bounds->x + bounds->w - g->bar_w, bounds->y, g->bar_w, v_bar_h};
-	FluxScrollBarModel m     = flux_scroll_geom_model(bounds->h, content_h, scroll_y, true);
+	FluxScrollBarModel m     = flux_scroll_geommodel(bounds->h, content_h, scroll_y, true);
 	FluxScrollBarParts parts = {0};
-	flux_scroll_bar_parts(&parts, &bar, &m, g->expanded);
+	flux_scrollbar_parts(&parts, &bar, &m, g->expanded);
 
 	g->v_bar    = parts.bar;
 	g->v_up_btn = parts.dec_btn;
@@ -144,13 +144,13 @@ static void inline flux_scroll_geom_vertical(
 	g->v_thumb  = parts.thumb;
 }
 
-static void inline flux_scroll_geom_horizontal(
+static void inline flux_scroll_geomhorizontal(
   FluxScrollBarGeom *g, FluxRect const *bounds, float content_w, float scroll_x, float h_bar_w
 ) {
 	FluxRect           bar   = {bounds->x, bounds->y + bounds->h - g->bar_w, h_bar_w, g->bar_w};
-	FluxScrollBarModel m     = flux_scroll_geom_model(bounds->w, content_w, scroll_x, false);
+	FluxScrollBarModel m     = flux_scroll_geommodel(bounds->w, content_w, scroll_x, false);
 	FluxScrollBarParts parts = {0};
-	flux_scroll_bar_parts(&parts, &bar, &m, g->expanded);
+	flux_scrollbar_parts(&parts, &bar, &m, g->expanded);
 
 	g->h_bar    = parts.bar;
 	g->h_lf_btn = parts.dec_btn;
@@ -159,7 +159,7 @@ static void inline flux_scroll_geom_horizontal(
 	g->h_thumb  = parts.thumb;
 }
 
-static void inline flux_scroll_geom_compute(FluxScrollBarGeom *g, FluxScrollGeomInput const *input) {
+static void inline flux_scroll_geomcompute(FluxScrollBarGeom *g, FluxScrollGeomInput const *input) {
 	FluxRect const *bounds = input->bounds;
 	memset(g, 0, sizeof(*g));
 	g->expanded   = flux_scroll_clampf(input->expanded, 0.0f, 1.0f);
@@ -169,8 +169,8 @@ static void inline flux_scroll_geom_compute(FluxScrollBarGeom *g, FluxScrollGeom
 
 	float v_bar_h = bounds->h - (g->has_h ? g->bar_w : 0.0f);
 	float h_bar_w = bounds->w - (g->has_v ? g->bar_w : 0.0f);
-	if (g->has_v) flux_scroll_geom_vertical(g, bounds, input->content_h, input->scroll_y, v_bar_h);
-	if (g->has_h) flux_scroll_geom_horizontal(g, bounds, input->content_w, input->scroll_x, h_bar_w);
+	if (g->has_v) flux_scroll_geomvertical(g, bounds, input->content_h, input->scroll_y, v_bar_h);
+	if (g->has_h) flux_scroll_geomhorizontal(g, bounds, input->content_w, input->scroll_x, h_bar_w);
 }
 
 #endif

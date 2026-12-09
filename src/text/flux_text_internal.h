@@ -126,10 +126,10 @@ void                       free_line_metrics(TextLineMetrics *m);
 float                      kept_line_height(TextLineMetrics const *m, uint32_t max_lines);
 void text_configure_layout(FluxText *tr, IDWriteTextLayout *layout, char const *utf8, FluxTextStyle const *style);
 
-void flux_text_caches_release(FluxText *tr);
+void flux_text_cachesrelease(FluxText *tr);
 IDWriteTextFormat *get_or_create_format_ex(FluxText *tr, FluxTextStyle const *s, DWRITE_WORD_WRAPPING wrap);
 IDWriteTextLayout *
 get_or_create_layout_ex(FluxText *tr, TextLayoutRequest const *req, DWRITE_WORD_WRAPPING wrap, int *out_wlen);
-uint32_t flux_text_selection_for_height(FluxTextSelectionQuery const *query, float height, uint32_t *total);
+uint32_t flux_text_selectionforheight(FluxTextSelectionQuery const *query, float height, uint32_t *total);
 
 #endif

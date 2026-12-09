@@ -57,7 +57,7 @@ static float scroll_animated_expansion(FluxRenderCtx const *rc, FluxRenderSnap c
 	if (k > 1.0f) k = 1.0f;
 	a->current  += (target - a->current) * k;
 	bool fading  = scroll_activity_expansion(snap, rc->now) > 0.0f;
-	flux_rec_note_animating(rc, fabsf(target - a->current) > 0.001f || fading);
+	flux_rec_noteanimating(rc, fabsf(target - a->current) > 0.001f || fading);
 	return a->current;
 }
 
@@ -123,10 +123,10 @@ static ScrollOverlayColors scroll_overlay_colors(FluxThemeColors const *t, bool 
 static bool rec_button(ScrollRec const *dc, FluxRect const *r, wchar_t const *glyph, bool hovered, bool pressed) {
 	if (r->w <= 0.5f || r->h <= 0.5f) return true;
 	bool ok = true;
-	if (pressed) ok = flux_rec_fill_rect(dc->b, r, with_alpha_mul(dc->colors.btn_press_bg, dc->expanded));
-	else if (hovered) ok = flux_rec_fill_rect(dc->b, r, with_alpha_mul(dc->colors.btn_hover_bg, dc->expanded));
+	if (pressed) ok = flux_rec_fillrect(dc->b, r, with_alpha_mul(dc->colors.btn_press_bg, dc->expanded));
+	else if (hovered) ok = flux_rec_fillrect(dc->b, r, with_alpha_mul(dc->colors.btn_hover_bg, dc->expanded));
 	FluxColor arrow = pressed ? dc->colors.arrow_press : hovered ? dc->colors.arrow_hover : dc->colors.arrow;
-	return ok && flux_rec_arrow_wc(dc->b, r, glyph, 8.0f, with_alpha_mul(arrow, dc->expanded));
+	return ok && flux_rec_arrowwc(dc->b, r, glyph, 8.0f, with_alpha_mul(arrow, dc->expanded));
 }
 
 static void scroll_apply_mini_padding(FluxRect *thumb, FluxRect const *base, bool vertical, float expanded) {
@@ -170,14 +170,14 @@ static bool rec_thumb(ScrollRec const *dc, FluxRect const *bar, FluxRect const *
 	float thumb_alpha = 0.45f + 0.55f * dc->expanded;
 	if (dc->contrast || drag || hover) thumb_alpha = 1.0f;
 	float radius = (vertical ? thumb.w : thumb.h) * 0.5f;
-	return flux_rec_fill_rounded(dc->b, &thumb, radius, with_alpha_mul(tc, thumb_alpha));
+	return flux_rec_fillrounded(dc->b, &thumb, radius, with_alpha_mul(tc, thumb_alpha));
 }
 
 static bool rec_scroll_track(ScrollRec const *dc, FluxRect const *bar) {
 	if (dc->expanded <= 0.05f) return true;
 	if (dc->contrast)
-		return flux_rec_fill_rounded(dc->b, bar, SCROLL_TRACK_RADIUS, with_alpha_mul(dc->colors.track, dc->expanded));
-	return flux_rec_fill_rect(dc->b, bar, with_alpha_mul(dc->colors.track, dc->expanded * 0.35f));
+		return flux_rec_fillrounded(dc->b, bar, SCROLL_TRACK_RADIUS, with_alpha_mul(dc->colors.track, dc->expanded));
+	return flux_rec_fillrect(dc->b, bar, with_alpha_mul(dc->colors.track, dc->expanded * 0.35f));
 }
 
 static bool rec_vertical(ScrollRec const *dc) {
@@ -200,14 +200,14 @@ static bool rec_horizontal(ScrollRec const *dc) {
 	return ok && rec_thumb(dc, &g->h_bar, &g->h_thumb, 2);
 }
 
-XentDl *flux_scroll_overlay_record(
+XentDl *flux_scroll_overlayrecord(
   FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
 ) {
 	float               expanded = scroll_animated_expansion(rc, snap, bounds);
 	FluxScrollBarGeom   g;
 	FluxScrollGeomInput input
 	  = {bounds, snap->u.scroll.content_w, snap->u.scroll.content_h, snap->u.scroll.x, snap->u.scroll.y, expanded};
-	flux_scroll_geom_compute(&g, &input);
+	flux_scroll_geomcompute(&g, &input);
 	bool show_v = g.has_v && snap->u.scroll.v_vis != FLUX_SCROLL_NEVER;
 	bool show_h = g.has_h && snap->u.scroll.h_vis != FLUX_SCROLL_NEVER;
 	if (!show_v && !show_h) {
@@ -311,19 +311,19 @@ static bool scroll_bar_rec_touch(
 		r.h = FLUX_SCROLLBAR_TOUCH_WIDTH;
 		r.y = bar->y + bar->h - FLUX_SCROLLBAR_TOUCH_WIDTH - FLUX_SCROLLBAR_TOUCH_MARGIN;
 	}
-	return flux_rec_fill_rounded(b, &r, FLUX_SCROLLBAR_TOUCH_WIDTH * 0.5f, thumb);
+	return flux_rec_fillrounded(b, &r, FLUX_SCROLLBAR_TOUCH_WIDTH * 0.5f, thumb);
 }
 
 typedef struct {
-	XentDlBuilder               *b;
-	FluxScrollBarSnapshot const *sb;
-	FluxScrollBarParts const    *parts;
-	ScrollBarPalette             palette;
-	FluxRect                     bar;
-	float                        hover_x, hover_y;
-	bool                         vertical;
-	bool                         contrast;
-	float                        expanded;
+	XentDlBuilder            *b;
+	FluxScrollBarSnap const  *sb;
+	FluxScrollBarParts const *parts;
+	ScrollBarPalette          palette;
+	FluxRect                  bar;
+	float                     hover_x, hover_y;
+	bool                      vertical;
+	bool                      contrast;
+	float                     expanded;
 } ScrollBarRec;
 
 static bool scroll_bar_hovers(ScrollBarRec const *dc, FluxRect const *r) {
@@ -335,7 +335,7 @@ static bool scroll_bar_rec_button(ScrollBarRec const *dc, FluxRect const *r, wch
 	if (r->w <= 0.5f || r->h <= 0.5f) return true;
 	bool      active = pressed || scroll_bar_hovers(dc, r);
 	FluxColor arrow  = active ? dc->palette.arrow_active : dc->palette.arrow;
-	return flux_rec_arrow_wc(dc->b, r, glyph, 8.0f, with_alpha_mul(arrow, dc->expanded));
+	return flux_rec_arrowwc(dc->b, r, glyph, 8.0f, with_alpha_mul(arrow, dc->expanded));
 }
 
 static bool scroll_bar_rec_thumb(ScrollBarRec const *dc) {
@@ -343,15 +343,15 @@ static bool scroll_bar_rec_thumb(ScrollBarRec const *dc) {
 	FluxRect box    = scroll_bar_thumb_box(&dc->bar, &dc->parts->thumb, dc->vertical, dc->expanded);
 	FluxRect visual = scroll_bar_inset(&box, FLUX_SCROLLBAR_THUMB_STROKE * 0.5f);
 	if (visual.w <= 0.0f || visual.h <= 0.0f) return true;
-	return flux_rec_fill_rounded(dc->b, &visual, FLUX_SCROLLBAR_CORNER, dc->palette.thumb);
+	return flux_rec_fillrounded(dc->b, &visual, FLUX_SCROLLBAR_CORNER, dc->palette.thumb);
 }
 
 static bool scroll_bar_rec_mouse(ScrollBarRec const *dc) {
 	bool ok = true;
 	if (dc->expanded > 0.005f) {
 		FluxColor fill = with_alpha_mul(dc->palette.track, dc->expanded);
-		ok             = dc->contrast ? flux_rec_fill_rounded(dc->b, &dc->bar, SCROLL_TRACK_RADIUS, fill)
-		                              : flux_rec_fill_rect(dc->b, &dc->bar, fill);
+		ok             = dc->contrast ? flux_rec_fillrounded(dc->b, &dc->bar, SCROLL_TRACK_RADIUS, fill)
+		                              : flux_rec_fillrect(dc->b, &dc->bar, fill);
 	}
 	wchar_t const *dec = dc->vertical ? L"\xEDDB" : L"\xEDD9";
 	wchar_t const *inc = dc->vertical ? L"\xEDDC" : L"\xEDDA";
@@ -360,13 +360,13 @@ static bool scroll_bar_rec_mouse(ScrollBarRec const *dc) {
 	return ok && scroll_bar_rec_thumb(dc);
 }
 
-bool flux_rec_scrollbar_mouse(
+bool flux_rec_scrollbarmouse(
   XentDlBuilder *b, FluxThemeColors const *t, FluxRect const *bar, FluxScrollBarModel const *model, float hover_x,
   float hover_y, float expanded
 ) {
-	FluxScrollBarParts    parts = {0};
-	FluxScrollBarSnapshot sb    = {0};
-	flux_scroll_bar_parts(&parts, bar, model, 1.0f);
+	FluxScrollBarParts parts = {0};
+	FluxScrollBarSnap  sb    = {0};
+	flux_scrollbar_parts(&parts, bar, model, 1.0f);
 	ScrollBarRec dc = {
 	  .b        = b,
 	  .sb       = &sb,
@@ -382,11 +382,11 @@ bool flux_rec_scrollbar_mouse(
 	return scroll_bar_rec_mouse(&dc);
 }
 
-XentDl *flux_scroll_bar_record(
+XentDl *flux_scrollbar_record(
   FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
 ) {
-	FluxScrollBarSnapshot const *sb = &snap->u.scroll_bar;
-	XentDlBuilder               *b  = xent_dl_begin();
+	FluxScrollBarSnap const *sb = &snap->u.scroll_bar;
+	XentDlBuilder           *b  = xent_dl_begin();
 	if (!b) return NULL;
 	if (sb->indicator_mode == FLUX_SCROLLBAR_INDICATOR_NONE) return xent_dl_end(b);
 
@@ -395,7 +395,7 @@ XentDl *flux_scroll_bar_record(
 	float              expanded = scroll_bar_expansion(rc, snap, state->enabled);
 	FluxScrollBarModel model    = {sb->minimum, sb->maximum, sb->value, sb->viewport, vertical};
 	FluxScrollBarParts parts    = {0};
-	flux_scroll_bar_parts(&parts, bounds, &model, touch ? 0.0f : 1.0f);
+	flux_scrollbar_parts(&parts, bounds, &model, touch ? 0.0f : 1.0f);
 	FluxThemeColors const *t  = flux_rec_theme(rc);
 
 	ScrollBarRec           dc = {

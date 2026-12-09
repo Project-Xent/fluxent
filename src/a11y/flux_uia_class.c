@@ -2,7 +2,7 @@
 #include "a11y/flux_uia_object.h"
 #include "a11y/flux_uia_ids.h"
 #include "controls/flux_module.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 
 #define MUXC L"Microsoft.UI.Xaml.Controls."
 
@@ -109,8 +109,8 @@ static wchar_t const *uia_item_class(FluxControlType owner) {
 static wchar_t const *uia_popup_class(FluxUiaContext const *info, XentNodeId node) {
 	XentNodeId top = node;
 	for (XentNodeId p = node; p != XENT_NODE_INVALID; p = xent_node_parent(info->ctx, p)) top = p;
-	FluxNodeData const *nd    = flux_store_find(info->store, top);
-	FluxControlType     owner = nd && nd->popup ? flux_node_type(info->store, nd->uia_owner) : FLUX_CONTROL_CONTAINER;
+	FluxNodeRec const *nd    = flux_store_find(info->store, top);
+	FluxControlType    owner = nd && nd->popup ? flux_node_type(info->store, nd->uia_owner) : FLUX_CONTROL_CONTAINER;
 	if (owner == FLUX_CONTROL_TIME_PICKER) return L"TimePickerFlyoutPresenter";
 	return owner == FLUX_CONTROL_DATE_PICKER ? L"DatePickerFlyoutPresenter" : NULL;
 }

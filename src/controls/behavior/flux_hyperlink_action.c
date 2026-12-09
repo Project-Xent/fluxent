@@ -4,7 +4,7 @@
 #include <windows.h>
 #include <shellapi.h>
 
-void flux_hyperlink_open_url(char const *url) {
+void flux_hyperlink_openurl(char const *url) {
 	if (!url || !url [0]) return;
 
 	int wlen = MultiByteToWideChar(CP_UTF8, 0, url, -1, NULL, 0);

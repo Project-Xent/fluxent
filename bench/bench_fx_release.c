@@ -169,7 +169,7 @@ static bool warmup(Fixture *fixture) {
 }
 
 static bool measure(Fixture *fixture, Measure *measure) {
-	xtk_alloc_test_reset();
+	xtk_alloc_reset();
 	uint64_t begin = clock_ns();
 	for (uint32_t i = 0; i < MEASURE_ITERATIONS; i++) {
 		xent_profile_reset(flux_app_ctx(fixture->app));
@@ -181,7 +181,7 @@ static bool measure(Fixture *fixture, Measure *measure) {
 		measure->render += flux_engine_ncmd(fixture->engine);
 	}
 	measure->elapsed = clock_ns() - begin;
-	measure->alloc   = xtk_alloc_test_stats();
+	measure->alloc   = xtk_alloc_stats();
 	return measure->visits > 0u && measure->render >= NODE_COUNT * MEASURE_ITERATIONS;
 }
 

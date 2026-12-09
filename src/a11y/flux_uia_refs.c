@@ -41,7 +41,7 @@ void flux_uia_refs_variant(FluxUiaContext const *info, XentNodeId const *nodes, 
 	out->parray = sa;
 }
 
-void flux_uia_refs_prop(FluxUiaContext const *info, XentNodeId node, int slot, XentNodeId extra, VARIANT *out) {
+void flux_uia_refsprop(FluxUiaContext const *info, XentNodeId node, int slot, XentNodeId extra, VARIANT *out) {
 	XentNodeId nodes [REFS_MAX];
 	int        n = 0;
 	if (extra != XENT_NODE_INVALID) nodes [n++] = extra;

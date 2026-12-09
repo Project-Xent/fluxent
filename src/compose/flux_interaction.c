@@ -224,7 +224,7 @@ static HRESULT interaction_reference_props(FluxInteraction *it, WUC_CompositionA
 	return hr;
 }
 
-void flux_interaction_set_manual(FluxInteraction *it, bool manual, float x, float y) {
+void flux_interaction_setmanual(FluxInteraction *it, bool manual, float x, float y) {
 	if (!it || !it->props || (it->manual == manual && it->manual_x == x && it->manual_y == y)) return;
 	it->manual   = manual;
 	it->manual_x = x;
@@ -260,7 +260,7 @@ interaction_start_offset_expr(FluxInteraction *it, WUC_ExpressionAnimation *expr
 	return hr;
 }
 
-HRESULT flux_interaction_bind_offset(FluxInteraction *it, WUC_Visual *target_visual) {
+HRESULT flux_interaction_bindoffset(FluxInteraction *it, WUC_Visual *target_visual) {
 	if (!it || !it->comp || !it->tracker || !target_visual) return E_INVALIDARG;
 
 	WUC_ExpressionAnimation *expr = interaction_make_offset_expr(it);
@@ -271,7 +271,7 @@ HRESULT flux_interaction_bind_offset(FluxInteraction *it, WUC_Visual *target_vis
 	return hr;
 }
 
-void flux_interaction_set_extent(FluxInteraction *it, float max_x, float max_y) {
+void flux_interaction_setextent(FluxInteraction *it, float max_x, float max_y) {
 	if (!it || !it->tracker) return;
 	WFN_Vector_3 lo = {0.0f, 0.0f, 0.0f};
 	WFN_Vector_3 hi = {max_x > 0.0f ? max_x : 0.0f, max_y > 0.0f ? max_y : 0.0f, 0.0f};
@@ -306,7 +306,7 @@ HRESULT flux_interaction_redirectpid(FluxInteraction *it, uint32_t pointer_id) {
 	return hr;
 }
 
-void flux_interaction_scroll_to(FluxInteraction *it, float x, float y) {
+void flux_interaction_scrollto(FluxInteraction *it, float x, float y) {
 	if (!it || !it->tracker) return;
 	WFN_Vector_3 pos = {x, y, 0.0f};
 	int32_t      req = 0;

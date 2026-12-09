@@ -3,20 +3,20 @@
 #endif
 
 #include "controls/factory/flux_factory.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 #include "render/flux_fluent.h"
 #include "runtime/flux_anim_driver.h"
 #include "runtime/flux_str.h"
 
-#include "controls/data/flux_teaching_tip_data.h"
+#include "controls/state/flux_teaching_tip_state.h"
 #include "controls/draw/flux_teachtip_internal.h"
 #include "controls/factory/flux_init_popup.h"
 #include "controls/factory/flux_init_basic.h"
-#include "controls/data/flux_button_data.h"
+#include "controls/state/flux_button_state.h"
 #include "a11y/flux_uia_ids.h"
 #include "controls/flux_module.h"
 #include "popup/flux_popup_tree.h"
-#include "render/flux_render_snapshot.h"
+#include "render/flux_render_snap.h"
 #include "render/flux_icon.h"
 #include "fluxent/flux_host.h"
 #include "fluxent/flux_input.h"
@@ -48,7 +48,7 @@
 #define TIP_CONTRACT_MS  200.0f
 
 typedef struct FluxTipRuntime {
-	FluxTeachingTipData        model;
+	FluxTeachingTipState       model;
 	FluxStore                 *store;
 	XentNodeId                 node;
 	XentNodeId                 target;
@@ -70,7 +70,7 @@ typedef struct FluxTipRuntime {
 	FluxRect                   subtitle_rect;
 	XentNodeId                 surface;
 	XentNodeId                 parts [5];
-	FluxTeachingTipPaintInfo   paint;
+	FluxTeachTipPaint          paint;
 
 	bool                       anim_expand;
 	bool                       anim_contract;
@@ -89,7 +89,7 @@ static void            tip_open(FluxTipRuntime *rt);
 static void            tip_close(FluxTipRuntime *rt, FluxTeachingTipCloseReason reason);
 
 static FluxTipRuntime *tip_runtime(FluxStore *store, XentNodeId id) {
-	FluxNodeData *nd = flux_store_find(store, id);
+	FluxNodeRec *nd = flux_store_find(store, id);
 	if (!nd || nd->component_type != FLUX_CONTROL_TEACHING_TIP || !nd->component_data) return NULL;
 	return ( FluxTipRuntime * ) nd->component_data;
 }
@@ -140,11 +140,11 @@ static float tip_owner_scale(FluxTipRuntime const *rt) {
 	return dpi.dpi_x > 0.0f ? dpi.dpi_x / FLUX_DPI_BASE : 1.0f;
 }
 
-static bool tip_has_action(FluxTeachingTipData const *m) { return m->action_text && m->action_text [0]; }
+static bool tip_has_action(FluxTeachingTipState const *m) { return m->action_text && m->action_text [0]; }
 
-static bool tip_has_close(FluxTeachingTipData const *m) { return m->close_text && m->close_text [0]; }
+static bool tip_has_close(FluxTeachingTipState const *m) { return m->close_text && m->close_text [0]; }
 
-static bool tip_shows_x(FluxTeachingTipData const *m) { return !tip_has_close(m) && !m->light_dismiss; }
+static bool tip_shows_x(FluxTeachingTipState const *m) { return !tip_has_close(m) && !m->light_dismiss; }
 
 static void tip_layout_buttons(FluxTipRuntime *rt, float inner_w, float btn_y) {
 	bool action = tip_has_action(&rt->model);
@@ -166,13 +166,13 @@ static void tip_layout_texts(FluxTipRuntime *rt, float text_w, float title_h, fl
 }
 
 static void tip_layout(FluxTipRuntime *rt) {
-	FluxTeachingTipData const *m       = &rt->model;
-	float                      inner_w = TIP_CARD_W - 2.0f * TIP_PAD;
-	float                      text_w
+	FluxTeachingTipState const *m       = &rt->model;
+	float                       inner_w = TIP_CARD_W - 2.0f * TIP_PAD;
+	float                       text_w
 	  = inner_w - (m->icon_glyph ? TIP_ICON_SIZE + TIP_ICON_GAP : 0.0f) - (tip_shows_x(m) ? TIP_X_RESERVE : 0.0f);
 
-	float title_h    = flux_teachtip_text_height(rt->text, m->title, true, text_w);
-	float subtitle_h = flux_teachtip_text_height(rt->text, m->subtitle, false, text_w);
+	float title_h    = flux_teachtip_textheight(rt->text, m->title, true, text_w);
+	float subtitle_h = flux_teachtip_textheight(rt->text, m->subtitle, false, text_w);
 	float body_h     = flux_maxf(title_h + subtitle_h, m->icon_glyph ? TIP_ICON_SIZE : 0.0f);
 
 	rt->action_rect  = (FluxRect) {0};
@@ -474,18 +474,18 @@ static void               tip_place(FluxTipRuntime *rt, XentNodeId node, FluxRec
 }
 
 static void tip_place_parts(FluxTipRuntime *rt) {
-	FluxTeachingTipData const *m = &rt->model;
-	flux_prop_text_content(rt->store, rt->parts [0], m->title ? m->title : "");
-	flux_prop_text_content(rt->store, rt->parts [1], m->subtitle ? m->subtitle : "");
-	flux_prop_button_label(rt->store, rt->parts [2], m->action_text ? m->action_text : "");
-	flux_prop_button_style(rt->store, rt->parts [2], m->action_accent ? FLUX_BUTTON_ACCENT : FLUX_BUTTON_STANDARD);
-	flux_prop_button_label(rt->store, rt->parts [3], m->close_text ? m->close_text : "");
+	FluxTeachingTipState const *m = &rt->model;
+	flux_prop_textcontent(rt->store, rt->parts [0], m->title ? m->title : "");
+	flux_prop_textcontent(rt->store, rt->parts [1], m->subtitle ? m->subtitle : "");
+	flux_prop_buttonlabel(rt->store, rt->parts [2], m->action_text ? m->action_text : "");
+	flux_prop_buttonstyle(rt->store, rt->parts [2], m->action_accent ? FLUX_BUTTON_ACCENT : FLUX_BUTTON_STANDARD);
+	flux_prop_buttonlabel(rt->store, rt->parts [3], m->close_text ? m->close_text : "");
 	FluxRect const rects [5] = {rt->title_rect, rt->subtitle_rect, rt->action_rect, rt->close_rect, rt->x_rect};
 	for (int i = 0; i < 5; i++) tip_place(rt, rt->parts [i], rects [i]);
 	xent_setpos(rt->ctx, rt->surface, (XentPoint) {0.0f, 0.0f});
 	xent_setsize(rt->ctx, rt->surface, (XentSize) {rt->tip_w, rt->tip_h});
 	xent_layout(rt->ctx, rt->surface, rt->tip_w, rt->tip_h);
-	FluxNodeData *nd = flux_store_find(rt->store, rt->surface);
+	FluxNodeRec *nd = flux_store_find(rt->store, rt->surface);
 	if (nd) nd->uia = m->light_dismiss ? &tip_window_uia : &tip_pane_uia;
 }
 
@@ -493,7 +493,7 @@ static FluxTeachingTipPlacement tip_effective_placement(
   FluxTipRuntime *rt, TipGeom *g, float scale, FluxTeachingTipPlacement preferred, bool targeted
 ) {
 	if (targeted) {
-		FluxRect a = flux_binding_screen_anchor(rt->window, rt->ctx, rt->store, rt->target);
+		FluxRect a = flux_binding_screenanchor(rt->window, rt->ctx, rt->store, rt->target);
 		g->tgt     = (FluxRect) {a.x / scale, a.y / scale, a.w / scale, a.h / scale};
 		return tip_solve(g, preferred);
 	}
@@ -732,7 +732,7 @@ void flux_snap_teachtip(FluxSnapCtx const *ctx) {
 	FluxColor bg = theme->solid_background_tertiary;
 	if (!theme->contrast.active && rt->model.light_dismiss)
 		bg = flux_popup_acrylictint(rt->popup, is_dark ? flux_color_rgb(0x2c, 0x2c, 0x2c) : bg);
-	rt->paint = (FluxTeachingTipPaintInfo) {
+	rt->paint = (FluxTeachTipPaint) {
 	  .model       = &rt->model,
 	  .tip_w       = rt->tip_w,
 	  .tip_h       = rt->tip_h,
@@ -786,7 +786,7 @@ static void tip_init_runtime(FluxTipRuntime *rt, XentNodeId node, FluxTeachingTi
 }
 
 static void tip_uia_close(FluxStore *store, XentNodeId node) {
-	FluxNodeData const *nd = flux_store_find(store, node);
+	FluxNodeRec const *nd = flux_store_find(store, node);
 	if (nd && nd->component_data) tip_close(( FluxTipRuntime * ) nd->component_data, FLUX_TIP_CLOSE_PROGRAMMATIC);
 }
 
@@ -805,8 +805,8 @@ static XentNodeId tip_text_part(FluxTipRuntime *rt, bool title) {
 	XentNodeId n = flux_text_init(&(FluxTextDesc) {
 	  .ctx = rt->ctx, .store = rt->store, .parent = rt->surface, .content = "", .font_size = 14.0f, .text = rt->text});
 	if (n == XENT_NODE_INVALID) return n;
-	flux_prop_text_wrap(rt->store, n, true);
-	flux_prop_text_weight(rt->store, n, title ? FLUX_FONT_SEMI_BOLD : FLUX_FONT_REGULAR);
+	flux_prop_textwrap(rt->store, n, true);
+	flux_prop_textweight(rt->store, n, title ? FLUX_FONT_SEMI_BOLD : FLUX_FONT_REGULAR);
 	return n;
 }
 
@@ -814,11 +814,11 @@ static XentNodeId tip_button_part(FluxTipRuntime *rt, void (*click)(void *), cha
 	XentNodeId n = flux_button_init(&(FluxButtonDesc) {
 	  .ctx = rt->ctx, .store = rt->store, .parent = rt->surface, .on_click = click, .userdata = rt});
 	if (n == XENT_NODE_INVALID || !icon) return n;
-	flux_prop_button_style(rt->store, n, FLUX_BUTTON_SUBTLE);
-	flux_prop_button_icon(rt->store, n, icon);
-	FluxNodeData *nd = flux_store_find(rt->store, n);
+	flux_prop_buttonstyle(rt->store, n, FLUX_BUTTON_SUBTLE);
+	flux_prop_buttonicon(rt->store, n, icon);
+	FluxNodeRec *nd = flux_store_find(rt->store, n);
 	if (nd && nd->component_data) {
-		FluxButtonData *button     = ( FluxButtonData * ) nd->component_data;
+		FluxButtonState *button    = ( FluxButtonState * ) nd->component_data;
 		button->teaching_tip_close = true;
 		button->font_size          = 16.0f / FLUX_BTN_ICON_SIZE_MUL;
 	}
@@ -826,8 +826,8 @@ static XentNodeId tip_button_part(FluxTipRuntime *rt, void (*click)(void *), cha
 }
 
 static bool tip_build_content(FluxTipRuntime *rt) {
-	rt->surface      = flux_factory_create_node(rt->ctx, rt->store, XENT_NODE_INVALID, FLUX_CONTROL_TEACHING_TIP);
-	FluxNodeData *nd = rt->surface ? flux_store_find(rt->store, rt->surface) : NULL;
+	rt->surface     = flux_factory_createnode(rt->ctx, rt->store, XENT_NODE_INVALID, FLUX_CONTROL_TEACHING_TIP);
+	FluxNodeRec *nd = rt->surface ? flux_store_find(rt->store, rt->surface) : NULL;
 	if (!nd) return false;
 	xent_setproto(rt->ctx, rt->surface, XENT_PROTOCOL_ABSOLUTE);
 	nd->component_data           = &rt->model;
@@ -846,10 +846,10 @@ static bool tip_build_content(FluxTipRuntime *rt) {
 XentNodeId flux_teachtip_init(FluxTeachingTipDesc const *info) {
 	if (!info || !info->ctx || !info->store || !info->window) return XENT_NODE_INVALID;
 
-	XentNodeId node = flux_factory_create_node(info->ctx, info->store, info->parent, FLUX_CONTROL_TEACHING_TIP);
+	XentNodeId node = flux_factory_createnode(info->ctx, info->store, info->parent, FLUX_CONTROL_TEACHING_TIP);
 	if (node == XENT_NODE_INVALID) return XENT_NODE_INVALID;
 
-	FluxNodeData   *nd = flux_store_find(info->store, node);
+	FluxNodeRec    *nd = flux_store_find(info->store, node);
 	FluxTipRuntime *rt = nd ? ( FluxTipRuntime * ) calloc(1, sizeof(*rt)) : NULL;
 	if (!nd || !rt) {
 		free(rt);
@@ -874,7 +874,7 @@ XentNodeId flux_teachtip_init(FluxTeachingTipDesc const *info) {
 
 	xent_setpos(info->ctx, node, (XentPoint) {0.0f, 0.0f});
 	xent_setsize(info->ctx, node, (XentSize) {0.0f, 0.0f});
-	xent_set_focusable(info->ctx, node, true);
+	xent_setfocusable(info->ctx, node, true);
 	return node;
 }
 
@@ -896,7 +896,7 @@ void flux_teachtip_hide(FluxStore *store, XentNodeId tip) {
 	if (rt) tip_close(rt, FLUX_TIP_CLOSE_PROGRAMMATIC);
 }
 
-void flux_teachtip_set_target(FluxStore *store, XentNodeId tip, XentNodeId target) {
+void flux_teachtip_settarget(FluxStore *store, XentNodeId tip, XentNodeId target) {
 	FluxTipRuntime *rt = tip_runtime(store, tip);
 	if (!rt) return;
 	rt->target           = target;
@@ -904,14 +904,14 @@ void flux_teachtip_set_target(FluxStore *store, XentNodeId tip, XentNodeId targe
 	if (rt->model.open && tip_position(rt)) tip_repaint_popup(rt);
 }
 
-void flux_teachtip_set_placement(FluxStore *store, XentNodeId tip, FluxTeachingTipPlacement placement) {
+void flux_teachtip_setplacement(FluxStore *store, XentNodeId tip, FluxTeachingTipPlacement placement) {
 	FluxTipRuntime *rt = tip_runtime(store, tip);
 	if (!rt) return;
 	rt->model.preferred = placement;
 	if (rt->model.open && tip_position(rt)) tip_repaint_popup(rt);
 }
 
-void flux_teachtip_set_texts(FluxStore *store, XentNodeId tip, char const *title, char const *subtitle) {
+void flux_teachtip_settexts(FluxStore *store, XentNodeId tip, char const *title, char const *subtitle) {
 	FluxTipRuntime *rt = tip_runtime(store, tip);
 	if (!rt) return;
 	flux_str_replace(&rt->model.title, title);

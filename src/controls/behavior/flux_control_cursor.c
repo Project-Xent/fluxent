@@ -1,20 +1,20 @@
 #include "flux_control_cursor.h"
 #include "controls/behavior/flux_colheader.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 
 #include "controls/textbox/tb_metrics.h"
 #include "render/flux_fluent.h"
-#include "controls/data/flux_component_data.h"
+#include "controls/state/flux_component_state.h"
 #include "fluxent/flux_window.h"
 
 static int text_input_cursor(XentCtx *ctx, FluxStore *store, XentNodeId node) {
-	FluxNodeData *nd = flux_store_find(store, node);
+	FluxNodeRec *nd = flux_store_find(store, node);
 	if (!nd || nd->hover_local_x < 0.0f) return FLUX_CURSOR_IBEAM;
 
 	XentRect rect = {0};
 	xent_layout_rect(ctx, node, &rect);
 
-	FluxTextBoxData *td = ( FluxTextBoxData * ) nd->component_data;
+	FluxTextBoxState *td = ( FluxTextBoxState * ) nd->component_data;
 	if (td && td->combo_editor)
 		return nd->hover_local_x >= rect.w - FLUX_COMBO_GLYPH_COL ? FLUX_CURSOR_ARROW : FLUX_CURSOR_IBEAM;
 	if (!nd->state.focused || !td || !td->content || !td->content [0] || td->readonly) return FLUX_CURSOR_IBEAM;
@@ -25,10 +25,10 @@ static int text_input_cursor(XentCtx *ctx, FluxStore *store, XentNodeId node) {
 }
 
 static int password_cursor(XentCtx *ctx, FluxStore *store, XentNodeId node) {
-	FluxNodeData *nd = flux_store_find(store, node);
+	FluxNodeRec *nd = flux_store_find(store, node);
 	if (!nd || !nd->state.focused) return FLUX_CURSOR_IBEAM;
 
-	FluxPasswordBoxData *pd = ( FluxPasswordBoxData * ) nd->component_data;
+	FluxPasswordBoxState *pd = ( FluxPasswordBoxState * ) nd->component_data;
 	if (!pd || !pd->content || !pd->content [0]) return FLUX_CURSOR_IBEAM;
 
 	XentRect rect = {0};
@@ -37,7 +37,7 @@ static int password_cursor(XentCtx *ctx, FluxStore *store, XentNodeId node) {
 }
 
 static int number_cursor(XentCtx *ctx, FluxStore *store, XentNodeId node) {
-	FluxNodeData *nd = flux_store_find(store, node);
+	FluxNodeRec *nd = flux_store_find(store, node);
 	if (!nd || nd->hover_local_x < 0.0f) return FLUX_CURSOR_IBEAM;
 
 	XentRect rect = {0};
@@ -49,7 +49,7 @@ static int number_cursor(XentCtx *ctx, FluxStore *store, XentNodeId node) {
 
 	if (!nd->state.focused) return FLUX_CURSOR_IBEAM;
 
-	FluxTextBoxData *td = ( FluxTextBoxData * ) nd->component_data;
+	FluxTextBoxState *td = ( FluxTextBoxState * ) nd->component_data;
 	if (!td || !td->content || !td->content [0] || td->readonly) return FLUX_CURSOR_IBEAM;
 
 	float del_start = rect.w - FLUX_NUMBER_BOX_DELETE_BTN_W - spin_w;
@@ -66,7 +66,7 @@ static int default_cursor_for_type(FluxControlType type) {
 	return cursors [type] ? cursors [type] : FLUX_CURSOR_ARROW;
 }
 
-int flux_control_cursor_for(XentCtx *ctx, FluxStore *store, XentNodeId node) {
+int flux_control_cursorfor(XentCtx *ctx, FluxStore *store, XentNodeId node) {
 	if (!ctx || !store || node == XENT_NODE_INVALID) return FLUX_CURSOR_ARROW;
 
 	FluxControlType type = flux_node_type(store, node);

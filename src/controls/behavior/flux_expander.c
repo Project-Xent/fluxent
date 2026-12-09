@@ -1,6 +1,6 @@
 #include "controls/flux_control_uia.h"
 #include "controls/behavior/flux_expander_internal.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 #include "controls/factory/flux_factory.h"
 #include "controls/draw/flux_control_draw.h"
 #include "runtime/flux_anim_driver.h"
@@ -9,7 +9,9 @@
 #include "controls/factory/flux_init_container.h"
 #include "host/flux_prop_apply.h"
 #include "fluxent/flux_host.h"
+#include "fluxent/flux_theme.h"
 #include "fluxent/flux_window.h"
+#include "render/flux_anim.h"
 #include <xtk/xtk_catalog.h>
 
 #include <math.h>
@@ -20,53 +22,60 @@
 #define EXP_EXPAND_MS   333.0f
 #define EXP_COLLAPSE_MS 167.0f
 
-static FluxExpanderData *expander_data(FluxStore *store, XentNodeId id) {
-	FluxNodeData *nd = flux_store_find(store, id);
+static FluxExpanderState *expander_data(FluxStore *store, XentNodeId id) {
+	FluxNodeRec *nd = flux_store_find(store, id);
 	if (!nd) return NULL;
 	if (nd->component_type != FLUX_CONTROL_EXPANDER && nd->component_type != FLUX_CONTROL_EXPANDER_HEADER) return NULL;
-	return ( FluxExpanderData * ) nd->component_data;
+	return ( FluxExpanderState * ) nd->component_data;
 }
 
-XentNodeId flux_expander_focus_header(FluxStore *store, XentNodeId id) {
-	FluxExpanderData *d = expander_data(store, id);
+XentNodeId flux_expander_focusheader(FluxStore *store, XentNodeId id) {
+	FluxExpanderState *d = expander_data(store, id);
 	return d ? d->header : XENT_NODE_INVALID;
 }
 
-static void expander_repaint(FluxExpanderData *d) {
-	HWND h = flux_window_hwnd(d->window);
-	if (h) InvalidateRect(h, NULL, FALSE);
+static void expander_repaint(FluxExpanderState *d) {
+	if (d->window) flux_window_redraw(d->window);
 }
 
 static float expander_clamp01(float v) { return v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v; }
 
-static void  expander_set_translate(FluxExpanderData *d, float dy) {
-	FluxNodeData *nd = flux_store_find(d->store, d->content);
+static void  expander_set_translate(FluxExpanderState *d, float dy) {
+	FluxNodeRec *nd = flux_store_find(d->store, d->content);
 	if (nd) nd->render_translate_y = dy;
 }
 
-static float expander_content_extent(FluxExpanderData const *d) {
+static float expander_content_extent(FluxExpanderState const *d) {
 	XentRect rect = {0};
 	if (xent_layout_rect(d->ctx, d->content, &rect) && rect.h > 0.0f) return rect.h;
 	if (isfinite(d->content_height) && d->content_height > 0.0f) return d->content_height;
 	return FLUX_EXPANDER_MIN_HEIGHT;
 }
 
-static void expander_anim_remove(FluxExpanderData *d) { flux_anim_unregister(d); }
+static void expander_anim_remove(FluxExpanderState *d) { flux_anim_unregister(d); }
 
-static void expander_anim_finish(FluxExpanderData *d) {
-	d->anim_active = false;
+static void expander_anim_finish(FluxExpanderState *d) {
+	d->anim_active  = false;
+	d->anim_started = false;
+	d->shown        = d->anim_to;
 	expander_set_translate(d, 0.0f);
-	if (!d->anim_expanding) xent_node_remove(d->ctx, d->root, d->content);
+	if (!d->anim_expanding) xent_setcollapsed(d->ctx, d->content, true);
 }
 
 static bool expander_step(void *ctx, unsigned long now) {
-	FluxExpanderData *d        = ( FluxExpanderData * ) ctx;
-	float             duration = d->anim_expanding ? EXP_EXPAND_MS : EXP_COLLAPSE_MS;
-	float             elapsed  = ( float ) (( unsigned long ) now - d->anim_start);
-	float             t        = expander_clamp01(elapsed / duration);
-	float             eased    = 1.0f - powf(1.0f - t, 3.0f);
-	float             h        = expander_content_extent(d);
-	expander_set_translate(d, d->anim_expanding ? -(1.0f - eased) * h : -eased * h);
+	FluxExpanderState *d = ( FluxExpanderState * ) ctx;
+	if (!d->anim_started) {
+		d->anim_start   = now;
+		d->anim_started = true;
+	}
+	float duration = d->anim_expanding ? EXP_EXPAND_MS : EXP_COLLAPSE_MS;
+	float elapsed  = ( float ) (( unsigned long ) now - d->anim_start);
+	float t        = expander_clamp01(elapsed / duration);
+	float eased
+	  = d->anim_expanding ? flux_cubic_bezier(t, 0.0f, 0.0f, 0.0f, 1.0f) : flux_cubic_bezier(t, 1.0f, 1.0f, 0.0f, 1.0f);
+	d->shown = d->anim_from + (d->anim_to - d->anim_from) * eased;
+	float h  = expander_content_extent(d);
+	expander_set_translate(d, -(1.0f - d->shown) * h);
 	expander_repaint(d);
 	if (elapsed >= duration) {
 		expander_anim_finish(d);
@@ -75,17 +84,29 @@ static bool expander_step(void *ctx, unsigned long now) {
 	return true;
 }
 
-static void expander_anim_start(FluxExpanderData *d, bool expanding) {
-	if (expanding) xent_node_append(d->ctx, d->root, d->content);
+static void expander_anim_start(FluxExpanderState *d, bool expanding) {
+	if (!flux_animations_enabled() || !d->window) {
+		expander_anim_remove(d);
+		d->anim_active  = false;
+		d->anim_started = false;
+		d->shown        = expanding ? 1.0f : 0.0f;
+		expander_set_translate(d, 0.0f);
+		xent_setcollapsed(d->ctx, d->content, !expanding);
+		expander_repaint(d);
+		return;
+	}
+	xent_setcollapsed(d->ctx, d->content, false);
 	d->anim_active    = true;
 	d->anim_expanding = expanding;
-	d->anim_start     = flux_anim_now();
-	expander_set_translate(d, expanding ? -expander_content_extent(d) : 0.0f);
+	d->anim_started   = false;
+	d->anim_from      = d->shown;
+	d->anim_to        = expanding ? 1.0f : 0.0f;
+	expander_set_translate(d, -(1.0f - d->shown) * expander_content_extent(d));
 	expander_repaint(d);
 	flux_anim_register(d, expander_step);
 }
 
-static void expander_report(FluxExpanderData *d, bool expanded) {
+static void expander_report(FluxExpanderState *d, bool expanded) {
 	XtkHost *host = flux_store_host(d->store);
 	if (host) {
 		XtkEvent event = {
@@ -102,7 +123,7 @@ static void expander_report(FluxExpanderData *d, bool expanded) {
 	if (d->on_toggle) d->on_toggle(d->on_toggle_ctx, expanded);
 }
 
-static void expander_apply_expanded(FluxExpanderData *d, bool expanded, bool report) {
+static void expander_apply_expanded(FluxExpanderState *d, bool expanded, bool report) {
 	if (d->expanded == expanded) return;
 	d->expanded = expanded;
 	xent_sem_setexpanded(d->ctx, d->root, expanded);
@@ -111,16 +132,16 @@ static void expander_apply_expanded(FluxExpanderData *d, bool expanded, bool rep
 }
 
 static void expander_toggle(void *ctx) {
-	FluxExpanderData *d = ( FluxExpanderData * ) ctx;
+	FluxExpanderState *d = ( FluxExpanderState * ) ctx;
 	if (d) expander_apply_expanded(d, !d->expanded, true);
 }
 
 static void expander_destroy(void *component_data) {
-	expander_anim_remove(( FluxExpanderData * ) component_data);
+	expander_anim_remove(( FluxExpanderState * ) component_data);
 	free(component_data);
 }
 
-static void expander_setup_root(FluxExpanderData *d) {
+static void expander_setup_root(FluxExpanderState *d) {
 	xent_setproto(d->ctx, d->root, XENT_PROTOCOL_FLEX);
 	xent_setflexdir(d->ctx, d->root, XENT_FLEX_COLUMN);
 	xent_setitems(d->ctx, d->root, XENT_FLEX_ALIGN_STRETCH);
@@ -129,17 +150,17 @@ static void expander_setup_root(FluxExpanderData *d) {
 	xent_setw(d->ctx, d->root, d->width);
 }
 
-static void expander_setup_header(FluxExpanderData *d) {
+static void expander_setup_header(FluxExpanderState *d) {
 	XentCtx *ctx = d->ctx;
 	xent_setproto(ctx, d->header, XENT_PROTOCOL_FLEX);
 	xent_setflexdir(ctx, d->header, XENT_FLEX_ROW);
 	xent_setitems(ctx, d->header, XENT_FLEX_ALIGN_CENTER);
 	xent_setsize(ctx, d->header, (XentSize) {NAN, FLUX_EXPANDER_MIN_HEIGHT});
 	xent_setp(ctx, d->header, (XentInsets) {FLUX_EXPANDER_HEADER_PAD, 0.0f, FLUX_EXPANDER_CHEVRON_ZONE, 0.0f});
-	xent_set_focusable(ctx, d->header, true);
+	xent_setfocusable(ctx, d->header, true);
 }
 
-static void expander_setup_content(FluxExpanderData *d) {
+static void expander_setup_content(FluxExpanderState *d) {
 	XentCtx *ctx = d->ctx;
 	xent_setproto(ctx, d->content, XENT_PROTOCOL_FLEX);
 	xent_setflexdir(ctx, d->content, XENT_FLEX_COLUMN);
@@ -154,11 +175,11 @@ static void expander_setup_content(FluxExpanderData *d) {
 	);
 }
 
-static FluxExpanderData *
+static FluxExpanderState *
 expander_make_runtime(FluxExpanderDesc const *info, XentNodeId root, XentNodeId header, XentNodeId content) {
-	FluxNodeData     *root_nd = flux_store_find(info->store, root);
-	FluxNodeData     *hdr_nd  = flux_store_find(info->store, header);
-	FluxExpanderData *d       = root_nd ? ( FluxExpanderData * ) calloc(1, sizeof(*d)) : NULL;
+	FluxNodeRec       *root_nd = flux_store_find(info->store, root);
+	FluxNodeRec       *hdr_nd  = flux_store_find(info->store, header);
+	FluxExpanderState *d       = root_nd ? ( FluxExpanderState * ) calloc(1, sizeof(*d)) : NULL;
 	if (!root_nd || !hdr_nd || !d) {
 		free(d);
 		return NULL;
@@ -183,8 +204,8 @@ expander_make_runtime(FluxExpanderDesc const *info, XentNodeId root, XentNodeId 
 	return d;
 }
 
-static void expander_finalize(FluxExpanderData *d, FluxExpanderDesc const *info) {
-	FluxNodeData *content_nd = flux_store_find(info->store, d->content);
+static void expander_finalize(FluxExpanderState *d, FluxExpanderDesc const *info) {
+	FluxNodeRec *content_nd = flux_store_find(info->store, d->content);
 	if (content_nd) content_nd->render_clip_subtree = true;
 
 	if (info->header) {
@@ -192,7 +213,8 @@ static void expander_finalize(FluxExpanderData *d, FluxExpanderDesc const *info)
 		d->header_text  = flux_text_init(&ti);
 		xent_sem_setlabel(info->ctx, d->header, info->header);
 	}
-	if (!info->expanded) xent_node_remove(info->ctx, d->root, d->content);
+	d->shown = info->expanded ? 1.0f : 0.0f;
+	xent_setcollapsed(info->ctx, d->content, !info->expanded);
 	xent_sem_setexpanded(info->ctx, d->root, info->expanded);
 
 	if (info->out_content) *info->out_content = d->content;
@@ -202,13 +224,13 @@ static void expander_finalize(FluxExpanderData *d, FluxExpanderDesc const *info)
 XentNodeId flux_expander_init(FluxExpanderDesc const *info) {
 	if (!info || !info->ctx || !info->store) return XENT_NODE_INVALID;
 
-	XentNodeId root = flux_factory_create_node(info->ctx, info->store, info->parent, FLUX_CONTROL_EXPANDER);
+	XentNodeId root = flux_factory_createnode(info->ctx, info->store, info->parent, FLUX_CONTROL_EXPANDER);
 	if (root == XENT_NODE_INVALID) return XENT_NODE_INVALID;
-	XentNodeId header  = flux_factory_create_node(info->ctx, info->store, root, FLUX_CONTROL_EXPANDER_HEADER);
-	XentNodeId content = flux_factory_create_node(info->ctx, info->store, root, FLUX_CONTROL_EXPANDER_CONTENT);
+	XentNodeId header  = flux_factory_createnode(info->ctx, info->store, root, FLUX_CONTROL_EXPANDER_HEADER);
+	XentNodeId content = flux_factory_createnode(info->ctx, info->store, root, FLUX_CONTROL_EXPANDER_CONTENT);
 	if (header == XENT_NODE_INVALID || content == XENT_NODE_INVALID) return root;
 
-	FluxExpanderData *d = expander_make_runtime(info, root, header, content);
+	FluxExpanderState *d = expander_make_runtime(info, root, header, content);
 	if (!d) return root;
 
 	expander_setup_root(d);
@@ -219,44 +241,54 @@ XentNodeId flux_expander_init(FluxExpanderDesc const *info) {
 }
 
 XentNodeId flux_expbody_node(FluxStore *store, XentNodeId id) {
-	FluxExpanderData *d = expander_data(store, id);
+	FluxExpanderState *d = expander_data(store, id);
 	return d ? d->content : XENT_NODE_INVALID;
 }
 
-void flux_prop_expander_expanded(FluxStore *store, XentNodeId id, XentCtx *ctx, bool expanded) {
+void flux_prop_expanderexpanded(FluxStore *store, XentNodeId id, XentCtx *ctx, bool expanded) {
 	( void ) ctx;
-	FluxExpanderData *d = expander_data(store, id);
+	FluxExpanderState *d = expander_data(store, id);
 	if (d) expander_apply_expanded(d, expanded, false);
 }
 
-void flux_prop_expander_header(FluxStore *store, XentNodeId id, char const *header) {
-	FluxExpanderData *d = expander_data(store, id);
+void flux_prop_expanderheader(FluxStore *store, XentNodeId id, char const *header) {
+	FluxExpanderState *d = expander_data(store, id);
 	if (!d) return;
 	if (d->header_text == XENT_NODE_INVALID) {
 		FluxTextDesc desc = {d->ctx, d->store, d->header, header, 14.0f};
 		d->header_text    = flux_text_init(&desc);
 	}
-	else flux_prop_text_content(store, d->header_text, header);
+	else flux_prop_textcontent(store, d->header_text, header);
 	xent_sem_setlabel(d->ctx, d->header, header);
 }
 
-void flux_prop_expander_width(FluxStore *store, XentNodeId id, float width) {
-	FluxExpanderData *d = expander_data(store, id);
+void flux_prop_expanderwidth(FluxStore *store, XentNodeId id, float width) {
+	FluxExpanderState *d = expander_data(store, id);
 	if (!d) return;
 	d->width = width > 0.0f ? width : NAN;
 	xent_setw(d->ctx, d->root, d->width);
 }
 
-void flux_prop_expander_content_height(FluxStore *store, XentNodeId id, float height) {
-	FluxExpanderData *d = expander_data(store, id);
+void flux_prop_expandercontentheight(FluxStore *store, XentNodeId id, float height) {
+	FluxExpanderState *d = expander_data(store, id);
 	if (!d) return;
 	d->content_height = height > 0.0f ? height : NAN;
 	xent_seth(d->ctx, d->content, d->content_height);
 }
 
-int flux_expander_uia_expand(FluxStore *store, XentNodeId node) {
-	FluxExpanderData *d = expander_data(store, node);
+int flux_expander_uiaexpand(FluxStore *store, XentNodeId node) {
+	FluxExpanderState *d = expander_data(store, node);
 	return d && d->expanded ? 1 : 0;
 }
 
-void flux_expander_uia_toggle(FluxStore *store, XentNodeId node) { expander_toggle(expander_data(store, node)); }
+void     flux_expander_uiatoggle(FluxStore *store, XentNodeId node) { expander_toggle(expander_data(store, node)); }
+
+uint32_t flux_expander_collect(XentCtx *ctx, FluxStore *store, XentNodeId node, FluxNodeRec *nd) {
+	( void ) ctx;
+	( void ) nd;
+	FluxExpanderState *d = expander_data(store, node);
+	if (!d) return 0;
+	float dy = d->anim_active ? -(1.0f - d->shown) * expander_content_extent(d) : 0.0f;
+	expander_set_translate(d, dy);
+	return 0;
+}

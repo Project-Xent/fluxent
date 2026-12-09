@@ -1,5 +1,5 @@
 #include "flux_window_internal.h"
-#include "controls/data/flux_title_bar_data.h"
+#include "controls/state/flux_title_bar_state.h"
 #include "theme/flux_theme_contrast.h"
 #include "fluxent/flux_gfx.h"
 
@@ -134,7 +134,7 @@ void flux_window_setmaxbutton(FluxWindow *win, FluxRect bounds) {
 	if (win) win->title_bar_max = bounds;
 }
 
-bool flux_window_caption_bounds(FluxWindow *win, FluxRect *bounds) {
+bool flux_window_captionbounds(FluxWindow *win, FluxRect *bounds) {
 	win->title_bar_native_buttons = false;
 	if (!win->title_bar_extended || IsIconic(win->hwnd) || !IsWindowVisible(win->hwnd)) return false;
 	RECT    caption = {0}, window = {0};
@@ -178,15 +178,15 @@ void flux_window_settitlebar(FluxWindow *win, FluxRect drag, FluxRect const *pas
 		flux_window_applyframe(win, true);
 }
 
-bool flux_window_is_chromeless(HWND hwnd) {
+bool flux_window_chromeless(HWND hwnd) {
 	LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
 	return (style & WS_POPUP) && !(style & WS_CAPTION);
 }
 
-void flux_window_apply_margins(FluxWindow const *win, bool backdrop_active) {
+void flux_window_applymargins(FluxWindow const *win, bool backdrop_active) {
 	MARGINS m = {0, 0, 0, 0};
 	if (win->title_bar_extended) { m = (MARGINS) {0, 0, 1, 0}; }
-	else if (backdrop_active && flux_window_is_chromeless(win->hwnd)) {
+	else if (backdrop_active && flux_window_chromeless(win->hwnd)) {
 		/* DWM SYSTEMBACKDROP requires sheet-of-glass margins on chromeless popups. */
 		m = (MARGINS) {-1, -1, -1, -1};
 	}
@@ -200,10 +200,10 @@ void flux_window_applyframe(FluxWindow *win, bool deferred) {
 	 * below leaves no room for. Without it, the flyout follows HTMAXBUTTON from the hit test. */
 	LONG_PTR style      = GetWindowLongPtrW(win->hwnd, GWL_STYLE);
 	LONG_PTR next_style = style;
-	if (!flux_window_is_chromeless(win->hwnd) || win->title_bar_extended)
+	if (!flux_window_chromeless(win->hwnd) || win->title_bar_extended)
 		next_style = (win->title_bar_extended ? style & ~WS_SYSMENU : style | WS_SYSMENU) | WS_CAPTION;
 	if (next_style != style) SetWindowLongPtrW(win->hwnd, GWL_STYLE, next_style);
-	flux_window_apply_margins(win, win->config.backdrop != 0);
+	flux_window_applymargins(win, win->config.backdrop != 0);
 	if (deferred) {
 		PostMessageW(win->hwnd, FLUX_WM_APPLY_FRAME, 0, 0);
 		return;
@@ -227,7 +227,7 @@ void flux_window_redraw(FluxWindow *win) {
 	if (win) win->render_requested = true;
 }
 
-void flux_window_redraw_after(FluxWindow *win, double seconds) {
+void flux_window_redrawafter(FluxWindow *win, double seconds) {
 	if (!win || !win->hwnd || seconds <= 0.0) return;
 	UINT      delay = ( UINT ) (seconds * 1000.0 + 0.999);
 	ULONGLONG due   = GetTickCount64() + delay;

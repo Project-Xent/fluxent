@@ -1,6 +1,6 @@
 #include "controls/draw/flux_control_record_internal.h"
 
-#include "controls/data/flux_pager_data.h"
+#include "controls/state/flux_pager_state.h"
 
 #include <stdio.h>
 
@@ -18,7 +18,7 @@ static bool pager_cell_fill(XentDlBuilder *b, FluxRect const *r, FluxThemeColors
 	if (!s.enabled || (!s.hovered && !s.pressed)) return true;
 	FluxColor c = s.pressed ? t->subtle_fill_tertiary : t->subtle_fill_secondary;
 	if (t->contrast.active) c = t->contrast.highlight;
-	return flux_rec_fill_rounded(b, r, FLUX_CORNER_RADIUS, c);
+	return flux_rec_fillrounded(b, r, FLUX_CORNER_RADIUS, c);
 }
 
 static bool rec_pager_nav_glyph(
@@ -26,30 +26,30 @@ static bool rec_pager_nav_glyph(
 ) {
 	if (state == FLUX_PAGER_NAV_INVISIBLE) return true;
 	s.enabled = s.enabled && state == FLUX_PAGER_NAV_ENABLED;
-	return pager_cell_fill(b, r, t, s) && flux_rec_arrow_wc(b, r, glyph, 16.0f, pager_fg(t, s));
+	return pager_cell_fill(b, r, t, s) && flux_rec_arrowwc(b, r, glyph, 16.0f, pager_fg(t, s));
 }
 
 static bool pager_draw_cell(
-  XentDlBuilder *b, FluxRect const *r, FluxPagerElem const *e, FluxPagerSnapshot const *p, PagerInteraction s,
+  XentDlBuilder *b, FluxRect const *r, FluxPagerElem const *e, FluxPagerSnap const *p, PagerInteraction s,
   FluxThemeColors const *t
 ) {
 	if (e->page == FLUX_PAGER_ELLIPSIS_PAGE) {
 		FluxColor ink = t->contrast.active ? t->contrast.button_text : t->text_secondary;
-		return flux_rec_glyph_wc(b, r, L"\xE712", 16.0f, ink);
+		return flux_rec_glyphwc(b, r, L"\xE712", 16.0f, ink);
 	}
 	bool selected = e->page == p->selected + 1;
 	char buf [16];
 	snprintf(buf, sizeof(buf), "%d", e->page);
 	XentTextStyle style = {.font_size = 14.0f, .font_weight = FLUX_FONT_REGULAR, .h_align = 1u, .v_align = 1u};
-	bool          ok    = pager_cell_fill(b, r, t, s) && flux_rec_text_ex(b, r, buf, &style, pager_fg(t, s));
+	bool          ok    = pager_cell_fill(b, r, t, s) && flux_rec_textex(b, r, buf, &style, pager_fg(t, s));
 	if (!ok || !selected) return ok;
 	FluxRect  ind = {r->x, r->y + r->h - 2.0f, r->w, 2.0f};
 	FluxColor ink = t->contrast.active ? t->contrast.button_text : t->accent_default;
-	return flux_rec_fill_rounded(b, &ind, 1.0f, ink);
+	return flux_rec_fillrounded(b, &ind, 1.0f, ink);
 }
 
 static bool pager_draw_elem(
-  XentDlBuilder *b, FluxRect const *r, FluxPagerElem const *e, FluxPagerSnapshot const *p, PagerInteraction s,
+  XentDlBuilder *b, FluxRect const *r, FluxPagerElem const *e, FluxPagerSnap const *p, PagerInteraction s,
   FluxThemeColors const *t
 ) {
 	switch (e->kind) {
@@ -62,15 +62,15 @@ static bool pager_draw_elem(
 	}
 }
 
-bool flux_rec_build_pager(
+bool flux_rec_buildpager(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds,
   FluxControlState const *state
 ) {
-	FluxThemeColors const   *t = flux_rec_theme(rc);
-	FluxPagerSnapshot const *p = &snap->u.pager;
-	FluxPagerElem            elems [FLUX_PAGER_MAX_CELLS + 4];
-	float                    tw = 0.0f;
-	int                      n  = flux_pager_layout(
+	FluxThemeColors const *t = flux_rec_theme(rc);
+	FluxPagerSnap const   *p = &snap->u.pager;
+	FluxPagerElem          elems [FLUX_PAGER_MAX_CELLS + 4];
+	float                  tw = 0.0f;
+	int                    n  = flux_pager_layout(
 	  p->display_mode, p->first_state, p->prev_state, p->next_state, p->last_state, p->cells, p->cell_count, p->box_w,
 	  elems, &tw, rc ? rc->text : NULL
 	);
@@ -82,7 +82,7 @@ bool flux_rec_build_pager(
 		PagerInteraction     s = {state->enabled != 0, hx >= e->x && hx < e->x + e->w, i == p->pressed_elem};
 		if (!pager_draw_elem(b, &r, e, p, s, t)) return false;
 		bool focus = e->kind == p->focus_kind && (e->kind != FLUX_PAGER_EL_CELL || e->page == p->focus_page);
-		if (s.enabled && focus && !flux_rec_focus_rect(b, t, &r, FLUX_CORNER_RADIUS)) return false;
+		if (s.enabled && focus && !flux_rec_focusrect(b, t, &r, FLUX_CORNER_RADIUS)) return false;
 	}
 	return true;
 }
@@ -110,28 +110,28 @@ pips_draw_dot(XentDlBuilder *b, FluxThemeColors const *t, FluxRect const *slot, 
 	bool hot = s.enabled && (selected || s.hovered || s.pressed);
 	if (t->contrast.active) {
 		FluxColor fill = hot ? t->contrast.highlight : t->contrast.button_face;
-		if (!flux_rec_fill_rounded(b, slot, FLUX_CORNER_RADIUS, fill)) return false;
+		if (!flux_rec_fillrounded(b, slot, FLUX_CORNER_RADIUS, fill)) return false;
 	}
 	float size = !s.pressed && (selected || s.hovered) ? 6.0f : 4.0f;
-	return flux_rec_glyph_wc(b, slot, L"\xEA3B", size, pips_ink(t, s, selected));
+	return flux_rec_glyphwc(b, slot, L"\xEA3B", size, pips_ink(t, s, selected));
 }
 
 static bool pips_draw_caret(
   XentDlBuilder *b, FluxThemeColors const *t, FluxRect const *r, wchar_t const *glyph, PagerInteraction s
 ) {
 	float size = s.enabled && s.pressed ? 7.0f : 8.0f;
-	if (!t->contrast.active) return flux_rec_arrow_wc(b, r, glyph, size, pips_ink(t, s, false));
+	if (!t->contrast.active) return flux_rec_arrowwc(b, r, glyph, size, pips_ink(t, s, false));
 	FluxContrastColors const *p      = &t->contrast;
 	bool                      hot    = s.enabled && (s.hovered || s.pressed);
 	FluxColor                 stroke = hot ? p->highlight : p->button_face;
 	FluxColor                 fg     = s.enabled ? (hot ? p->highlight : p->button_text) : p->gray_text;
-	return flux_rec_fill_rounded(b, r, FLUX_CORNER_RADIUS, p->button_face)
-	    && flux_rec_stroke_rounded(b, r, FLUX_CORNER_RADIUS - 0.5f, stroke, 1.0f)
-	    && flux_rec_arrow_wc(b, r, glyph, size, fg);
+	return flux_rec_fillrounded(b, r, FLUX_CORNER_RADIUS, p->button_face)
+	    && flux_rec_strokerounded(b, r, FLUX_CORNER_RADIUS - 0.5f, stroke, 1.0f)
+	    && flux_rec_arrowwc(b, r, glyph, size, fg);
 }
 
 static bool pips_draw_strip(
-  XentDlBuilder *b, FluxThemeColors const *t, FluxPipsSnapshot const *p, FluxRect const *bounds,
+  XentDlBuilder *b, FluxThemeColors const *t, FluxPipsSnap const *p, FluxRect const *bounds,
   FluxControlState const *state, float hit
 ) {
 	float start = p->nav_vis != 0 ? PIP_NAV : 0.0f;
@@ -148,7 +148,7 @@ static bool pips_draw_strip(
 }
 
 static bool pips_draw_nav(
-  XentDlBuilder *b, FluxThemeColors const *t, FluxPipsSnapshot const *p, FluxRect const *bounds, bool enabled, float hit
+  XentDlBuilder *b, FluxThemeColors const *t, FluxPipsSnap const *p, FluxRect const *bounds, bool enabled, float hit
 ) {
 	float            end     = PIP_NAV + ( float ) p->visible * PIP_CROSS;
 	FluxRect         prev    = pips_slot(p->vertical, bounds, 0.0f, PIP_NAV);
@@ -165,20 +165,19 @@ static bool pips_draw_nav(
 	return (!next_en && p->nav_vis != 1) || pips_draw_caret(b, t, &next, p->vertical ? L"\xEDDC" : L"\xEDDA", ns);
 }
 
-static bool
-pips_draw_focus(XentDlBuilder *b, FluxThemeColors const *t, FluxPipsSnapshot const *p, FluxRect const *bounds) {
+static bool pips_draw_focus(XentDlBuilder *b, FluxThemeColors const *t, FluxPipsSnap const *p, FluxRect const *bounds) {
 	int index = p->selected - p->window_start;
 	if (index < 0 || index >= p->visible) return true;
 	float    start = p->nav_vis != 0 ? PIP_NAV : 0.0f;
 	FluxRect slot  = pips_slot(p->vertical, bounds, start + ( float ) index * PIP_CROSS, PIP_CROSS);
-	return flux_rec_focus_rect(b, t, &slot, FLUX_CORNER_RADIUS);
+	return flux_rec_focusrect(b, t, &slot, FLUX_CORNER_RADIUS);
 }
 
-bool flux_rec_build_pips(
+bool flux_rec_buildpips(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds,
   FluxControlState const *state
 ) {
-	FluxPipsSnapshot const *p = &snap->u.pips;
+	FluxPipsSnap const *p = &snap->u.pips;
 	if (p->visible <= 0) return true;
 	FluxThemeColors const *t        = flux_rec_theme(rc);
 	bool                   hovering = snap->hover_local_x >= 0.0f;

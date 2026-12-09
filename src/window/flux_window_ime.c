@@ -125,7 +125,7 @@ static bool window_on_ime_composition(FluxWindow *win, HWND hwnd, LPARAM lp) {
 	return handled;
 }
 
-bool flux_window_ime_message(FluxWindow *win, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, LRESULT *result) {
+bool flux_window_imemessage(FluxWindow *win, HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, LRESULT *result) {
 	switch (msg) {
 	case WM_IME_STARTCOMPOSITION : {
 		HIMC hImc = ImmGetContext(hwnd);

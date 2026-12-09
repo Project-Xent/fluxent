@@ -6,6 +6,15 @@ if is_plat("mingw") and is_mode("release") then
     set_symbols("none")
 end
 set_warnings("all")
+if is_plat("mingw") then
+    add_cflags("-Wno-unused-command-line-argument")
+    if os.getenv("XENT_SYSO") == "1" then
+        add_cflags("-fno-unwind-tables", "-fno-asynchronous-unwind-tables", { force = true })
+        if is_arch("arm64") then
+            add_cflags("-fno-jump-tables", "-Xclang", "-mcmodel=large", { force = true })
+        end
+    end
+end
 set_runtimes("MT")
 
 if is_mode("release") then
@@ -72,6 +81,7 @@ target("fluxent")
         "src/controls/behavior/*.c",
         "src/controls/draw/*.c",
         "src/controls/factory/*.c",
+        "src/controls/shape/*.c",
         "src/controls/textbox/*.c",
         "src/bridge/*.c",
         "src/host/*.c",

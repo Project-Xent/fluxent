@@ -13,19 +13,19 @@ FluxInteraction               *flux_interaction_create(FluxCompositor *c, WUC_Vi
 
 void                           flux_interaction_destroy(FluxInteraction *it);
 
-HRESULT                        flux_interaction_bind_offset(FluxInteraction *it, WUC_Visual *target_visual);
+HRESULT                        flux_interaction_bindoffset(FluxInteraction *it, WUC_Visual *target_visual);
 
-void                           flux_interaction_set_extent(FluxInteraction *it, float max_x, float max_y);
+void                           flux_interaction_setextent(FluxInteraction *it, float max_x, float max_y);
 
 HRESULT                        flux_interaction_redirect(FluxInteraction *it, void *pointer_point);
 
 HRESULT                        flux_interaction_redirectpid(FluxInteraction *it, uint32_t pointer_id);
 
-void                           flux_interaction_scroll_to(FluxInteraction *it, float x, float y);
+void                           flux_interaction_scrollto(FluxInteraction *it, float x, float y);
 
 bool                           flux_interaction_active(FluxInteraction const *it);
 
-void                           flux_interaction_set_manual(FluxInteraction *it, bool manual, float x, float y);
+void                           flux_interaction_setmanual(FluxInteraction *it, bool manual, float x, float y);
 
 bool                           flux_interaction_poll(FluxInteraction *it, float *out_x, float *out_y);
 

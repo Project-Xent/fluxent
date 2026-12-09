@@ -1,5 +1,5 @@
 #include "fluxent/flux_node_store.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 #include "controls/flux_module.h"
 #include "runtime/flux_str.h"
 #include "a11y/flux_uia_app.h"
@@ -13,9 +13,9 @@
 #define FLUX_NS_DELETED  2
 
 typedef struct FluxNodeSlot {
-	uint8_t      tag;
-	XentNodeId   key;
-	FluxNodeData data;
+	uint8_t     tag;
+	XentNodeId  key;
+	FluxNodeRec data;
 } FluxNodeSlot;
 
 struct FluxStore {
@@ -100,7 +100,7 @@ static bool ns_prepare_insert(FluxStore *store) {
 	return true;
 }
 
-static void node_data_clear_display_list(FluxNodeData *d) {
+static void node_data_clear_display_list(FluxNodeRec *d) {
 	if (!d) return;
 	if (d->display_list_owned && d->display_list) xent_dl_free(( XentDl * ) d->display_list);
 	d->display_list       = NULL;
@@ -111,20 +111,20 @@ static void node_data_clear_display_list(FluxNodeData *d) {
 	d->dl_dynamic         = 0u;
 }
 
-static void node_data_destroy_component(FluxNodeData *d) {
+static void node_data_destroy_component(FluxNodeRec *d) {
 	if (!d) return;
 
 	flux_str_free(d->tooltip_text);
 	flux_str_free(d->drag_text);
 	flux_str_free(d->drag_files);
-	flux_uia_props_free(d->a11y);
+	flux_uia_propsfree(d->a11y);
 	d->a11y         = NULL;
 	d->tooltip_text = NULL;
 	d->drag_text    = NULL;
 	d->drag_files   = NULL;
 	node_data_clear_display_list(d);
 	if (d->motion) {
-		flux_motion_state_free(d->motion);
+		flux_motion_statefree(d->motion);
 		d->motion = NULL;
 	}
 
@@ -148,7 +148,7 @@ static FluxNodeSlot *ns_find(FluxStore *store, XentNodeId id) {
 	}
 }
 
-static void node_data_init(FluxNodeData *d, XentNodeId id) {
+static void node_data_init(FluxNodeRec *d, XentNodeId id) {
 	memset(d, 0, sizeof(*d));
 	d->node_id         = id;
 	d->visuals.opacity = 1.0f;
@@ -179,7 +179,7 @@ static FluxNodeSlot *ns_find_insert_slot(FluxStore *store, XentNodeId id, bool *
 	}
 }
 
-static FluxNodeData *ns_occupy_slot(FluxStore *store, FluxNodeSlot *slot, XentNodeId id, bool was_tombstone) {
+static FluxNodeRec *ns_occupy_slot(FluxStore *store, FluxNodeSlot *slot, XentNodeId id, bool was_tombstone) {
 	slot->tag = FLUX_NS_OCCUPIED;
 	slot->key = id;
 	node_data_init(&slot->data, id);
@@ -207,7 +207,7 @@ FluxStore *flux_store_create(uint32_t initial_capacity) {
 void flux_store_destroy(FluxStore *store) {
 	if (!store) return;
 	if (store->motion) {
-		flux_motion_system_destroy(store->motion);
+		flux_motion_systemdestroy(store->motion);
 		store->motion = NULL;
 	}
 	if (store->ctx && store->observer != XENT_NODE_OBSERVER_INVALID) xent_node_delobs(store->ctx, store->observer);
@@ -222,13 +222,13 @@ void flux_store_destroy(FluxStore *store) {
 	free(store);
 }
 
-FluxNodeData *flux_store_find(FluxStore *store, XentNodeId id) {
+FluxNodeRec *flux_store_find(FluxStore *store, XentNodeId id) {
 	if (!store || id == XENT_NODE_INVALID) return NULL;
 	FluxNodeSlot *s = ns_find(store, id);
 	return s ? &s->data : NULL;
 }
 
-FluxNodeData *flux_store_ensure(FluxStore *store, XentNodeId id) {
+FluxNodeRec *flux_store_ensure(FluxStore *store, XentNodeId id) {
 	if (!store || id == XENT_NODE_INVALID) return NULL;
 	if (!store->ctx || !xent_node_valid(store->ctx, id)) return NULL;
 
@@ -296,7 +296,7 @@ XentNodeId flux_store_lifted(FluxStore const *store, uint32_t i) {
 	return store && i < store->nlifted ? store->lifted [i] : XENT_NODE_INVALID;
 }
 
-void flux_store_track_frame(FluxStore *store, XentNodeId node, FluxControlType type) {
+void flux_store_trackframe(FluxStore *store, XentNodeId node, FluxControlType type) {
 	if (!store || node == XENT_NODE_INVALID) return;
 	FluxControlModule const *m         = flux_module_get(type);
 	bool                     has_frame = (m && m->tree && m->tree->frame != NULL) || type == FLUX_CONTROL_FRAME;
@@ -319,19 +319,19 @@ static void              ns_on_node_lifecycle(XentCtx *ctx, XentNodeEvent const 
 	FluxStore *store = ( FluxStore * ) userdata;
 	switch (lifecycle->event) {
 	case XENT_NODE_EVENT_DESTROY :
-		flux_uia_mark_dirty(store, lifecycle->node, FLUX_UIA_DIRTY_TREE);
-		flux_uia_mark_dirty(store, lifecycle->old_parent, FLUX_UIA_DIRTY_TREE);
+		flux_uia_markdirty(store, lifecycle->node, FLUX_UIA_DIRTY_TREE);
+		flux_uia_markdirty(store, lifecycle->old_parent, FLUX_UIA_DIRTY_TREE);
 		if (store->removed_fn) store->removed_fn(store->removed_userdata, lifecycle->node);
 		flux_store_del(store, lifecycle->node);
 		break;
 	case XENT_NODE_EVENT_REPARENT :
-		flux_uia_mark_dirty(store, lifecycle->node, FLUX_UIA_DIRTY_TREE);
-		flux_uia_mark_dirty(store, lifecycle->old_parent, FLUX_UIA_DIRTY_TREE);
-		flux_uia_mark_dirty(store, lifecycle->new_parent, FLUX_UIA_DIRTY_TREE);
+		flux_uia_markdirty(store, lifecycle->node, FLUX_UIA_DIRTY_TREE);
+		flux_uia_markdirty(store, lifecycle->old_parent, FLUX_UIA_DIRTY_TREE);
+		flux_uia_markdirty(store, lifecycle->new_parent, FLUX_UIA_DIRTY_TREE);
 		break;
 	case XENT_NODE_EVENT_COLLAPSED :
-		flux_uia_mark_dirty(store, lifecycle->node, FLUX_UIA_DIRTY_TREE);
-		flux_uia_mark_dirty(store, xent_node_parent(ctx, lifecycle->node), FLUX_UIA_DIRTY_TREE);
+		flux_uia_markdirty(store, lifecycle->node, FLUX_UIA_DIRTY_TREE);
+		flux_uia_markdirty(store, xent_node_parent(ctx, lifecycle->node), FLUX_UIA_DIRTY_TREE);
 		break;
 	}
 }
@@ -387,7 +387,7 @@ void              flux_tree_drop(FluxStore *store, XentNodeId node) {
 XentCtx *flux_store_ctx(FluxStore const *store) { return store ? store->ctx : NULL; }
 
 void     flux_node_setdl(FluxStore *store, XentNodeId node, XentDl const *list) {
-	FluxNodeData *nd = flux_store_ensure(store, node);
+	FluxNodeRec *nd = flux_store_ensure(store, node);
 	if (!nd) return;
 	node_data_clear_display_list(nd);
 	nd->display_list       = list;
@@ -395,7 +395,7 @@ void     flux_node_setdl(FluxStore *store, XentNodeId node, XentDl const *list) 
 }
 
 void flux_node_adoptdl(FluxStore *store, XentNodeId node, XentDl *list) {
-	FluxNodeData *nd = flux_store_ensure(store, node);
+	FluxNodeRec *nd = flux_store_ensure(store, node);
 	if (!nd) {
 		xent_dl_free(list);
 		return;
@@ -406,7 +406,7 @@ void flux_node_adoptdl(FluxStore *store, XentNodeId node, XentDl *list) {
 }
 
 XentDl const *flux_node_dl(FluxStore const *store, XentNodeId node) {
-	FluxNodeData *nd = flux_store_find(( FluxStore * ) store, node);
+	FluxNodeRec *nd = flux_store_find(( FluxStore * ) store, node);
 	return nd ? nd->display_list : NULL;
 }
 
@@ -428,14 +428,14 @@ static FluxUiaNote *note_push(FluxStore *store) {
 
 void flux_uia_note(FluxStore *store, XentNodeId node, int sub, int event) {
 	FluxUiaNote *n = node != XENT_NODE_INVALID ? note_push(store) : NULL;
-	if (node != XENT_NODE_INVALID) flux_uia_mark_dirty(store, node, FLUX_UIA_DIRTY_PROPS | FLUX_UIA_DIRTY_PATTERN);
+	if (node != XENT_NODE_INVALID) flux_uia_markdirty(store, node, FLUX_UIA_DIRTY_PROPS | FLUX_UIA_DIRTY_PATTERN);
 	if (!n) return;
 	n->node  = node;
 	n->sub   = sub;
 	n->event = event;
 }
 
-void flux_uia_retarget_notes(FluxStore *store, XentNodeId from, XentNodeId to) {
+void flux_uia_retargetnotes(FluxStore *store, XentNodeId from, XentNodeId to) {
 	if (!store || from == XENT_NODE_INVALID || to == XENT_NODE_INVALID) return;
 	for (uint32_t i = 0; i < store->nnotes; i++)
 		if (store->notes [i].node == from) store->notes [i].node = to;
@@ -443,7 +443,7 @@ void flux_uia_retarget_notes(FluxStore *store, XentNodeId from, XentNodeId to) {
 
 void flux_uia_noteprop(FluxStore *store, XentNodeId node, int property, double old_v, double new_v) {
 	FluxUiaNote *n = node != XENT_NODE_INVALID ? note_push(store) : NULL;
-	if (node != XENT_NODE_INVALID) flux_uia_mark_dirty(store, node, FLUX_UIA_DIRTY_PROPS | FLUX_UIA_DIRTY_PATTERN);
+	if (node != XENT_NODE_INVALID) flux_uia_markdirty(store, node, FLUX_UIA_DIRTY_PROPS | FLUX_UIA_DIRTY_PATTERN);
 	if (!n) return;
 	*n = (FluxUiaNote) {.node = node, .sub = -1, .event = -property, .old_v = old_v, .new_v = new_v};
 }
@@ -481,7 +481,7 @@ static bool uia_dirty_grow(FluxStore *store) {
 	return true;
 }
 
-void flux_uia_mark_dirty(FluxStore *store, XentNodeId node, uint8_t flags) {
+void flux_uia_markdirty(FluxStore *store, XentNodeId node, uint8_t flags) {
 	if (!store || node == XENT_NODE_INVALID || !flags || store->uia_dirty_all) return;
 	if ((store->uia_dirty_count + 1u) * 2u > store->uia_dirty_cap && !uia_dirty_grow(store)) return;
 	uint32_t idx = uia_dirty_slot_find(store->uia_dirty, store->uia_dirty_cap, node);
@@ -492,11 +492,11 @@ void flux_uia_mark_dirty(FluxStore *store, XentNodeId node, uint8_t flags) {
 	store->uia_dirty [idx].flags |= flags;
 }
 
-void flux_uia_mark_all_dirty(FluxStore *store) {
+void flux_uia_markalldirty(FluxStore *store) {
 	if (store) store->uia_dirty_all = true;
 }
 
-void flux_uia_clear_dirty(FluxStore *store) {
+void flux_uia_cleardirty(FluxStore *store) {
 	if (!store) return;
 	if (store->uia_dirty && store->uia_dirty_count > 0u)
 		memset(store->uia_dirty, 0, sizeof(FluxUiaDirtyItem) * store->uia_dirty_cap);
@@ -514,22 +514,22 @@ static bool uia_dirty_reserve(FluxUiaDirtyItem **out_buf, uint32_t *out_cap, uin
 	return true;
 }
 
-uint32_t flux_uia_drain_dirty(FluxStore *store, FluxUiaDirtyItem **out_buf, uint32_t *out_cap, bool *out_all) {
+uint32_t flux_uia_draindirty(FluxStore *store, FluxUiaDirtyItem **out_buf, uint32_t *out_cap, bool *out_all) {
 	if (!store || !out_all) return 0u;
 	*out_all = store->uia_dirty_all;
 	if (store->uia_dirty_all || store->uia_dirty_count == 0u || !out_buf || !out_cap) {
-		flux_uia_clear_dirty(store);
+		flux_uia_cleardirty(store);
 		return 0u;
 	}
 	if (!uia_dirty_reserve(out_buf, out_cap, store->uia_dirty_count)) {
-		flux_uia_clear_dirty(store);
+		flux_uia_cleardirty(store);
 		*out_all = true;
 		return 0u;
 	}
 	uint32_t n = 0u;
 	for (uint32_t i = 0u; i < store->uia_dirty_cap; i++)
 		if (store->uia_dirty [i].node != XENT_NODE_INVALID) (*out_buf) [n++] = store->uia_dirty [i];
-	flux_uia_clear_dirty(store);
+	flux_uia_cleardirty(store);
 	return n;
 }
 

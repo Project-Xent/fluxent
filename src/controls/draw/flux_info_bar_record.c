@@ -60,7 +60,7 @@ static float ib_draw_run(
 	FluxRect      r = {x, top, avail, flux_maxf(20.0f, tr ? flux_text_measure(tr, text, &ms, avail).h : 20.0f)};
 	XentTextStyle style
 	  = {.font_size = IB_TEXT_FONT, .font_weight = weight, .h_align = 0u, .v_align = 0u, .flags = XENT_DL_TEXT_WRAP};
-	if (!flux_rec_text_ex(b, &r, text, &style, color)) return x;
+	if (!flux_rec_textex(b, &r, text, &style, color)) return x;
 	return x + w;
 }
 
@@ -68,10 +68,10 @@ static bool ib_draw_close_contrast(
   XentDlBuilder *b, FluxRect const *box, FluxControlState const *state, bool over, FluxThemeColors const *t
 ) {
 	FluxContrastColors const *p = &t->contrast;
-	if (over && !flux_rec_fill_rounded(b, box, FLUX_CORNER_RADIUS, p->highlight)) return false;
+	if (over && !flux_rec_fillrounded(b, box, FLUX_CORNER_RADIUS, p->highlight)) return false;
 	FluxColor color = over ? p->highlight_text : state->enabled ? p->button_text : p->gray_text;
-	if (!flux_rec_glyph_wc(b, box, IB_CLOSE_GLYPH, IB_CLOSE_FONT, color)) return false;
-	return !state->focused || !state->enabled || flux_rec_focus_rect(b, t, box, FLUX_CORNER_RADIUS);
+	if (!flux_rec_glyphwc(b, box, IB_CLOSE_GLYPH, IB_CLOSE_FONT, color)) return false;
+	return !state->focused || !state->enabled || flux_rec_focusrect(b, t, box, FLUX_CORNER_RADIUS);
 }
 
 static bool ib_draw_close(
@@ -82,10 +82,10 @@ static bool ib_draw_close(
 	bool over = state->enabled && state->hovered && hover_local_x >= box.x - sb->x;
 	if (t->contrast.active) return ib_draw_close_contrast(b, &box, state, over, t);
 	bool ok = true;
-	if (over && state->pressed) ok = flux_rec_fill_rounded(b, &box, FLUX_CORNER_RADIUS, t->ctrl_alt_fill_tertiary);
-	else if (over) ok = flux_rec_fill_rounded(b, &box, FLUX_CORNER_RADIUS, t->ctrl_alt_fill_secondary);
-	if (ok) ok = flux_rec_glyph_wc(b, &box, IB_CLOSE_GLYPH, IB_CLOSE_FONT, t->text_primary);
-	if (ok && state->focused && state->enabled) ok = flux_rec_focus_rect(b, t, &box, FLUX_CORNER_RADIUS);
+	if (over && state->pressed) ok = flux_rec_fillrounded(b, &box, FLUX_CORNER_RADIUS, t->ctrl_alt_fill_tertiary);
+	else if (over) ok = flux_rec_fillrounded(b, &box, FLUX_CORNER_RADIUS, t->ctrl_alt_fill_secondary);
+	if (ok) ok = flux_rec_glyphwc(b, &box, IB_CLOSE_GLYPH, IB_CLOSE_FONT, t->text_primary);
+	if (ok && state->focused && state->enabled) ok = flux_rec_focusrect(b, t, &box, FLUX_CORNER_RADIUS);
 	return ok;
 }
 
@@ -97,10 +97,10 @@ ib_draw_severity(XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const
 	FluxColor              border    = t->contrast.active ? t->contrast.button_text : t->card_stroke_default;
 	float                  thickness = t->contrast.active ? 2.0f : FLUX_STROKE_WIDTH;
 	FluxRect               icon      = {bounds->x + IB_PAD_LEFT, bounds->y + IB_ICON_TOP, IB_ICON_SIZE, IB_ICON_SIZE};
-	return flux_rec_fill_rounded(b, bounds, radius, s.bg)
-	    && flux_rec_stroke_rounded(b, bounds, radius, border, thickness)
-	    && flux_rec_glyph_wc(b, &icon, IB_ICON_BG_GLYPH, IB_ICON_SIZE, s.icon_bg)
-	    && flux_rec_glyph_wc(b, &icon, s.glyph, IB_ICON_SIZE, s.icon_fg);
+	return flux_rec_fillrounded(b, bounds, radius, s.bg)
+	    && flux_rec_strokerounded(b, bounds, radius, border, thickness)
+	    && flux_rec_glyphwc(b, &icon, IB_ICON_BG_GLYPH, IB_ICON_SIZE, s.icon_bg)
+	    && flux_rec_glyphwc(b, &icon, s.glyph, IB_ICON_SIZE, s.icon_fg);
 }
 
 bool flux_rec_infobar(

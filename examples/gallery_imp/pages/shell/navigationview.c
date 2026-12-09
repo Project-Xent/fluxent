@@ -19,9 +19,9 @@ static void nav_demo_sync(GalleryApp *g) {
 	XtkCtrl        view   = g->live_control [MSG_NAV_DEMO];
 	XtkChangeStamp change = {0};
 	xtk_nav_setdisplay(&g->scene, view, kNavDemoPaneModes [m->nav_demo_mode], change);
-	xtk_nav_setsettings_visible(&g->scene, view, !m->nav_demo_hide, change);
-	xtk_nav_setalways_show_header(&g->scene, view, !m->nav_demo_hide_header, change);
-	xtk_nav_setback_enabled(&g->scene, view, m->nav_demo_sel != GALLERY_NAV_DEMO_HOME, change);
+	xtk_nav_setsettingsvisible(&g->scene, view, !m->nav_demo_hide, change);
+	xtk_nav_setalwaysshowheader(&g->scene, view, !m->nav_demo_hide_header, change);
+	xtk_nav_setbackenabled(&g->scene, view, m->nav_demo_sel != GALLERY_NAV_DEMO_HOME, change);
 	xtk_nav_setsel(&g->scene, view, m->nav_demo_sel, change);
 	xtk_container_seth(&g->scene, g->live_extra [DEMO_HEADER_ROW], nav_demo_top(m) ? 48.0f : 0.0f, change);
 	gallery_settext(g, g->live_extra [DEMO_HEADER_TEXT], nav_demo_header_text(m));

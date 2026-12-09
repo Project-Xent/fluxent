@@ -108,10 +108,10 @@ static FluxRect flyout_bounds(FluxFlyout const *fly) {
 static XentDl *flyout_record_chrome(FluxRect const *bounds, FluxColor bg, FluxColor border) {
 	XentDlBuilder *b = xent_dl_begin();
 	if (!b) return NULL;
-	bool     ok    = flux_rec_fill_rounded(b, bounds, FLUX_FLYOUT_CORNER_RADIUS, bg);
+	bool     ok    = flux_rec_fillrounded(b, bounds, FLUX_FLYOUT_CORNER_RADIUS, bg);
 	float    half  = FLUX_FLYOUT_BORDER_WIDTH * 0.5f;
 	FluxRect inset = {bounds->x + half, bounds->y + half, bounds->w - half * 2.0f, bounds->h - half * 2.0f};
-	if (ok) ok = flux_rec_stroke_rounded(b, &inset, FLUX_FLYOUT_CORNER_RADIUS, border, FLUX_FLYOUT_BORDER_WIDTH);
+	if (ok) ok = flux_rec_strokerounded(b, &inset, FLUX_FLYOUT_CORNER_RADIUS, border, FLUX_FLYOUT_BORDER_WIDTH);
 	return flux_rec_finish(b, ok);
 }
 
@@ -149,7 +149,7 @@ static void flyout_paint_thunk(void *ctx, FluxPopup *popup) {
 
 	XentDl       *list = flyout_record_chrome(&bounds, bg, border);
 	if (list) {
-		flux_xtk_replay_rc(&rc, list);
+		flux_xtk_replayrc(&rc, list);
 		xent_dl_free(list);
 	}
 	flyout_paint_content(fly);

@@ -16,10 +16,10 @@ typedef struct FluxAccessKeys {
 	bool    alt_pending;
 } FluxAccessKeys;
 
-bool flux_access_keys_key(FluxAccessKeys *keys, FluxKey key, bool down, bool repeated);
-bool flux_access_keys_char(FluxAccessKeys *keys, FluxUiaContext const *info, FluxInput *input, wchar_t ch, bool alt);
-void flux_access_keys_show(FluxAccessKeys *keys, FluxUiaContext const *info, FluxInput const *input);
-void flux_access_keys_paint(
+bool flux_accesskeys_key(FluxAccessKeys *keys, FluxKey key, bool down, bool repeated);
+bool flux_accesskeys_char(FluxAccessKeys *keys, FluxUiaContext const *info, FluxInput *input, wchar_t ch, bool alt);
+void flux_accesskeys_show(FluxAccessKeys *keys, FluxUiaContext const *info, FluxInput const *input);
+void flux_accesskeys_paint(
   FluxAccessKeys const *keys, FluxUiaContext const *info, FluxInput const *input, FluxRenderCtx const *rc
 );
 

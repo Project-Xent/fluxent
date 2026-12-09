@@ -35,7 +35,7 @@ typedef struct ProgressCtx {
 } ProgressCtx;
 
 static void progress_keep_animating(ProgressCtx const *c, bool active) {
-	if (active) flux_rec_note_animating(c->rc, true);
+	if (active) flux_rec_noteanimating(c->rc, true);
 }
 
 static FluxRect progress_bar(ProgressCtx const *c, float x, float w) {
@@ -45,7 +45,7 @@ static FluxRect progress_bar(ProgressCtx const *c, float x, float w) {
 static bool progress_clipped(ProgressCtx const *c, FluxRect const *bars, int n, FluxColor color) {
 	if (!xent_dl_pushcliprect(c->b, flux_rec_xrect(c->bounds))) return false;
 	bool ok = true;
-	for (int i = 0; ok && i < n; ++i) ok = flux_rec_fill_rounded(c->b, &bars [i], 1.5f, color);
+	for (int i = 0; ok && i < n; ++i) ok = flux_rec_fillrounded(c->b, &bars [i], 1.5f, color);
 	return xent_dl_popclip(c->b) && ok;
 }
 
@@ -101,7 +101,7 @@ static FluxColor progress_color(ProgressCtx const *c, FluxRenderSnap const *snap
 	if (!ce) return target;
 	FluxColor out;
 	ce->color_anim.easing = ease_linear;
-	progress_keep_animating(c, flux_color_tween_update(&ce->color_anim, target, 0.167, c->rc->now, &out));
+	progress_keep_animating(c, flux_color_tweenupdate(&ce->color_anim, target, 0.167, c->rc->now, &out));
 	return out;
 }
 
@@ -156,17 +156,17 @@ static FluxColor progress_fade(FluxColor c, float opacity) {
 }
 
 static bool progress_determinate(ProgressCtx const *c, FluxRenderSnap const *snap, uint32_t state, FluxColor fill_c) {
-	FluxProgressSnapshot const *p     = &snap->u.progress;
-	float                       range = p->max_value - p->min_value;
-	float                       pct   = range > 0.0f ? progress_unit((p->current_value - p->min_value) / range) : 0.0f;
-	float                       width = c->bounds->w * pct;
-	float                       shift = progress_reposition(c, snap, width, state);
-	float                       cy    = c->bounds->y + c->bounds->h * 0.5f;
-	float                       track_h = fminf(c->bounds->h, 1.0f);
-	FluxRect                    track   = {c->bounds->x, cy - track_h * 0.5f, c->bounds->w, track_h};
-	FluxColor track_color = c->t->contrast.active ? c->t->contrast.window : c->t->ctrl_strong_stroke_default;
-	FluxColor tc          = progress_fade(track_color, progress_track_opacity(c));
-	if (!flux_rec_fill_rounded(c->b, &track, 0.5f, tc)) return false;
+	FluxProgressSnap const *p       = &snap->u.progress;
+	float                   range   = p->max_value - p->min_value;
+	float                   pct     = range > 0.0f ? progress_unit((p->current_value - p->min_value) / range) : 0.0f;
+	float                   width   = c->bounds->w * pct;
+	float                   shift   = progress_reposition(c, snap, width, state);
+	float                   cy      = c->bounds->y + c->bounds->h * 0.5f;
+	float                   track_h = fminf(c->bounds->h, 1.0f);
+	FluxRect                track   = {c->bounds->x, cy - track_h * 0.5f, c->bounds->w, track_h};
+	FluxColor track_color           = c->t->contrast.active ? c->t->contrast.window : c->t->ctrl_strong_stroke_default;
+	FluxColor tc                    = progress_fade(track_color, progress_track_opacity(c));
+	if (!flux_rec_fillrounded(c->b, &track, 0.5f, tc)) return false;
 	if (width <= 0.0f) return true;
 	FluxRect fill = progress_bar(c, shift, width);
 	return progress_clipped(c, &fill, 1, fill_c);
@@ -181,16 +181,16 @@ static FluxRect progress_content_bounds(FluxRect const *bounds, XentInsets paddi
 	};
 }
 
-bool flux_rec_build_progress(
+bool flux_rec_buildprogress(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds
 ) {
-	FluxProgressSnapshot const *p      = &snap->u.progress;
-	uint32_t                    state  = (p->indeterminate ? PB_INDETERMINATE : PB_DETERMINATE) + p->state;
-	FluxVisualState const      *vs     = flux_rec_vstate(rc, snap, state);
-	FluxThemeColors const      *theme  = flux_rec_theme(rc);
-	float                       border = fminf(snap->border_width, fminf(bounds->w, bounds->h) * 0.5f);
-	FluxColor outline = theme->contrast.active ? theme->contrast.window_text : theme->ctrl_stroke_default;
-	if (!flux_rec_stroke_rounded(b, bounds, 1.5f, outline, border)) return false;
+	FluxProgressSnap const *p       = &snap->u.progress;
+	uint32_t                state   = (p->indeterminate ? PB_INDETERMINATE : PB_DETERMINATE) + p->state;
+	FluxVisualState const  *vs      = flux_rec_vstate(rc, snap, state);
+	FluxThemeColors const  *theme   = flux_rec_theme(rc);
+	float                   border  = fminf(snap->border_width, fminf(bounds->w, bounds->h) * 0.5f);
+	FluxColor               outline = theme->contrast.active ? theme->contrast.window_text : theme->ctrl_stroke_default;
+	if (!flux_rec_strokerounded(b, bounds, 1.5f, outline, border)) return false;
 
 	FluxRect content = progress_content_bounds(bounds, p->padding, border);
 	if (content.w <= 0.0f || content.h <= 0.0f) return true;
@@ -254,17 +254,17 @@ static float ring_determinate_trim(float p) {
 static float   ease_ring_linear(float t) { return t; }
 
 static RingArc ring_determinate(FluxRenderCtx const *rc, FluxRenderSnap const *snap, float size) {
-	FluxProgressSnapshot const *p      = &snap->u.progress;
-	float                       range  = p->max_value - p->min_value;
-	float                       target = range > 0.0f ? progress_unit((p->current_value - p->min_value) / range) : 0.0f;
-	float                       shown  = target;
-	FluxCacheEntry             *ce     = rc && rc->cache ? flux_rcache_ensure(rc->cache, snap->id) : NULL;
+	FluxProgressSnap const *p      = &snap->u.progress;
+	float                   range  = p->max_value - p->min_value;
+	float                   target = range > 0.0f ? progress_unit((p->current_value - p->min_value) / range) : 0.0f;
+	float                   shown  = target;
+	FluxCacheEntry         *ce     = rc && rc->cache ? flux_rcache_ensure(rc->cache, snap->id) : NULL;
 	if (ce) {
 		FluxTween *tw = &ce->progress_anim;
 		tw->easing    = ease_ring_linear;
 		if (tw->initialized && target < tw->current) tw->current = tw->start_val = tw->target = target;
 		double dur = tw->initialized ? fabs(( double ) target - tw->current) * 2.0 : 0.0;
-		flux_rec_note_animating(rc, flux_tween_update(tw, target, dur, rc->now, &shown));
+		flux_rec_noteanimating(rc, flux_tween_update(tw, target, dur, rc->now, &shown));
 	}
 	return (RingArc) {0.0f, ring_determinate_trim(shown), 0.0f, 14.16f * size / 32.0f, 2.655f * size / 32.0f};
 }
@@ -275,15 +275,14 @@ static bool ring_draw(XentDlBuilder *b, FluxRenderCtx const *rc, FluxRect const 
 	float                  cy       = bounds->y + bounds->h * 0.5f;
 	float                  diameter = arc->radius * 2.0f;
 	FluxThemeColors const *theme    = flux_rec_theme(rc);
-	if (theme->contrast.active
-	    && !flux_rec_stroke_circle(b, cx, cy, diameter, theme->contrast.button_face, arc->stroke))
+	if (theme->contrast.active && !flux_rec_strokecircle(b, cx, cy, diameter, theme->contrast.button_face, arc->stroke))
 		return false;
 	float sweep = (arc->to - arc->from) * 360.0f;
 	if (sweep <= 0.01f) return true;
-	if (sweep >= 360.0f) return flux_rec_stroke_circle(b, cx, cy, diameter, progress_foreground(theme), arc->stroke);
+	if (sweep >= 360.0f) return flux_rec_strokecircle(b, cx, cy, diameter, progress_foreground(theme), arc->stroke);
 	FluxRect ring = {cx - arc->radius, cy - arc->radius, diameter, diameter};
 	float    from = arc->from * 360.0f + arc->rotation - 90.0f;
-	return flux_rec_stroke_arc(b, &ring, from, sweep, progress_foreground(theme), arc->stroke, XENT_STROKE_CAP_ROUND);
+	return flux_rec_strokearc(b, &ring, from, sweep, progress_foreground(theme), arc->stroke, XENT_STROKE_CAP_ROUND);
 }
 
 bool flux_rec_progressring(
@@ -297,7 +296,7 @@ bool flux_rec_progressring(
 	double   phase = progress_ring_phase(rc, snap, state);
 	float    size  = bounds->w < bounds->h ? bounds->w : bounds->h;
 	RingArc  a     = state == RING_INDETERMINATE ? ring_indeterminate(phase, size) : ring_determinate(rc, snap, size);
-	if (state == RING_INDETERMINATE) flux_rec_note_animating(rc, true);
+	if (state == RING_INDETERMINATE) flux_rec_noteanimating(rc, true);
 	return ring_draw(b, rc, bounds, &a);
 }
 
@@ -310,10 +309,10 @@ static bool badge_number(XentDlBuilder *b, FluxRect const *bounds, int value, Fl
 	float    bx      = bounds->x + (bounds->w - badge_w) * 0.5f;
 	float    by      = bounds->y + (bounds->h - badge_h) * 0.5f;
 	FluxRect badge   = {bx, by, badge_w, badge_h};
-	if (!flux_rec_fill_rounded(b, &badge, badge_h * 0.5f, accent)) return false;
+	if (!flux_rec_fillrounded(b, &badge, badge_h * 0.5f, accent)) return false;
 	FluxRect      text_box = {badge.x + 4.0f, badge.y, badge.w - 8.0f, badge.h - 2.0f};
 	XentTextStyle style    = {.font_size = 11.0f, .font_weight = 400u, .h_align = 1u, .v_align = 1u};
-	return flux_rec_text_ex(b, &text_box, num, &style, text);
+	return flux_rec_textex(b, &text_box, num, &style, text);
 }
 
 static bool
@@ -321,12 +320,12 @@ badge_icon(XentDlBuilder *b, FluxRect const *bounds, char const *icon_name, Flux
 	float d  = 16.0f;
 	float cx = bounds->x + bounds->w * 0.5f;
 	float cy = bounds->y + bounds->h * 0.5f;
-	if (!flux_rec_fill_circle(b, cx, cy, d, accent)) return false;
+	if (!flux_rec_fillcircle(b, cx, cy, d, accent)) return false;
 	if (!icon_name || !icon_name [0]) return true;
 	wchar_t const *icon = flux_icon_lookup(icon_name);
 	if (!icon) return true;
 	FluxRect ir = {cx - d * 0.5f, cy - d * 0.5f, d, d};
-	return flux_rec_glyph_wc(b, &ir, icon, 10.0f, text);
+	return flux_rec_glyphwc(b, &ir, icon, 10.0f, text);
 }
 
 bool flux_rec_badge(XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds) {
@@ -336,7 +335,7 @@ bool flux_rec_badge(XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap co
 
 	switch (snap->u.info_badge.mode) {
 	case FLUX_BADGE_DOT :
-		return flux_rec_fill_circle(b, bounds->x + bounds->w * 0.5f, bounds->y + bounds->h * 0.5f, 8.0f, accent);
+		return flux_rec_fillcircle(b, bounds->x + bounds->w * 0.5f, bounds->y + bounds->h * 0.5f, 8.0f, accent);
 	case FLUX_BADGE_NUMBER : return badge_number(b, bounds, snap->u.info_badge.value, accent, text);
 	case FLUX_BADGE_ICON   : return badge_icon(b, bounds, snap->u.info_badge.icon_name, accent, text);
 	default                : return true;

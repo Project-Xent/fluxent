@@ -1,7 +1,7 @@
 #ifndef FLUX_ENGINE_H
 #define FLUX_ENGINE_H
 
-#include "flux_render_snapshot.h"
+#include "flux_render_snap.h"
 #include <fluxent/flux_node_store.h>
 
 typedef struct FluxRenderCtx FluxRenderCtx;
@@ -64,15 +64,15 @@ void                       flux_engine_ondegraded(FluxEngine *eng, FluxDegradedF
 
 void                       flux_engine_collect(FluxEngine *eng, XentCtx *ctx, XentNodeId root);
 
-void                       flux_engine_note_removed(FluxEngine *eng, XentNodeId id);
+void                       flux_engine_noteremoved(FluxEngine *eng, XentNodeId id);
 
-void                       flux_engine_invalidate_full(FluxEngine *eng);
+void                       flux_engine_invalidatefull(FluxEngine *eng);
 
-bool                       flux_engine_dirty_rect(
+bool                       flux_engine_dirtyrect(
   FluxEngine const *eng, uint64_t env_hash, float max_w, float max_h, bool double_buffered, FluxRect *out_draw
 );
 
-void                     flux_engine_finish_frame(FluxEngine *eng, uint64_t env_hash);
+void                     flux_engine_finishframe(FluxEngine *eng, uint64_t env_hash);
 
 uint32_t                 flux_engine_ncmd(FluxEngine const *eng);
 
@@ -80,15 +80,15 @@ FluxRenderCommand const *flux_engine_cmd(FluxEngine const *eng, uint32_t index);
 
 void                     flux_engine_execute(FluxEngine const *eng, FluxRenderCtx const *rc);
 
-void flux_engine_execute_clipped(FluxEngine const *eng, FluxRenderCtx const *rc, FluxRect const *clip);
+void flux_engine_executeclipped(FluxEngine const *eng, FluxRenderCtx const *rc, FluxRect const *clip);
 
-void flux_engine_push_transform(FluxEngine *eng, FluxRenderCommand const *xform);
+void flux_engine_pushtransform(FluxEngine *eng, FluxRenderCommand const *xform);
 
-void flux_engine_pop_transform(FluxEngine *eng, bool has_layer);
+void flux_engine_poptransform(FluxEngine *eng, bool has_layer);
 
-void flux_engine_push_shadow(FluxEngine *eng, FluxRect bounds, float z_elevation, float opacity, float corner_radius);
+void flux_engine_pushshadow(FluxEngine *eng, FluxRect bounds, float z_elevation, float opacity, float corner_radius);
 
-void flux_engine_collect_subtree(
+void flux_engine_collectsubtree(
   FluxEngine *eng, XentCtx *ctx, XentNodeId node, float scroll_x, float scroll_y, bool include_hidden
 );
 

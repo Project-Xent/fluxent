@@ -8,7 +8,7 @@
 typedef struct FluxStore  FluxStore;
 typedef struct FluxWindow FluxWindow;
 
-typedef struct FluxFlipViewData {
+typedef struct FluxFlipViewState {
 	XentCtx      *ctx;
 	FluxStore    *store;
 	FluxWindow   *window;
@@ -36,9 +36,9 @@ typedef struct FluxFlipViewData {
 
 	void          (*on_select)(void *ctx, int index);
 	void         *on_select_ctx;
-} FluxFlipViewData;
+} FluxFlipViewState;
 
-typedef struct FluxPipsPagerData {
+typedef struct FluxPipsPagerState {
 	XentCtx    *ctx;
 	FluxStore  *store;
 	XentNodeId  node;
@@ -61,6 +61,6 @@ typedef struct FluxPipsPagerData {
 
 	void        (*on_select)(void *ctx, int index);
 	void       *on_select_ctx;
-} FluxPipsPagerData;
+} FluxPipsPagerState;
 
 #endif

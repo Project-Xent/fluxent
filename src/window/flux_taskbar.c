@@ -67,7 +67,7 @@ static HRESULT taskbar_buttons(FluxWindow *win) {
 	return hr;
 }
 
-HRESULT flux_taskbar_set_progress(FluxWindow *win, FluxTaskbarProgress state, uint64_t completed, uint64_t total) {
+HRESULT flux_taskbar_setprogress(FluxWindow *win, FluxTaskbarProgress state, uint64_t completed, uint64_t total) {
 	if (!win || ( unsigned ) state >= ARRAYSIZE(progress_flags)) return E_INVALIDARG;
 	if (state > FLUX_TASKBAR_PROGRESS_INDETERMINATE && (total == 0 || completed > total)) return E_INVALIDARG;
 	FluxTaskbar *taskbar = taskbar_state(win);
@@ -94,7 +94,7 @@ static HRESULT taskbar_replace_overlay(FluxTaskbar *state, HICON icon, wchar_t c
 	return S_OK;
 }
 
-HRESULT flux_taskbar_set_overlay(FluxWindow *win, HICON icon, wchar_t const *description) {
+HRESULT flux_taskbar_setoverlay(FluxWindow *win, HICON icon, wchar_t const *description) {
 	if (!win) return E_INVALIDARG;
 	FluxTaskbar *state = taskbar_state(win);
 	if (!state) return E_OUTOFMEMORY;
@@ -132,7 +132,7 @@ static HRESULT taskbar_copy_buttons(THUMBBUTTON *copy, FluxTaskbarButton const *
 	return S_OK;
 }
 
-HRESULT flux_taskbar_set_buttons(
+HRESULT flux_taskbar_setbuttons(
   FluxWindow *win, FluxTaskbarButton const *buttons, uint32_t count, FluxTaskbarButtonFn callback, void *ctx
 ) {
 	if (!win || count > FLUX_TASKBAR_MAX_BUTTONS || (count && !buttons)) return E_INVALIDARG;

@@ -1,9 +1,9 @@
 #include "a11y/flux_uia_object.h"
-#include "controls/data/flux_scroll_data.h"
+#include "controls/state/flux_scroll_state.h"
 #include "controls/factory/flux_init_container.h"
 #include "controls/flux_module.h"
 #include "render/flux_scroll_geom.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 
 #include <fluxent/flux_popup.h>
 
@@ -12,20 +12,20 @@
 #define UIA_NO_SCROLL (-1.0)
 
 typedef struct UiaScrollView {
-	XentNodeId      node;
-	FluxScrollData *sd;
-	XentRect        rect;
-	float           max_x;
-	float           max_y;
+	XentNodeId       node;
+	FluxScrollState *sd;
+	XentRect         rect;
+	float            max_x;
+	float            max_y;
 } UiaScrollView;
 
 static bool uia_scroll_view(FluxUiaContext const *info, XentNodeId node, UiaScrollView *out) {
 	FluxUiaHooks const *h = flux_module_uia(info->store, node);
 	if (h && h->scroller) node = h->scroller(info->store, node);
-	FluxNodeData *nd
+	FluxNodeRec *nd
 	  = flux_node_type(info->store, node) == FLUX_CONTROL_SCROLL ? flux_store_find(info->store, node) : NULL;
 	out->node = node;
-	out->sd   = nd ? ( FluxScrollData * ) nd->component_data : NULL;
+	out->sd   = nd ? ( FluxScrollState * ) nd->component_data : NULL;
 	if (!out->sd || !xent_layout_rect(info->ctx, node, &out->rect)) return false;
 	out->max_x = fmaxf(out->sd->content_w - out->rect.w, 0.0f);
 	out->max_y = fmaxf(out->sd->content_h - out->rect.h, 0.0f);
@@ -38,8 +38,8 @@ static void uia_redraw_scroll_popup(FluxUiaContext const *info, XentNodeId node)
 		node   = parent;
 		parent = xent_node_parent(info->ctx, node);
 	}
-	FluxNodeData const *root = flux_store_find(info->store, node);
-	HWND                hwnd = root && root->popup ? flux_popup_hwnd(root->popup) : NULL;
+	FluxNodeRec const *root = flux_store_find(info->store, node);
+	HWND               hwnd = root && root->popup ? flux_popup_hwnd(root->popup) : NULL;
 	if (hwnd) InvalidateRect(hwnd, NULL, FALSE);
 }
 
@@ -48,7 +48,7 @@ static void uia_scroll_apply(FluxUiaContext const *info, UiaScrollView const *sv
 	else {
 		sv->sd->scroll_x = x;
 		sv->sd->scroll_y = y;
-		flux_scroll_offset_changed(sv->sd);
+		flux_scroll_offsetchanged(sv->sd);
 	}
 	uia_redraw_scroll_popup(info, sv->node);
 }
@@ -101,7 +101,7 @@ static ULONG STDMETHODCALLTYPE scr_release(IScrollProvider *p) {
 
 static HRESULT STDMETHODCALLTYPE scr_scroll(IScrollProvider *p, enum ScrollAmount h, enum ScrollAmount v) {
 	FluxUia *self = FLUX_UIA_SELF(p, lpVtblScroll);
-	flux_uia_dirty_node(&self->info, self->node, FLUX_UIA_DIRTY_PATTERN);
+	flux_uia_dirtynode(&self->info, self->node, FLUX_UIA_DIRTY_PATTERN);
 	FluxUiaHooks const *hk = uia_scroll_hooks(self);
 	UiaScrollView       sv;
 	if (hk && hk->scroll_by) hk->scroll_by(self->info.store, self->node, uia_item_step(v));
@@ -117,7 +117,7 @@ static HRESULT STDMETHODCALLTYPE scr_scroll(IScrollProvider *p, enum ScrollAmoun
 
 static HRESULT STDMETHODCALLTYPE scr_set_percent(IScrollProvider *p, double h, double v) {
 	FluxUia *self = FLUX_UIA_SELF(p, lpVtblScroll);
-	flux_uia_dirty_node(&self->info, self->node, FLUX_UIA_DIRTY_PATTERN);
+	flux_uia_dirtynode(&self->info, self->node, FLUX_UIA_DIRTY_PATTERN);
 	FluxUiaHooks const *hk = uia_scroll_hooks(self);
 	UiaScrollView       sv;
 	if (hk) return hk->scroll_set && hk->scroll_set(self->info.store, self->node, v) ? S_OK : UIA_E_INVALIDOPERATION;
@@ -222,7 +222,7 @@ static HRESULT uia_sub_scroll(FluxUia *self) {
 	return S_OK;
 }
 
-void flux_uia_bring_into_view(FluxUiaContext const *info, XentNodeId node) {
+void flux_uia_bringintoview(FluxUiaContext const *info, XentNodeId node) {
 	XentNodeId    host = xent_node_parent(info->ctx, node);
 	UiaScrollView sv;
 	while (host != XENT_NODE_INVALID && !uia_scroll_view(info, host, &sv)) host = xent_node_parent(info->ctx, host);
@@ -238,9 +238,9 @@ void flux_uia_bring_into_view(FluxUiaContext const *info, XentNodeId node) {
 
 static HRESULT STDMETHODCALLTYPE sci_scroll_into_view(IScrollItemProvider *p) {
 	FluxUia *self = FLUX_UIA_SELF(p, lpVtblScrollItem);
-	flux_uia_dirty_node(&self->info, self->node, FLUX_UIA_DIRTY_PATTERN);
+	flux_uia_dirtynode(&self->info, self->node, FLUX_UIA_DIRTY_PATTERN);
 	if (self->sub >= 0) return uia_sub_scroll(self);
-	flux_uia_bring_into_view(&self->info, self->node);
+	flux_uia_bringintoview(&self->info, self->node);
 	return S_OK;
 }
 

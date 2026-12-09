@@ -28,7 +28,7 @@ static WFN_Vector_2 const kEaseCP2 [FLUX_EASE_COUNT] = {
   {0.2f, 1.0f},
 };
 
-FluxAnimKit *flux_anim_kit_create(FluxCompositor *c) {
+FluxAnimKit *flux_anim_kitcreate(FluxCompositor *c) {
 	if (!c) return NULL;
 	WUC_Comp *comp = flux_compositor_comp(c);
 	if (!comp) return NULL;
@@ -39,7 +39,7 @@ FluxAnimKit *flux_anim_kit_create(FluxCompositor *c) {
 	return kit;
 }
 
-void flux_anim_kit_destroy(FluxAnimKit *kit) {
+void flux_anim_kitdestroy(FluxAnimKit *kit) {
 	if (!kit) return;
 	for (int i = 0; i < FLUX_EASE_COUNT; i++)
 		if (kit->easings [i]) (( IUnknown * ) kit->easings [i])->lpVtbl->Release(( IUnknown * ) kit->easings [i]);

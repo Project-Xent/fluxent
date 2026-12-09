@@ -6,10 +6,10 @@
 #include "flux_types.h"
 
 typedef struct FluxHitResult {
-	XentNodeId    node;
-	FluxNodeData *data;
-	FluxRect      bounds;
-	FluxPoint     local;
+	XentNodeId   node;
+	FluxNodeRec *data;
+	FluxRect     bounds;
+	FluxPoint    local;
 } FluxHitResult;
 
 typedef struct FluxInput  FluxInput;

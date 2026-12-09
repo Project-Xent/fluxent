@@ -1,7 +1,7 @@
 #ifndef FLUX_TEACHTIP_INTERNAL_H
 #define FLUX_TEACHTIP_INTERNAL_H
 
-#include "controls/data/flux_teaching_tip_data.h"
+#include "controls/state/flux_teaching_tip_state.h"
 
 #include <xent/xent_display.h>
 
@@ -17,16 +17,16 @@
 typedef struct FluxRenderCtx FluxRenderCtx;
 typedef struct FluxText      FluxText;
 
-typedef struct FluxTeachingTipPaintInfo {
-	FluxTeachingTipData const *model;
-	float                      tip_w, tip_h;
-	uint8_t                    tail_edge;
-	float                      tail_center;
-	FluxColor                  background;
-} FluxTeachingTipPaintInfo;
+typedef struct FluxTeachTipPaint {
+	FluxTeachingTipState const *model;
+	float                       tip_w, tip_h;
+	uint8_t                     tail_edge;
+	float                       tail_center;
+	FluxColor                   background;
+} FluxTeachTipPaint;
 
-XentDl *flux_teachtip_record_surface(FluxRenderCtx const *rc, FluxTeachingTipPaintInfo const *info);
+XentDl *flux_teachtip_recordsurface(FluxRenderCtx const *rc, FluxTeachTipPaint const *info);
 
-float   flux_teachtip_text_height(FluxText *text, char const *s, bool title, float max_w);
+float   flux_teachtip_textheight(FluxText *text, char const *s, bool title, float max_w);
 
 #endif

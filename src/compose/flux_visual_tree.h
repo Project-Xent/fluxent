@@ -6,11 +6,11 @@
 
 typedef struct FluxVisualTree FluxVisualTree;
 
-FluxVisualTree               *flux_visual_tree_create(FluxCompositor *c, WUC_Visual *root_parent);
+FluxVisualTree               *flux_visual_treecreate(FluxCompositor *c, WUC_Visual *root_parent);
 
-void                          flux_visual_tree_destroy(FluxVisualTree *vt);
+void                          flux_visual_treedestroy(FluxVisualTree *vt);
 
-void flux_visual_tree_reconcile(FluxVisualTree *vt, XentCtx *ctx, FluxStore *store, XentNodeId root, float scale);
+void flux_visual_treereconcile(FluxVisualTree *vt, XentCtx *ctx, FluxStore *store, XentNodeId root, float scale);
 
 WUC_Container *flux_vtree_visual(FluxVisualTree *vt, XentNodeId node);
 

@@ -8,6 +8,6 @@
 
 typedef struct FluxWindow FluxWindow;
 
-LRESULT                   flux_uia_get_object(FluxWindow *win, HWND hwnd, WPARAM wp, LPARAM lp);
+LRESULT                   flux_uia_object(FluxWindow *win, HWND hwnd, WPARAM wp, LPARAM lp);
 
 #endif

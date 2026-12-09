@@ -81,11 +81,11 @@ dwrite_acquire_layout(FluxText *tr, XentTextMeasureReq const *request, bool *out
 
 	*out_owned = true;
 	FluxWideBuffer wide;
-	if (!flux_wide_buffer_from_utf8(&wide, request->text)) return NULL;
+	if (!flux_wide_bufferfromutf8(&wide, request->text)) return NULL;
 	IDWriteTextFormat *fmt    = get_or_create_format_ex(tr, &style, wrap);
 	IDWriteTextLayout *layout = fmt ? dwrite_create_measure_layout(tr, fmt, &wide, width) : NULL;
 	if (out_wlen) *out_wlen = wide.len;
-	flux_wide_buffer_free(&wide);
+	flux_wide_bufferfree(&wide);
 	if (layout) text_configure_layout(tr, layout, request->text, &style);
 	return layout;
 }
@@ -280,8 +280,8 @@ static bool dwrite_shape(
 
 	bool              ok       = dwrite_read_metrics(layout, request, out);
 	uint32_t          len      = ( uint32_t ) strlen(request->text);
-	uint32_t          wlen     = wlen_i >= 0 ? ( uint32_t ) wlen_i : flux_utf8_to_utf16_offset(request->text, len, len);
-	uint32_t         *table    = ok ? flux_utf8_utf16_byte_table(request->text, len, wlen) : NULL;
+	uint32_t          wlen     = wlen_i >= 0 ? ( uint32_t ) wlen_i : flux_utf8_toutf16offset(request->text, len, len);
+	uint32_t         *table    = ok ? flux_utf8_utf16bytetable(request->text, len, wlen) : NULL;
 
 	FluxShapeRenderer renderer = {&kShapeVtbl, tr, sink, table, wlen, false};
 	if (ok && table)

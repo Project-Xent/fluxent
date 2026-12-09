@@ -44,6 +44,7 @@ enum
 	PAGE_CAT_MEDIA,
 	PAGE_IMAGE,
 	PAGE_PERSON_PICTURE,
+	PAGE_SHAPES,
 	PAGE_MOTION,
 	PAGE_CAT_MENUS,
 	PAGE_COMMANDBAR,
@@ -186,6 +187,8 @@ enum
 	MSG_DET_RESIZE,
 	MSG_DET_FIT,
 	MSG_DET_REORDER,
+	MSG_DET_SCROLL,
+	MSG_DET_CTX,
 	MSG_CB_ACTION,
 	MSG_CB_OPEN,
 	MSG_CB_FAV,
@@ -215,6 +218,9 @@ enum
 	MSG_MOTION_CONN_KIND,
 	MSG_MOTION_CONN_TOGGLE,
 	MSG_MOTION_REDUCED,
+	MSG_MULTI_RANGES,
+	MSG_MULTI_PRESET,
+	MSG_SHAPE_STRETCH,
 	MSG_COUNT,
 };
 
@@ -225,127 +231,134 @@ enum
 #define CONTROL_SEARCH_LIMIT 8
 
 typedef struct Model {
-	int      page;
-	char     control_query [128];
-	int      backdrop;
-	bool     rtl;
-	int      nav_style;
-	int      clicks;
-	bool     button_disabled;
-	bool     check_a;
-	bool     check_b;
-	int      radio;
-	int      combo_sel;
-	int      combo_font;
-	float    slider_basic;
-	float    slider_step;
-	float    slider_tick;
-	double   scrollbar_v;
-	double   scrollbar_h;
-	int      looping_sel;
-	int      date_pick;
-	int      time_pick;
-	int      time_pick_24;
-	int      cal_date;
-	int      cal_multi [16];
-	int      cal_multi_count;
-	unsigned color_pick;
-	unsigned color_alpha;
-	bool     light_on;
-	char    *name;
-	char    *password;
-	int      pass_chars;
-	char    *notes;
-	int      note_chars;
-	int      note_lines;
-	double   quantity;
-	bool     bar_open [BAR_COUNT];
-	int      badge_value;
-	float    progress;
-	bool     indeterminate;
-	int      menu_choice;
-	int      repeats;
-	bool     expanded;
-	int      split_action;
-	int      tab_ids [8];
-	int      ntab;
-	int      next_tab_id;
-	int      tab_sel;
-	int      tab_gen;
-	bool     dialog_open;
-	int      dialog_result;
-	int      list_sel;
-	int      multi_lead;
-	int      grid_sel;
-	int      listbox_sel;
-	int      flip_page;
-	char    *asb_text;
-	int      asb_chosen;
-	char    *asb_query;
-	int      radio_buttons_sel;
-	double   rating_value;
-	bool     toggle_split_checked;
-	int      toggle_split_menu;
-	int      breadcrumb_click;
-	int      selector_sel;
-	bool     tip_open;
-	int      tip_actions;
-	int      tip_close_reason;
-	int      tree_sel;
-	int      tree_invoke;
-	bool     tree_docs_expanded;
-	bool     tree_pictures_expanded;
-	int      items_sel;
-	int      items_invoke;
-	bool     refresh_busy;
-	int      refresh_count;
-	int      pp_badge;
-	bool     pp_group;
-	int      pager_page;
-	bool     split_open;
-	int      split_mode;
-	bool     split_right;
-	float    split_open_len;
-	float    split_compact_len;
-	int      split_nav;
-	int      tb_back_clicks;
-	int      tb_pane_clicks;
-	int      check_state;
-	float    slider_vert;
-	float    slider_range_lo;
-	float    slider_range_hi;
-	int      combo_edit_sel;
-	char    *combo_submit;
-	int      det_order [DET_COLS];
-	float    det_width [DET_COLS];
-	int      det_sort;
-	bool     det_desc;
-	int      cb_last;
-	bool     cb_open;
-	bool     cb_fav;
-	bool     cb_bold;
-	bool     dd_hover;
-	bool     dd_files;
-	char    *dd_drop;
-	int      dd_done;
-	char     dd_exe [1024];
-	int      nav_demo_sel;
-	bool     nav_demo_hide;
-	int      nav_demo_mode;
-	bool     nav_demo_hide_header;
-	int      prev_page;
-	int      motion_imp_step;
-	uint32_t motion_imp_mask;
-	int      motion_theme_kind;
-	int      motion_item_ids [8];
-	int      motion_item_count;
-	int      motion_item_next;
-	int      motion_frame_page;
-	int      motion_frame_kind;
-	bool     motion_frame_back;
-	int      motion_conn_kind;
-	bool     motion_conn_detail;
-	int      motion_reduced_override;
+	int         page;
+	char        control_query [128];
+	int         backdrop;
+	bool        rtl;
+	int         nav_style;
+	int         clicks;
+	bool        button_disabled;
+	bool        check_a;
+	bool        check_b;
+	int         radio;
+	int         combo_sel;
+	int         combo_font;
+	float       slider_basic;
+	float       slider_step;
+	float       slider_tick;
+	double      scrollbar_v;
+	double      scrollbar_h;
+	int         looping_sel;
+	int         date_pick;
+	int         time_pick;
+	int         time_pick_24;
+	int         cal_date;
+	int         cal_multi [16];
+	int         cal_multi_count;
+	unsigned    color_pick;
+	unsigned    color_alpha;
+	bool        light_on;
+	char       *name;
+	char       *password;
+	int         pass_chars;
+	char       *notes;
+	int         note_chars;
+	int         note_lines;
+	double      quantity;
+	bool        bar_open [BAR_COUNT];
+	int         badge_value;
+	float       progress;
+	bool        indeterminate;
+	int         menu_choice;
+	int         repeats;
+	bool        expanded;
+	int         split_action;
+	int         tab_ids [8];
+	int         ntab;
+	int         next_tab_id;
+	int         tab_sel;
+	int         tab_gen;
+	bool        dialog_open;
+	int         dialog_result;
+	int         list_sel;
+	int         multi_lead;
+	XtkSelRange multi_ranges [16];
+	int         multi_nrange;
+	int         multi_count;
+	int         shape_stretch;
+	int         grid_sel;
+	int         listbox_sel;
+	int         flip_page;
+	char       *asb_text;
+	int         asb_chosen;
+	char       *asb_query;
+	int         radio_buttons_sel;
+	double      rating_value;
+	bool        toggle_split_checked;
+	int         toggle_split_menu;
+	int         breadcrumb_click;
+	int         selector_sel;
+	bool        tip_open;
+	int         tip_actions;
+	int         tip_close_reason;
+	int         tree_sel;
+	int         tree_invoke;
+	bool        tree_docs_expanded;
+	bool        tree_pictures_expanded;
+	int         items_sel;
+	int         items_invoke;
+	bool        refresh_busy;
+	int         refresh_count;
+	int         pp_badge;
+	bool        pp_group;
+	int         pager_page;
+	bool        split_open;
+	int         split_mode;
+	bool        split_right;
+	float       split_open_len;
+	float       split_compact_len;
+	int         split_nav;
+	int         tb_back_clicks;
+	int         tb_pane_clicks;
+	int         check_state;
+	float       slider_vert;
+	float       slider_range_lo;
+	float       slider_range_hi;
+	int         combo_edit_sel;
+	char       *combo_submit;
+	int         det_order [DET_COLS];
+	float       det_width [DET_COLS];
+	int         det_sort;
+	bool        det_desc;
+	float       det_scroll_x;
+	int         det_ctx_row;
+	int         det_ctx_action;
+	int         cb_last;
+	bool        cb_open;
+	bool        cb_fav;
+	bool        cb_bold;
+	bool        dd_hover;
+	bool        dd_files;
+	char       *dd_drop;
+	int         dd_done;
+	char        dd_exe [1024];
+	int         nav_demo_sel;
+	bool        nav_demo_hide;
+	int         nav_demo_mode;
+	bool        nav_demo_hide_header;
+	int         prev_page;
+	int         motion_imp_step;
+	uint32_t    motion_imp_mask;
+	int         motion_theme_kind;
+	int         motion_item_ids [8];
+	int         motion_item_count;
+	int         motion_item_next;
+	int         motion_frame_page;
+	int         motion_frame_kind;
+	bool        motion_frame_back;
+	int         motion_conn_kind;
+	bool        motion_conn_detail;
+	int         motion_reduced_override;
 } Model;
 
 void                     gallery_model_init(Model *m);
@@ -359,6 +372,7 @@ char const              *gallery_dd_completed(Model const *m);
 char const              *gallery_det_cell(int row, int col);
 void                     gallery_det_rows(Model const *m, int out [DET_ROWS]);
 float                    gallery_det_fit(int col);
+float                    gallery_det_total_w(Model const *m);
 void                     gallery_model_update(Model *m, XtkMsg msg);
 int                      gallery_search_items(char const *query, char const *out [CONTROL_SEARCH_LIMIT]);
 

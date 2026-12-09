@@ -158,7 +158,7 @@ FluxThemeStagger flux_themeanim_stagger(int storyboard, int target, FluxThemeSta
 	return fallback;
 }
 
-double flux_themeanim_stagger_delay(FluxThemeStagger const *s, uint32_t index) {
+double flux_themeanim_staggerdelay(FluxThemeStagger const *s, uint32_t index) {
 	if (!s || !s->valid || s->delay_ms <= 0.0) return 0.0;
 	double step  = s->delay_ms;
 	double total = step;

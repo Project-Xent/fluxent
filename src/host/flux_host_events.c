@@ -1,12 +1,12 @@
 #include "flux_host_internal.h"
 #include "flux_limit.h"
 
-void flux_host_clear_subs(FluxHostState *R, XtkCtrl control) {
+void flux_host_clearsubs(FluxHostState *R, XtkCtrl control) {
 	for (uint32_t i = 0; i < R->sub_count; i++)
 		if (R->subs [i].live && R->subs [i].target == control) R->subs [i].live = false;
 }
 
-void flux_host_rollback_sub(FluxHostState *R, UndoSub const *sub) {
+void flux_host_rollbacksub(FluxHostState *R, UndoSub const *sub) {
 	for (uint32_t s = 0; s < R->sub_count; s++) {
 		if (R->subs [s].id != sub->id) continue;
 		R->subs [s].live = sub->kind == SUB_UNDO_RESTORE;
@@ -14,10 +14,10 @@ void flux_host_rollback_sub(FluxHostState *R, UndoSub const *sub) {
 	}
 }
 
-XtkBatchError flux_host_apply_subscribe(Prepare *P, XtkBatchSubscribe const *op) {
+XtkBatchError flux_host_applysubscribe(Prepare *P, XtkBatchSubscribe const *op) {
 	bool    ok     = false;
 	XtkCtrl target = XTK_CTRL_INVALID;
-	if (!flux_host_resolve_ref(P, op->target, &ok, &target) || !ok || !flux_host_node_live(P->R, target))
+	if (!flux_host_resolveref(P, op->target, &ok, &target) || !ok || !flux_host_nodelive(P->R, target))
 		return XTK_BATCH_ERR_VALIDATION;
 	if (op->token >= P->sub_id_count) return XTK_BATCH_ERR_VALIDATION;
 
@@ -30,7 +30,7 @@ XtkBatchError flux_host_apply_subscribe(Prepare *P, XtkBatchSubscribe const *op)
 	}
 
 	XtkSubId id = P->R->next_sub + 1u;
-	if (!flux_host_undo_push(
+	if (!flux_host_undopush(
 		  P, (Undo) {
 			   .kind = UNDO_SUB, .u.sub = {.id = id, .kind = SUB_UNDO_CANCEL_ADD}
     }
@@ -50,10 +50,10 @@ XtkBatchError flux_host_apply_subscribe(Prepare *P, XtkBatchSubscribe const *op)
 	return XTK_BATCH_OK;
 }
 
-XtkBatchError flux_host_apply_unsubscribe(Prepare *P, XtkSubId id) {
+XtkBatchError flux_host_applyunsubscribe(Prepare *P, XtkSubId id) {
 	for (uint32_t i = 0; i < P->R->sub_count; i++) {
 		if (!P->R->subs [i].live || P->R->subs [i].id != id) continue;
-		if (!flux_host_undo_push(
+		if (!flux_host_undopush(
 			  P, (Undo) {
 				   .kind = UNDO_SUB, .u.sub = {.id = id, .kind = SUB_UNDO_RESTORE}
         }
@@ -80,7 +80,7 @@ static uint32_t invoke_sub(SubEntry const *s, XtkEvent const *event) {
 	return s->fn ? s->fn(s->userdata, event) : XTK_EVENT_CONTINUE;
 }
 
-uint32_t flux_host_dispatch_at(FluxHostState *R, XtkEvent *event) {
+uint32_t flux_host_dispatchat(FluxHostState *R, XtkEvent *event) {
 	uint32_t flags = XTK_EVENT_CONTINUE;
 	if (R->comp) {
 		flags |= xtk_comp_dispatch(R->comp, &R->host, R->ctx, event->current_target, event);
@@ -99,7 +99,7 @@ uint32_t flux_host_dispatch(XtkHost *host, XtkEvent const *event) {
 	FluxHostState *R = flux_host_state(host);
 	if (!R || !event) return XTK_EVENT_CONTINUE;
 	XtkEvent copy = *event;
-	return flux_host_dispatch_at(R, &copy);
+	return flux_host_dispatchat(R, &copy);
 }
 
 static uint32_t ancestor_chain(FluxHostState *R, XtkCtrl target, XtkCtrl *out, uint32_t cap) {
@@ -118,7 +118,7 @@ static uint32_t route_capture(FluxHostState *R, XtkEvent *event, XtkCtrl const *
 	event->phase   = XTK_EVENT_PHASE_CAPTURE;
 	for (uint32_t i = depth; i > 0u;) {
 		event->current_target  = chain [--i];
-		flags                 |= flux_host_dispatch_at(R, event);
+		flags                 |= flux_host_dispatchat(R, event);
 		if (flags & (XTK_EVENT_STOP_PROPAGATION | XTK_EVENT_STOP_IMMEDIATE)) break;
 	}
 	return flags;
@@ -129,7 +129,7 @@ static uint32_t route_bubble(FluxHostState *R, XtkEvent *event, XtkCtrl const *c
 	event->phase   = XTK_EVENT_PHASE_BUBBLE;
 	for (uint32_t i = 0; i < depth; i++) {
 		event->current_target  = chain [i];
-		flags                 |= flux_host_dispatch_at(R, event);
+		flags                 |= flux_host_dispatchat(R, event);
 		if (flags & (XTK_EVENT_STOP_PROPAGATION | XTK_EVENT_STOP_IMMEDIATE)) break;
 	}
 	return flags;
@@ -138,18 +138,18 @@ static uint32_t route_bubble(FluxHostState *R, XtkEvent *event, XtkCtrl const *c
 static void route_begin(FluxHostState *R, XtkEvent *event, uint32_t depth) {
 	event->scene_revision = R->revision;
 	if (event->source == XTK_CTRL_INVALID) event->source = event->target;
-	flux_host_mark_user(R, event);
+	flux_host_markuser(R, event);
 }
 
 static uint32_t route_target(FluxHostState *R, XtkEvent *event) {
 	event->phase          = XTK_EVENT_PHASE_TARGET;
 	event->current_target = event->target;
-	return flux_host_dispatch_at(R, event);
+	return flux_host_dispatchat(R, event);
 }
 
 uint32_t flux_host_route(XtkHost *host, XtkEvent *event) {
 	FluxHostState *R = flux_host_state(host);
-	if (!R || !event || !flux_host_is_live(host, event->target)) return XTK_EVENT_CONTINUE;
+	if (!R || !event || !flux_host_live(host, event->target)) return XTK_EVENT_CONTINUE;
 	XtkEventDesc const *desc    = xtk_catalog_event(event->id);
 	XtkEventRouting     routing = desc ? desc->routing : XTK_EVENT_ROUTE_TARGET;
 	XtkCtrl             chain [64];
@@ -193,7 +193,7 @@ static bool host_subscribe_push(FluxHostState *R, SubEntry entry, XtkSubId *out_
 XtkSubId
 flux_host_subscribe(XtkHost *host, XtkCtrl target, XtkEventId event, uint32_t phases, XtkEventFn fn, void *userdata) {
 	FluxHostState *R = flux_host_state(host);
-	if (!R || !flux_host_node_live(R, target) || !xtk_event_phasesvalid(phases)) return XTK_SUBSCRIPTION_INVALID;
+	if (!R || !flux_host_nodelive(R, target) || !xtk_event_phasesvalid(phases)) return XTK_SUBSCRIPTION_INVALID;
 	XtkSubId id = XTK_SUBSCRIPTION_INVALID;
 	if (!host_subscribe_push(
 		  R, (SubEntry) {.target = target, .event = event, .phases = phases, .fn = fn, .userdata = userdata}, &id

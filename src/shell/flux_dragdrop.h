@@ -2,7 +2,7 @@
 #define FLUX_DRAGDROP_H
 
 #include "fluxent/flux_app.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 
 typedef struct FluxDragDrop FluxDragDrop;
 

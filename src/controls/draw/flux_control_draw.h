@@ -50,7 +50,7 @@ XentDl *flux_progress_record(
 XentDl *flux_scroll_record(
   FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
 );
-XentDl *flux_scroll_bar_record(
+XentDl *flux_scrollbar_record(
   FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
 );
 
@@ -58,7 +58,7 @@ XentDl *flux_looping_record(
   FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
 );
 
-XentDl *flux_looping_item_record(
+XentDl *flux_looping_itemrecord(
   FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
 );
 XentDl *flux_picker_record(
@@ -121,11 +121,11 @@ XentDl *flux_flyout_record(
 XentDl *flux_listitem_record(
   FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
 );
-XentDl *flux_listitem_overlay_record(
+XentDl *flux_listitem_overlayrecord(
   FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
 );
 
-XentDl *flux_list_overlay_record(
+XentDl *flux_list_overlayrecord(
   FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
 );
 XentDl *flux_comboitem_record(
@@ -192,13 +192,13 @@ XentDl *flux_avatar_record(
 XentDl *flux_refresh_record(
   FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
 );
-XentDl *flux_refresh_overlay_record(
+XentDl *flux_refresh_overlayrecord(
   FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
 );
-XentDl *flux_scroll_overlay_record(
+XentDl *flux_scroll_overlayrecord(
   FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
 );
-XentDl *flux_flip_overlay_record(
+XentDl *flux_flip_overlayrecord(
   FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
 );
 
@@ -294,7 +294,7 @@ XentDl *flux_colitem_record(
 XentDl *flux_colheader_record(
   FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
 );
-XentDl *flux_colheader_overlay_record(
+XentDl *flux_colheader_overlayrecord(
   FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
 );
 

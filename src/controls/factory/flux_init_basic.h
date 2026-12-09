@@ -2,7 +2,7 @@
 #define FLUX_INIT_BASIC_H
 
 #include "fluxent/fluxent.h"
-#include "controls/data/flux_component_data.h"
+#include "controls/state/flux_component_state.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -97,7 +97,7 @@ XentNodeId flux_split_init(FluxSplitButtonDesc const *info);
 
 XentNodeId flux_togglesplit_init(FluxToggleSplitButtonDesc const *info);
 
-void       flux_togglesplit_set_checked(FluxStore *store, XentNodeId id, bool checked);
+void       flux_togglesplit_setchecked(FluxStore *store, XentNodeId id, bool checked);
 
 typedef struct FluxRadioItem {
 	char const *label;
@@ -121,10 +121,10 @@ typedef struct FluxRadioButtonsDesc {
 
 XentNodeId flux_radiogroup_init(FluxRadioButtonsDesc const *info);
 
-void       flux_radiogroup_set_selected(FluxStore *store, XentNodeId id, int index);
+void       flux_radiogroup_setselected(FluxStore *store, XentNodeId id, int index);
 
-void       flux_radiogroup_set_enabled(FluxStore *store, XentNodeId id, bool enabled);
+void       flux_radiogroup_setenabled(FluxStore *store, XentNodeId id, bool enabled);
 
-void       flux_radiogroup_sync_children(FluxStore *store, XentNodeId id);
+void       flux_radiogroup_syncchildren(FluxStore *store, XentNodeId id);
 
 #endif

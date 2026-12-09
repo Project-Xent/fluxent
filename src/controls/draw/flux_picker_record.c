@@ -64,7 +64,7 @@ picker_draw_column(XentDlBuilder *b, FluxRect const *col, FluxRenderSnap const *
 	else style.h_align = 1u;
 	if (area.w <= 0.0f) return true;
 	if (!xent_dl_pushcliprect(b, flux_rec_xrect(col))) return false;
-	bool ok = flux_rec_text_ex(b, &area, text, &style, color);
+	bool ok = flux_rec_textex(b, &area, text, &style, color);
 	return xent_dl_popclip(b) && ok;
 }
 
@@ -72,7 +72,7 @@ static bool
 picker_draw_spacer(XentDlBuilder *b, FluxThemeColors const *t, FluxRect const *button, float x, bool enabled) {
 	FluxRect  spacer = {x, button->y + PICKER_BORDER, FLUX_PFLY_SPACER, button->h - 2.0f * PICKER_BORDER};
 	FluxColor color  = t->contrast.active ? picker_header_color(t, enabled) : t->ctrl_stroke_default;
-	return flux_rec_fill_rect(b, &spacer, color);
+	return flux_rec_fillrect(b, &spacer, color);
 }
 
 static bool picker_draw_columns(
@@ -113,7 +113,7 @@ XentDl *flux_picker_record(
 		FluxRect      head = {bounds->x, bounds->y, bounds->w, header_h - 4.0f};
 		XentTextStyle style
 		  = {.font_size = FLUX_FONT_SIZE_DEFAULT, .font_weight = 400u, .v_align = 0u, .flags = XENT_DL_TEXT_WRAP};
-		ok = flux_rec_text_ex(b, &head, snap->u.picker.header, &style, picker_header_color(t, state->enabled != 0));
+		ok = flux_rec_textex(b, &head, snap->u.picker.header, &style, picker_header_color(t, state->enabled != 0));
 	}
 	FluxControlState button_state  = *state;
 	button_state.hovered          &= snap->u.picker.pointer_on_button;
@@ -121,9 +121,9 @@ XentDl *flux_picker_record(
 	if (snap->u.picker.open) button_state.pressed = button_state.hovered = false;
 	state                      = &button_state;
 	FluxRecButtonColors colors = picker_colors(t, state);
-	if (ok) ok = flux_rec_button_chrome(b, rc, NULL, NULL, &button, FLUX_CORNER_RADIUS, &colors);
+	if (ok) ok = flux_rec_buttonchrome(b, rc, NULL, NULL, &button, FLUX_CORNER_RADIUS, &colors);
 	if (ok) ok = picker_draw_columns(b, t, &button, snap, state);
-	if (ok && state->focused && state->enabled) ok = flux_rec_focus_rect(b, t, &button, FLUX_CORNER_RADIUS);
+	if (ok && state->focused && state->enabled) ok = flux_rec_focusrect(b, t, &button, FLUX_CORNER_RADIUS);
 	return flux_rec_finish(b, ok);
 }
 
@@ -139,27 +139,27 @@ XentDl *flux_pickercard_record(
 	FluxColor                 stroke    = p->active ? p->window_text : t->flyout_border;
 	FluxColor                 divider   = p->active ? p->window_text : t->divider_stroke_default;
 	FluxColor                 highlight = p->active ? p->highlight : t->accent_default;
-	FluxPickerCardData        card      = snap->u.picker_card;
+	FluxPickerCardState       card      = snap->u.picker_card;
 	FluxPickerColumn          cols [FLUX_PICKER_COLUMNS];
 
 	FluxRect                  inset = {bounds->x + 0.5f, bounds->y + 0.5f, bounds->w - 1.0f, bounds->h - 1.0f};
-	bool                      ok    = flux_rec_fill_rounded(b, bounds, FLUX_PFLY_RADIUS, t->flyout_background);
-	ok             = ok && flux_rec_stroke_rounded(b, &inset, FLUX_PFLY_RADIUS, stroke, FLUX_PFLY_BORDER);
+	bool                      ok    = flux_rec_fillrounded(b, bounds, FLUX_PFLY_RADIUS, t->flyout_background);
+	ok             = ok && flux_rec_strokerounded(b, &inset, FLUX_PFLY_RADIUS, stroke, FLUX_PFLY_BORDER);
 
 	FluxRect band  = flux_pgeom_band(&card, bounds->w);
 	band.x        += bounds->x;
 	band.y        += bounds->y;
-	ok             = ok && flux_rec_fill_rounded(b, &band, FLUX_PFLY_RADIUS, highlight);
+	ok             = ok && flux_rec_fillrounded(b, &band, FLUX_PFLY_RADIUS, highlight);
 
 	flux_pgeom_split(&card, bounds->w - 2.0f * FLUX_PFLY_BORDER, cols);
 	for (int i = 0; ok && i + 1 < card.columns; i++) {
 		FluxRect spacer
 		  = {bounds->x + cols [i].x + cols [i].w, bounds->y + FLUX_PFLY_BORDER, FLUX_PFLY_SPACER, card.body_h};
-		ok = flux_rec_fill_rect(b, &spacer, divider);
+		ok = flux_rec_fillrect(b, &spacer, divider);
 	}
 	FluxRect rule = {
 	  bounds->x + FLUX_PFLY_BORDER, bounds->y + FLUX_PFLY_BORDER + card.body_h, bounds->w - 2.0f * FLUX_PFLY_BORDER,
 	  FLUX_PFLY_SPACER};
-	ok = ok && flux_rec_fill_rect(b, &rule, divider);
+	ok = ok && flux_rec_fillrect(b, &rule, divider);
 	return flux_rec_finish(b, ok);
 }

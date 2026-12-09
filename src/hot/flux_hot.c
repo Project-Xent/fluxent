@@ -259,7 +259,7 @@ FluxHot *flux_hot_page_open(FluxApp *app, XtkScene *scene, XtkCtrl slot, FluxHot
 }
 
 bool flux_hot_page_rebuild(FluxHot *hot) {
-	XtkHotModule const *desc = hot ? desc_of(flux_hot_loader_current(hot->loader)) : NULL;
+	XtkHotModule const *desc = hot ? desc_of(flux_hot_loadercurrent(hot->loader)) : NULL;
 	return desc && page_swap(hot, desc, desc) == FLUX_HOT_RELOADED;
 }
 
@@ -278,7 +278,7 @@ void flux_hot_page_close(FluxHot *hot) {
 	if (!hot) return;
 	flux_hot_loader_stop(hot->loader);
 	page_drop(hot);
-	XtkHotModule const *desc = desc_of(flux_hot_loader_current(hot->loader));
+	XtkHotModule const *desc = desc_of(flux_hot_loadercurrent(hot->loader));
 	if (desc) page_release(desc, hot->page);
 	flux_hot_loader_close(hot->loader);
 	free(hot->roots.items);

@@ -2,7 +2,7 @@
 #define FLUX_INIT_PICKER_H
 
 #include "fluxent/fluxent.h"
-#include "controls/data/flux_component_data.h"
+#include "controls/state/flux_component_state.h"
 
 #include <stdbool.h>
 
@@ -54,8 +54,8 @@ void        flux_timepicker_setstep(FluxStore *store, XentNodeId id, int step);
 
 char const *flux_picker_valuetext(FluxStore *store, XentNodeId id);
 
-struct FluxNodeData;
-void flux_picker_sync(XentNodeId node, struct FluxNodeData *nd);
+struct FluxNodeRec;
+void flux_picker_sync(XentNodeId node, struct FluxNodeRec *nd);
 
 void flux_picker_close(FluxStore *store, XentNodeId id);
 

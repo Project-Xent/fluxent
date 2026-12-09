@@ -260,7 +260,7 @@ static bool page_begin(PageBuild *b, GalleryApp *g, XtkTxn *txn) {
 	for (int i = 0; i < MSG_COUNT; i++) b->controls [i] = b->outputs [i] = XTK_LOCAL_INVALID;
 	for (int i = 0; i < PAGE_EXTRA; i++) b->extra [i] = XTK_LOCAL_INVALID;
 	XtkNavPaneMode       mode = g->model.nav_style ? XTK_NAV_PANE_TOP : XTK_NAV_PANE_AUTO;
-	XtkNavTransitionKind tr   = xtk_nav_recommended_transition(g->model.prev_page, g->model.page, mode);
+	XtkNavTransitionKind tr   = xtk_nav_transition(g->model.prev_page, g->model.page, mode);
 	XtkNodeRef           fref = xtk_ref_existing(g->page_frame);
 	xtk_txn_set(
 	  txn, fref, XTK_PROP_FRAME_TRANSITION, (XtkValue) {.kind = XTK_VALUE_ENUM, .u.u32 = ( uint32_t ) tr},
@@ -314,6 +314,7 @@ static PageBuildFn const k_pages [PAGE_COUNT] = {
   [PAGE_TOOLTIP]         = page_tooltip_build,
   [PAGE_IMAGE]           = page_image_build,
   [PAGE_PERSON_PICTURE]  = page_person_picture_build,
+  [PAGE_SHAPES]          = page_shapes_build,
   [PAGE_FLIPVIEW]        = page_flipview_build,
   [PAGE_PAGER]           = page_pager_build,
   [PAGE_MENUS]           = page_menus_build,

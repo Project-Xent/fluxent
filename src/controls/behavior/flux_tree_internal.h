@@ -63,7 +63,7 @@ typedef struct FluxTreeNode {
 	bool        in_use;
 } FluxTreeNode;
 
-typedef struct FluxTreeViewData {
+typedef struct FluxTreeViewState {
 	XentCtx       *ctx;
 	FluxStore     *store;
 	FluxWindow    *window;
@@ -106,13 +106,13 @@ typedef struct FluxTreeViewData {
 	void          *expand_ctx;
 	void           (*on_select)(void *ctx, int flat_index, bool selected);
 	void          *select_ctx;
-} FluxTreeViewData;
+} FluxTreeViewState;
 
-typedef struct FluxTreeItemData {
-	FluxTreeViewData *owner;
-	int               flat_index;
-	bool              press_on_chevron;
-	bool              press_on_checkbox;
-} FluxTreeItemData;
+typedef struct FluxTreeItemState {
+	FluxTreeViewState *owner;
+	int                flat_index;
+	bool               press_on_chevron;
+	bool               press_on_checkbox;
+} FluxTreeItemState;
 
 #endif

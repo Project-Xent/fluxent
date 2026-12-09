@@ -187,7 +187,7 @@ static XyRect xy_bounds(FluxUiaContext const *info, XentNodeId node) {
 
 static bool xy_candidate(XentCtx *ctx, XentNodeId node) {
 	XentRect r = {0};
-	if (!xent_get_focusable(ctx, node) || !xent_sem_enabled(ctx, node)) return false;
+	if (!xent_focusable(ctx, node) || !xent_sem_enabled(ctx, node)) return false;
 	xent_layout_rect(ctx, node, &r);
 	return r.w > 0.0f && r.h > 0.0f;
 }

@@ -33,7 +33,7 @@ end
 
 local function build(root, arch, mingw, version)
     local work = path.join(root, "build", "dist", arch)
-    local envs = {XMAKE_CONFIGDIR = path.join(work, "config"), XENT_VERSION = version}
+    local envs = {XMAKE_CONFIGDIR = path.join(work, "config"), XENT_VERSION = version, XENT_SYSO = "1"}
     os.execv("xmake", {"f", "-P", root, "-p", "mingw", "-a", arch, "-m", "release", "--mingw=" .. mingw,
         "-o", path.join(work, "build"), "-y"}, {envs = envs, curdir = root})
     os.execv("xmake", {"build", "-P", root, "fluxent"}, {envs = envs, curdir = root})

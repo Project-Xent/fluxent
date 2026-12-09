@@ -1,10 +1,10 @@
-# Fluxent
+# fluxent
 
 The Windows Host for Project Xent, written in C23 over Win32, Direct2D,
 DirectWrite, DirectComposition, and pure-C WinRT bindings from
 [cwinrt](https://github.com/Project-Xent/cwinrt).
 
-Applications use the standard XTK control protocol. Fluxent does not expose a
+Applications use the standard XTK control protocol. FluXent does not expose a
 second `flux_create_*` control family or a renderer-plugin ABI.
 
 ## Features
@@ -39,7 +39,7 @@ xmake run fluxent_gallery_decl
 xmake run fluxent_gallery_imp
 ```
 
-`FLUX_USE_COMPOSITION=1` selects the Composition path; otherwise Fluxent uses
+`FLUX_USE_COMPOSITION=1` selects the Composition path; otherwise FluXent uses
 the Direct2D path. The full gate includes both Gallery models, control behavior,
 Host transactions, display-list ownership, DirectWrite measurement, IME,
 virtualization, allocation failures, and degraded rendering.

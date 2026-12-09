@@ -3,7 +3,7 @@
 #include "controls/flux_module.h"
 #include "controls/factory/flux_factory.h"
 #include "render/flux_fluent.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 #include "render/flux_icon.h"
 #include "runtime/flux_str.h"
 #include "controls/factory/flux_init_nav.h"
@@ -18,13 +18,13 @@
 #include <string.h>
 #include <math.h>
 
-static FluxTitleBarData *titlebar_data(FluxStore *store, XentNodeId id) {
-	FluxNodeData *nd = flux_store_find(store, id);
+static FluxTitleBarState *titlebar_data(FluxStore *store, XentNodeId id) {
+	FluxNodeRec *nd = flux_store_find(store, id);
 	if (!nd || nd->component_type != FLUX_CONTROL_TITLE_BAR || !nd->component_data) return NULL;
-	return ( FluxTitleBarData * ) nd->component_data;
+	return ( FluxTitleBarState * ) nd->component_data;
 }
 
-static float titlebar_text_width(FluxTitleBarData const *d, char const *text) {
+static float titlebar_text_width(FluxTitleBarState const *d, char const *text) {
 	if (!text || !text [0]) return 0.0f;
 	XentTextMetrics    tm  = {0};
 	XentTextMeasureReq req = {
@@ -35,16 +35,16 @@ static float titlebar_text_width(FluxTitleBarData const *d, char const *text) {
 	return xent_text_measure(d->ctx, &req, &tm) ? tm.width : 0.0f;
 }
 
-static void titlebar_measure_title(FluxTitleBarData *d) {
+static void titlebar_measure_title(FluxTitleBarState *d) {
 	d->title_w    = titlebar_text_width(d, d->title);
 	d->subtitle_w = titlebar_text_width(d, d->subtitle);
 }
 
-static void titlebar_set_icon(FluxTitleBarData *d, char const *name) {
+static void titlebar_set_icon(FluxTitleBarState *d, char const *name) {
 	d->icon_glyph [0] = '\0';
 	if (!name || !name [0]) return;
 	wchar_t const *cp = flux_icon_lookup(name);
-	if (cp) flux_icon_to_utf8(cp, d->icon_glyph, sizeof(d->icon_glyph));
+	if (cp) flux_icon_toutf8(cp, d->icon_glyph, sizeof(d->icon_glyph));
 	else {
 		size_t n = strlen(name);
 		if (n < sizeof(d->icon_glyph)) memcpy(d->icon_glyph, name, n + 1);
@@ -60,32 +60,32 @@ static bool tb_in(FluxRect const *r, float x, float y) {
 	return x >= r->x && x < r->x + r->w && y >= r->y && y < r->y + r->h;
 }
 
-static bool titlebar_can_focus(FluxTitleBarData const *d, int part) {
+static bool titlebar_can_focus(FluxTitleBarState const *d, int part) {
 	if (part == FLUX_TB_REGION_BACK) return d->show_back && !d->back_disabled;
 	return part == FLUX_TB_REGION_PANE && d->show_pane_toggle;
 }
 
-static void titlebar_set_focus_part(FluxTitleBarData *d, int part) {
+static void titlebar_set_focus_part(FluxTitleBarState *d, int part) {
 	d->focus_part   = part;
 	d->activate_key = FLUX_KEY_NONE;
 }
 
-static void titlebar_update_focusable(FluxTitleBarData *d) {
+static void titlebar_update_focusable(FluxTitleBarState *d) {
 	bool can_tab = titlebar_can_focus(d, FLUX_TB_REGION_BACK) || titlebar_can_focus(d, FLUX_TB_REGION_PANE);
-	xent_set_focusable(d->ctx, d->node, can_tab);
+	xent_setfocusable(d->ctx, d->node, can_tab);
 	if (!titlebar_can_focus(d, d->focus_part)) titlebar_set_focus_part(d, FLUX_TB_REGION_NONE);
 }
 
-static void titlebar_tab_to(FluxTitleBarData *d, int part) {
+static void titlebar_tab_to(FluxTitleBarState *d, int part) {
 	titlebar_set_focus_part(d, part);
-	FluxNodeData *nd = flux_store_find(d->store, d->node);
+	FluxNodeRec *nd = flux_store_find(d->store, d->node);
 	if (!nd) return;
 	nd->state.focused        = 1;
 	nd->state.suppress_focus = 0;
 }
 
 static bool titlebar_tab(void *ctx, bool shift, bool entering) {
-	FluxTitleBarData *d = ctx;
+	FluxTitleBarState *d = ctx;
 	if (!xent_sem_enabled(d->ctx, d->node)) return false;
 	int first = shift ? FLUX_TB_REGION_PANE : FLUX_TB_REGION_BACK;
 	int last  = shift ? FLUX_TB_REGION_BACK : FLUX_TB_REGION_PANE;
@@ -100,7 +100,7 @@ static bool titlebar_tab(void *ctx, bool shift, bool entering) {
 
 static void titlebar_blur(void *ctx) { titlebar_set_focus_part(ctx, FLUX_TB_REGION_NONE); }
 
-static int  titlebar_hit(FluxTitleBarData const *d, float x, float y) {
+static int  titlebar_hit(FluxTitleBarState const *d, float x, float y) {
 	XentRect r = {0};
 	xent_layout_rect(d->ctx, d->node, &r);
 	FluxRect           b = {0.0f, 0.0f, r.w, r.h};
@@ -116,7 +116,7 @@ static int  titlebar_hit(FluxTitleBarData const *d, float x, float y) {
 }
 
 static char const *titlebar_tooltip_at(void *ctx, float x, float y) {
-	FluxTitleBarData *d = ( FluxTitleBarData * ) ctx;
+	FluxTitleBarState *d = ( FluxTitleBarState * ) ctx;
 	switch (titlebar_hit(d, x, y)) {
 	case FLUX_TB_REGION_BACK  : return "Back";
 	case FLUX_TB_REGION_PANE  : return "Toggle Navigation";
@@ -129,17 +129,17 @@ static char const *titlebar_tooltip_at(void *ctx, float x, float y) {
 
 static void titlebar_pointer_down(void *ctx, float x, float y, int clicks) {
 	( void ) clicks;
-	FluxTitleBarData *d = ( FluxTitleBarData * ) ctx;
-	d->pressed          = titlebar_hit(d, x, y);
-	bool nav            = titlebar_can_focus(d, d->pressed);
+	FluxTitleBarState *d = ( FluxTitleBarState * ) ctx;
+	d->pressed           = titlebar_hit(d, x, y);
+	bool nav             = titlebar_can_focus(d, d->pressed);
 	titlebar_set_focus_part(d, nav ? d->pressed : FLUX_TB_REGION_NONE);
-	FluxNodeData *nd = flux_store_find(d->store, d->node);
+	FluxNodeRec *nd = flux_store_find(d->store, d->node);
 	if (!nd) return;
 	nd->state.focused        = nav;
 	nd->state.suppress_focus = nav;
 }
 
-static void titlebar_route(FluxTitleBarData *d, XtkEventId id) {
+static void titlebar_route(FluxTitleBarState *d, XtkEventId id) {
 	XtkHost *host = flux_store_host(d->store);
 	if (!host) return;
 	XtkEvent event = {
@@ -153,7 +153,7 @@ static void titlebar_route(FluxTitleBarData *d, XtkEventId id) {
 	flux_host_route(host, &event);
 }
 
-static void titlebar_invoke(FluxTitleBarData *d, int region) {
+static void titlebar_invoke(FluxTitleBarState *d, int region) {
 	HWND hwnd = d->window ? flux_window_hwnd(d->window) : NULL;
 	switch (region) {
 	case FLUX_TB_REGION_BACK :
@@ -178,16 +178,16 @@ static void titlebar_invoke(FluxTitleBarData *d, int region) {
 }
 
 static void titlebar_click(void *ctx) {
-	FluxTitleBarData *d   = ( FluxTitleBarData * ) ctx;
-	FluxNodeData     *nd  = flux_store_find(d->store, d->node);
-	int               hit = nd ? titlebar_hit(d, nd->hover_local_x, nd->hover_local_y) : FLUX_TB_REGION_NONE;
-	int               was = d->pressed;
-	d->pressed            = FLUX_TB_REGION_NONE;
+	FluxTitleBarState *d   = ( FluxTitleBarState * ) ctx;
+	FluxNodeRec       *nd  = flux_store_find(d->store, d->node);
+	int                hit = nd ? titlebar_hit(d, nd->hover_local_x, nd->hover_local_y) : FLUX_TB_REGION_NONE;
+	int                was = d->pressed;
+	d->pressed             = FLUX_TB_REGION_NONE;
 	if (hit == was && hit != FLUX_TB_REGION_NONE) titlebar_invoke(d, hit);
 }
 
 static bool titlebar_key(void *ctx, FluxKey key, bool down) {
-	FluxTitleBarData *d = ctx;
+	FluxTitleBarState *d = ctx;
 	if (key != FLUX_KEY_ENTER && key != FLUX_KEY_SPACE) return false;
 	if (!titlebar_can_focus(d, d->focus_part)) return false;
 	if (!xent_sem_enabled(d->ctx, d->node)) {
@@ -202,12 +202,12 @@ static bool titlebar_key(void *ctx, FluxKey key, bool down) {
 }
 
 static void titlebar_cancel(void *ctx) {
-	FluxTitleBarData *d = ( FluxTitleBarData * ) ctx;
-	d->pressed          = FLUX_TB_REGION_NONE;
+	FluxTitleBarState *d = ( FluxTitleBarState * ) ctx;
+	d->pressed           = FLUX_TB_REGION_NONE;
 }
 
 static void titlebar_destroy(void *component_data) {
-	FluxTitleBarData *d = ( FluxTitleBarData * ) component_data;
+	FluxTitleBarState *d = ( FluxTitleBarState * ) component_data;
 	if (!d) return;
 	flux_str_free(d->title);
 	flux_str_free(d->subtitle);
@@ -217,14 +217,14 @@ static void titlebar_destroy(void *component_data) {
 XentNodeId flux_titlebar_init(FluxTitleBarDesc const *info) {
 	if (!info || !info->ctx || !info->store) return XENT_NODE_INVALID;
 
-	XentNodeId node = flux_factory_create_node(info->ctx, info->store, info->parent, FLUX_CONTROL_TITLE_BAR);
+	XentNodeId node = flux_factory_createnode(info->ctx, info->store, info->parent, FLUX_CONTROL_TITLE_BAR);
 	if (node == XENT_NODE_INVALID) return XENT_NODE_INVALID;
 
-	FluxNodeData     *nd = flux_store_find(info->store, node);
-	FluxTitleBarData *d  = nd ? ( FluxTitleBarData * ) calloc(1, sizeof(*d)) : NULL;
+	FluxNodeRec       *nd = flux_store_find(info->store, node);
+	FluxTitleBarState *d  = nd ? ( FluxTitleBarState * ) calloc(1, sizeof(*d)) : NULL;
 	if (!nd || !d) {
 		free(d);
-		return flux_factory_fail_node(info->ctx, info->store, node);
+		return flux_factory_failnode(info->ctx, info->store, node);
 	}
 
 	d->ctx                = info->ctx;
@@ -277,7 +277,7 @@ XentNodeId flux_titlebar_init(FluxTitleBarDesc const *info) {
 static FluxTitleBarFrame titlebar_system_frame(FluxWindow *window, XentRect const *bar, bool rtl) {
 	FluxTitleBarFrame frame   = {.integrated = true};
 	FluxRect          buttons = {0};
-	frame.native_buttons      = flux_window_caption_bounds(window, &buttons);
+	frame.native_buttons      = flux_window_captionbounds(window, &buttons);
 	if (!frame.native_buttons || buttons.y >= bar->y + bar->h || buttons.y + buttons.h <= bar->y) return frame;
 	float inset = fminf(bar->w, fmaxf(0.0f, bar->x + bar->w - buttons.x));
 	if (rtl) frame.leading_inset = inset;
@@ -285,10 +285,10 @@ static FluxTitleBarFrame titlebar_system_frame(FluxWindow *window, XentRect cons
 	return frame;
 }
 
-static bool titlebar_slots(FluxTitleBarData *d, XentNodeId slots [3]) {
+static bool titlebar_slots(FluxTitleBarState *d, XentNodeId slots [3]) {
 	bool present = false;
 	for (XentNodeId node = xent_node_first(d->ctx, d->node); node; node = xent_node_next(d->ctx, node)) {
-		FluxNodeData const *nd = flux_store_find(d->store, node);
+		FluxNodeRec const *nd = flux_store_find(d->store, node);
 		if (!nd || nd->nav_slot < XTK_TITLE_BAR_SLOT_LEFT_HEADER || nd->nav_slot > XTK_TITLE_BAR_SLOT_RIGHT_HEADER)
 			continue;
 		if (!xent_node_first(d->ctx, node)) continue;
@@ -300,29 +300,29 @@ static bool titlebar_slots(FluxTitleBarData *d, XentNodeId slots [3]) {
 
 static XentSize titlebar_slot_size(XentCtx *ctx, XentNodeId node, float height) {
 	XentSize size = {0};
-	xent_layout_desired_size(ctx, xent_node_first(ctx, node), (XentSize) {INFINITY, height}, &size);
+	xent_desired_size(ctx, xent_node_first(ctx, node), (XentSize) {INFINITY, height}, &size);
 	return size;
 }
 
-static float titlebar_text_extent(FluxTitleBarData const *d) {
+static float titlebar_text_extent(FluxTitleBarState const *d) {
 	float title    = d->title_w > 0.0f ? d->title_w + FLUX_TB_TITLE_MARGIN : 0.0f;
 	float subtitle = d->subtitle_w > 0.0f ? d->subtitle_w + FLUX_TB_SUBTITLE_MARGIN : 0.0f;
 	return title + subtitle;
 }
 
-static bool titlebar_place_slot(FluxTitleBarData *d, unsigned slot, XentNodeId node, FluxRect box) {
+static bool titlebar_place_slot(FluxTitleBarState *d, unsigned slot, XentNodeId node, FluxRect box) {
 	if (d->slot_node [slot] == node && memcmp(&d->slot_rect [slot], &box, sizeof(box)) == 0) return false;
 	d->slot_node [slot] = node;
 	d->slot_rect [slot] = box;
 	if (!node) return true;
-	FluxNodeData *nd = flux_store_find(d->store, node);
+	FluxNodeRec *nd = flux_store_find(d->store, node);
 	if (nd) nd->clips_children = true;
 	xent_setpos(d->ctx, node, (XentPoint) {box.x, box.y});
 	xent_setsize(d->ctx, node, (XentSize) {box.w, box.h});
 	return true;
 }
 
-static bool titlebar_layout_slots(FluxTitleBarData *d, XentNodeId const slots [3], FluxRect bounds) {
+static bool titlebar_layout_slots(FluxTitleBarState *d, XentNodeId const slots [3], FluxRect bounds) {
 	XentSize left               = titlebar_slot_size(d->ctx, slots [0], bounds.h);
 	XentSize center             = titlebar_slot_size(d->ctx, slots [1], bounds.h);
 	XentSize right              = titlebar_slot_size(d->ctx, slots [2], bounds.h);
@@ -348,10 +348,10 @@ static bool titlebar_layout_slots(FluxTitleBarData *d, XentNodeId const slots [3
 	return changed;
 }
 
-uint32_t flux_titlebar_frame(XentCtx *ctx, FluxStore *store, XentNodeId node, FluxNodeData *nd) {
+uint32_t flux_titlebar_frame(XentCtx *ctx, FluxStore *store, XentNodeId node, FluxNodeRec *nd) {
 	( void ) store;
-	FluxTitleBarData *d    = nd->component_data;
-	XentRect          rect = {0};
+	FluxTitleBarState *d    = nd->component_data;
+	XentRect           rect = {0};
 	if (!d || !xent_layout_rect(ctx, node, &rect)) return 0u;
 	XentNodeId slots [3] = {0};
 	bool       present   = titlebar_slots(d, slots);
@@ -367,14 +367,14 @@ uint32_t flux_titlebar_frame(XentCtx *ctx, FluxStore *store, XentNodeId node, Fl
 	return changed ? FLUX_FRAME_REDRAW : 0u;
 }
 
-static int titlebar_add_slot_regions(FluxTitleBarData const *d, XentRect const *r, bool rtl, FluxRect *pass) {
+static int titlebar_add_slot_regions(FluxTitleBarState const *d, XentRect const *r, bool rtl, FluxRect *pass) {
 	int n = 0;
 	for (unsigned i = 0; i < 3; i++)
 		if (d->slot_node [i]) pass [n++] = titlebar_window_rect(r, &d->slot_rect [i], rtl);
 	return n;
 }
 
-static void titlebar_sync_hit_regions(FluxTitleBarData *d, XentRect const *r, bool rtl) {
+static void titlebar_sync_hit_regions(FluxTitleBarState *d, XentRect const *r, bool rtl) {
 	FluxRect           bounds = {r->x, r->y, r->w, r->h};
 	FluxRect           local  = {0.0f, 0.0f, r->w, r->h};
 	FluxTitleBarLayout l
@@ -393,8 +393,8 @@ static void titlebar_sync_hit_regions(FluxTitleBarData *d, XentRect const *r, bo
 	flux_window_setmaxbutton(d->window, titlebar_window_rect(r, &l.max, rtl));
 }
 
-void flux_titlebar_sync(XentCtx *ctx, XentNodeId node, struct FluxNodeData *nd) {
-	FluxTitleBarData *d = ( FluxTitleBarData * ) nd->component_data;
+void flux_titlebar_sync(XentCtx *ctx, XentNodeId node, struct FluxNodeRec *nd) {
+	FluxTitleBarState *d = ( FluxTitleBarState * ) nd->component_data;
 	if (!d || !d->integrate_window || !d->window) return;
 	HWND hwnd    = flux_window_hwnd(d->window);
 	d->maximized = hwnd && IsZoomed(hwnd);
@@ -404,8 +404,8 @@ void flux_titlebar_sync(XentCtx *ctx, XentNodeId node, struct FluxNodeData *nd) 
 	titlebar_sync_hit_regions(d, &r, rtl);
 }
 
-void flux_titlebar_set_title(FluxStore *store, XentNodeId id, char const *title, char const *subtitle) {
-	FluxTitleBarData *d = titlebar_data(store, id);
+void flux_titlebar_settitle(FluxStore *store, XentNodeId id, char const *title, char const *subtitle) {
+	FluxTitleBarState *d = titlebar_data(store, id);
 	if (!d) return;
 	flux_str_free(d->title);
 	flux_str_free(d->subtitle);
@@ -414,8 +414,8 @@ void flux_titlebar_set_title(FluxStore *store, XentNodeId id, char const *title,
 	titlebar_measure_title(d);
 }
 
-void flux_titlebar_set_back(FluxStore *store, XentNodeId id, bool show, bool disabled) {
-	FluxTitleBarData *d = titlebar_data(store, id);
+void flux_titlebar_setback(FluxStore *store, XentNodeId id, bool show, bool disabled) {
+	FluxTitleBarState *d = titlebar_data(store, id);
 	if (!d) return;
 	d->show_back     = show;
 	d->back_disabled = disabled;
@@ -423,19 +423,19 @@ void flux_titlebar_set_back(FluxStore *store, XentNodeId id, bool show, bool dis
 }
 
 void flux_titlebar_settoggle(FluxStore *store, XentNodeId id, bool show) {
-	FluxTitleBarData *d = titlebar_data(store, id);
+	FluxTitleBarState *d = titlebar_data(store, id);
 	if (!d) return;
 	d->show_pane_toggle = show;
 	titlebar_update_focusable(d);
 }
 
-void flux_titlebar_set_icon(FluxStore *store, XentNodeId id, char const *icon) {
-	FluxTitleBarData *d = titlebar_data(store, id);
+void flux_titlebar_seticon(FluxStore *store, XentNodeId id, char const *icon) {
+	FluxTitleBarState *d = titlebar_data(store, id);
 	if (d) titlebar_set_icon(d, icon);
 }
 
-void flux_titlebar_set_window_integration(FluxStore *store, XentNodeId id, bool integrate) {
-	FluxTitleBarData *d = titlebar_data(store, id);
+void flux_titlebar_setwindowintegration(FluxStore *store, XentNodeId id, bool integrate) {
+	FluxTitleBarState *d = titlebar_data(store, id);
 	if (!d || d->integrate_window == integrate) return;
 	d->integrate_window = integrate;
 	d->frame            = (FluxTitleBarFrame) {.integrated = integrate};
@@ -453,7 +453,7 @@ enum
 	TB_UIA_MAX_PARTS = 7,
 };
 
-static int tb_uia_parts(FluxTitleBarData const *d, int parts [TB_UIA_MAX_PARTS]) {
+static int tb_uia_parts(FluxTitleBarState const *d, int parts [TB_UIA_MAX_PARTS]) {
 	int n = 0;
 	if (d->show_back) parts [n++] = FLUX_TB_REGION_BACK;
 	if (d->show_pane_toggle) parts [n++] = FLUX_TB_REGION_PANE;
@@ -469,32 +469,32 @@ static int tb_uia_parts(FluxTitleBarData const *d, int parts [TB_UIA_MAX_PARTS])
 	return n;
 }
 
-static int tb_uia_part(FluxStore *store, XentNodeId node, int sub, FluxTitleBarData **out) {
-	FluxTitleBarData *d = titlebar_data(store, node);
-	int               parts [TB_UIA_MAX_PARTS];
-	int               n = d ? tb_uia_parts(d, parts) : 0;
-	int               i = sub - FLUX_UIA_SUB_HEAD;
-	*out                = d;
+static int tb_uia_part(FluxStore *store, XentNodeId node, int sub, FluxTitleBarState **out) {
+	FluxTitleBarState *d = titlebar_data(store, node);
+	int                parts [TB_UIA_MAX_PARTS];
+	int                n = d ? tb_uia_parts(d, parts) : 0;
+	int                i = sub - FLUX_UIA_SUB_HEAD;
+	*out                 = d;
 	return i >= 0 && i < n ? parts [i] : FLUX_TB_REGION_NONE;
 }
 
-int flux_titlebar_uia_heads(FluxStore *store, XentNodeId node) {
-	FluxTitleBarData *d = titlebar_data(store, node);
-	int               parts [TB_UIA_MAX_PARTS];
+int flux_titlebar_uiaheads(FluxStore *store, XentNodeId node) {
+	FluxTitleBarState *d = titlebar_data(store, node);
+	int                parts [TB_UIA_MAX_PARTS];
 	return d ? tb_uia_parts(d, parts) : 0;
 }
 
-int flux_titlebar_uia_kind(FluxStore *store, XentNodeId node, int sub, unsigned *patterns) {
-	FluxTitleBarData *d    = NULL;
-	int               part = tb_uia_part(store, node, sub, &d);
-	bool              text = part == TB_UIA_TITLE || part == TB_UIA_SUBTITLE;
-	*patterns              = text ? 0u : FLUX_UIA_P_INVOKE;
+int flux_titlebar_uiakind(FluxStore *store, XentNodeId node, int sub, unsigned *patterns) {
+	FluxTitleBarState *d    = NULL;
+	int                part = tb_uia_part(store, node, sub, &d);
+	bool               text = part == TB_UIA_TITLE || part == TB_UIA_SUBTITLE;
+	*patterns               = text ? 0u : FLUX_UIA_P_INVOKE;
 	return text ? FLUX_UIA_TEXT : FLUX_UIA_BUTTON;
 }
 
-bool flux_titlebar_uia_rect(FluxStore *store, XentNodeId node, int sub, XentRect *rect) {
-	FluxTitleBarData *d    = NULL;
-	int               part = tb_uia_part(store, node, sub, &d);
+bool flux_titlebar_uiarect(FluxStore *store, XentNodeId node, int sub, XentRect *rect) {
+	FluxTitleBarState *d    = NULL;
+	int                part = tb_uia_part(store, node, sub, &d);
 	if (part == FLUX_TB_REGION_NONE) return false;
 	FluxRect           b = {0.0f, 0.0f, rect->w, rect->h};
 	FluxTitleBarLayout l
@@ -506,60 +506,60 @@ bool flux_titlebar_uia_rect(FluxStore *store, XentNodeId node, int sub, XentRect
 	                  : part == FLUX_TB_REGION_MAX  ? l.max
 	                  : part == FLUX_TB_REGION_CLOSE
 	                    ? l.close
-	                    : flux_titlebar_text_rect(
+	                    : flux_titlebar_textrect(
 							&l, rect->h, d->title_w, subtitle ? d->subtitle_w : d->title_w, d->title && d->title [0], subtitle
 						  );
 	*rect             = (XentRect) {rect->x + p.x, rect->y + p.y, p.w, p.h};
 	return true;
 }
 
-void flux_titlebar_uia_subname(FluxStore *store, XentNodeId node, int sub, char *out, size_t size) {
-	FluxTitleBarData *d    = NULL;
-	int               part = tb_uia_part(store, node, sub, &d);
-	char const       *text = part == FLUX_TB_REGION_BACK  ? "Back"
-	                       : part == FLUX_TB_REGION_PANE  ? "Toggle Navigation"
-	                       : part == FLUX_TB_REGION_MIN   ? "Minimize"
-	                       : part == FLUX_TB_REGION_MAX   ? (d->maximized ? "Restore" : "Maximize")
-	                       : part == FLUX_TB_REGION_CLOSE ? "Close"
-	                       : part == TB_UIA_TITLE         ? d->title
-	                       : part == TB_UIA_SUBTITLE      ? d->subtitle
-	                                                      : NULL;
+void flux_titlebar_uiasubname(FluxStore *store, XentNodeId node, int sub, char *out, size_t size) {
+	FluxTitleBarState *d    = NULL;
+	int                part = tb_uia_part(store, node, sub, &d);
+	char const        *text = part == FLUX_TB_REGION_BACK  ? "Back"
+	                        : part == FLUX_TB_REGION_PANE  ? "Toggle Navigation"
+	                        : part == FLUX_TB_REGION_MIN   ? "Minimize"
+	                        : part == FLUX_TB_REGION_MAX   ? (d->maximized ? "Restore" : "Maximize")
+	                        : part == FLUX_TB_REGION_CLOSE ? "Close"
+	                        : part == TB_UIA_TITLE         ? d->title
+	                        : part == TB_UIA_SUBTITLE      ? d->subtitle
+	                                                       : NULL;
 	if (text) snprintf(out, size, "%s", text);
 }
 
-bool flux_titlebar_uia_enabled(FluxStore *store, XentNodeId node, int sub) {
-	FluxTitleBarData *d = NULL;
+bool flux_titlebar_uiaenabled(FluxStore *store, XentNodeId node, int sub) {
+	FluxTitleBarState *d = NULL;
 	return tb_uia_part(store, node, sub, &d) != FLUX_TB_REGION_BACK || !d->back_disabled;
 }
 
-bool flux_titlebar_uia_focusable(FluxStore *store, XentNodeId node, int sub) {
-	FluxTitleBarData *d    = NULL;
-	int               part = tb_uia_part(store, node, sub, &d);
+bool flux_titlebar_uiafocusable(FluxStore *store, XentNodeId node, int sub) {
+	FluxTitleBarState *d    = NULL;
+	int                part = tb_uia_part(store, node, sub, &d);
 	return d && titlebar_can_focus(d, part);
 }
 
-bool flux_titlebar_uia_focused(FluxStore *store, XentNodeId node, int sub) {
-	FluxTitleBarData *d    = NULL;
-	int               part = tb_uia_part(store, node, sub, &d);
+bool flux_titlebar_uiafocused(FluxStore *store, XentNodeId node, int sub) {
+	FluxTitleBarState *d    = NULL;
+	int                part = tb_uia_part(store, node, sub, &d);
 	return d && titlebar_can_focus(d, part) && d->focus_part == part;
 }
 
-void flux_titlebar_uia_focus(FluxStore *store, XentNodeId node, int sub) {
-	FluxTitleBarData *d    = NULL;
-	int               part = tb_uia_part(store, node, sub, &d);
+void flux_titlebar_uiafocus(FluxStore *store, XentNodeId node, int sub) {
+	FluxTitleBarState *d    = NULL;
+	int                part = tb_uia_part(store, node, sub, &d);
 	if (d && titlebar_can_focus(d, part)) titlebar_set_focus_part(d, part);
 }
 
-bool flux_titlebar_uia_invoke(FluxStore *store, XentNodeId node, int sub) {
-	FluxTitleBarData *d    = NULL;
-	int               part = tb_uia_part(store, node, sub, &d);
+bool flux_titlebar_uiainvoke(FluxStore *store, XentNodeId node, int sub) {
+	FluxTitleBarState *d    = NULL;
+	int                part = tb_uia_part(store, node, sub, &d);
 	if (part == FLUX_TB_REGION_NONE || part > FLUX_TB_REGION_CLOSE) return false;
 	if (part == FLUX_TB_REGION_BACK && d->back_disabled) return false;
 	titlebar_invoke(d, part);
 	return true;
 }
 
-void flux_titlebar_uia_name(FluxStore *store, XentNodeId node, char *out, size_t size) {
-	FluxTitleBarData *d = titlebar_data(store, node);
+void flux_titlebar_uianame(FluxStore *store, XentNodeId node, char *out, size_t size) {
+	FluxTitleBarState *d = titlebar_data(store, node);
 	if (d && d->title) snprintf(out, size, "%s", d->title);
 }

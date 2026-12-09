@@ -65,8 +65,8 @@ static bool trim_shows_ellipsis(XentTextTrim trim) {
 
 static DWRITE_TEXT_RANGE run_to_range(char const *utf8, XentTextRun const *run) {
 	uint32_t          len   = ( uint32_t ) strlen(utf8);
-	UINT32            start = flux_utf8_to_utf16_offset(utf8, len, run->offset);
-	UINT32            end   = flux_utf8_to_utf16_offset(utf8, len, run->offset + run->length);
+	UINT32            start = flux_utf8_toutf16offset(utf8, len, run->offset);
+	UINT32            end   = flux_utf8_toutf16offset(utf8, len, run->offset + run->length);
 	DWRITE_TEXT_RANGE range = {start, end > start ? end - start : 0u};
 	return range;
 }
@@ -83,7 +83,7 @@ static void apply_run_style(IDWriteTextLayout *layout, char const *utf8, XentTex
 	IDWriteTextLayout_SetFontStyle(layout, to_dw_slant(run->slant), range);
 
 	wchar_t family [FLUX_FAMILY_BUF];
-	if (run->font_family && run->font_family [0] && flux_utf8_to_wchar(run->font_family, family, FLUX_FAMILY_BUF) > 0)
+	if (run->font_family && run->font_family [0] && flux_utf8_towchar(run->font_family, family, FLUX_FAMILY_BUF) > 0)
 		IDWriteTextLayout_SetFontFamilyName(layout, family, range);
 }
 

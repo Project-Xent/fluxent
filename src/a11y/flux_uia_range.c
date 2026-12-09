@@ -30,8 +30,8 @@ static FluxUiaRange                *range_unwrap(ITextRangeProvider *p) {
 }
 
 static bool range_open(FluxUiaRange *r, UiaDoc *doc) {
-	if (!flux_uia_doc_open(&r->info, r->node, r->sub, doc)) {
-		flux_uia_doc_close(doc);
+	if (!flux_uiadoc_open(&r->info, r->node, r->sub, doc)) {
+		flux_uiadoc_close(doc);
 		return false;
 	}
 	if (r->end > doc->len) r->end = doc->len;
@@ -40,14 +40,14 @@ static bool range_open(FluxUiaRange *r, UiaDoc *doc) {
 }
 
 ITextRangeProvider *
-flux_uia_range_new(FluxUiaContext const *info, XentNodeId node, int sub, uint32_t start, uint32_t end) {
+flux_uia_rangenew(FluxUiaContext const *info, XentNodeId node, int sub, uint32_t start, uint32_t end) {
 	FluxUiaRange *r = ( FluxUiaRange * ) calloc(1, sizeof(*r));
 	if (!r) return NULL;
 	*r = (FluxUiaRange) {&g_range_vtbl, 1, *info, node, sub, start < end ? start : end, start < end ? end : start};
 	return ( ITextRangeProvider * ) r;
 }
 
-SAFEARRAY *flux_uia_range_array(ITextRangeProvider **ranges, uint32_t count) {
+SAFEARRAY *flux_uia_rangearray(ITextRangeProvider **ranges, uint32_t count) {
 	SAFEARRAY *sa = SafeArrayCreateVector(VT_UNKNOWN, 0, count);
 	for (LONG i = 0; i < ( LONG ) count; i++) {
 		if (sa && ranges [i]) SafeArrayPutElement(sa, &i, ( IUnknown * ) ranges [i]);
@@ -83,7 +83,7 @@ static HRESULT range_out(ITextRangeProvider *made, ITextRangeProvider **out) {
 static HRESULT STDMETHODCALLTYPE range_clone(ITextRangeProvider *p, ITextRangeProvider **out) {
 	FluxUiaRange *r = range_self(p);
 	if (!out) return E_POINTER;
-	return range_out(flux_uia_range_new(&r->info, r->node, r->sub, r->start, r->end), out);
+	return range_out(flux_uia_rangenew(&r->info, r->node, r->sub, r->start, r->end), out);
 }
 
 static HRESULT STDMETHODCALLTYPE range_compare(ITextRangeProvider *p, ITextRangeProvider *other, BOOL *out) {
@@ -113,8 +113,8 @@ static HRESULT STDMETHODCALLTYPE range_expand(ITextRangeProvider *p, enum TextUn
 	FluxUiaRange *r = range_self(p);
 	UiaDoc        doc;
 	if (!range_open(r, &doc)) return UIA_E_ELEMENTNOTAVAILABLE;
-	flux_uia_doc_expand(&doc, unit, r->start, &r->start, &r->end);
-	flux_uia_doc_close(&doc);
+	flux_uiadoc_expand(&doc, unit, r->start, &r->start, &r->end);
+	flux_uiadoc_close(&doc);
 	return S_OK;
 }
 
@@ -138,11 +138,11 @@ static HRESULT STDMETHODCALLTYPE range_find_attr(
 	if (!out) return E_POINTER;
 	*out = NULL;
 	if (!range_open(r, &doc)) return UIA_E_ELEMENTNOTAVAILABLE;
-	flux_uia_doc_attr(&doc, id, &have);
+	flux_uiadoc_attr(&doc, id, &have);
 	bool hit = r->start < r->end && range_same(&have, &val);
 	if (have.vt != VT_UNKNOWN) VariantClear(&have);
-	flux_uia_doc_close(&doc);
-	return hit ? range_out(flux_uia_range_new(&r->info, r->node, r->sub, r->start, r->end), out) : S_OK;
+	flux_uiadoc_close(&doc);
+	return hit ? range_out(flux_uia_rangenew(&r->info, r->node, r->sub, r->start, r->end), out) : S_OK;
 }
 
 static bool range_match(wchar_t const *at, BSTR text, UINT n, bool fold) {
@@ -170,10 +170,10 @@ static HRESULT STDMETHODCALLTYPE range_find_text(
 	if (!text) return E_INVALIDARG;
 	if (!range_open(r, &doc)) return UIA_E_ELEMENTNOTAVAILABLE;
 	int at = range_search(&doc, r, text, backward != FALSE, fold != FALSE);
-	flux_uia_doc_close(&doc);
+	flux_uiadoc_close(&doc);
 	if (at < 0) return S_OK;
 	return range_out(
-	  flux_uia_range_new(&r->info, r->node, r->sub, ( uint32_t ) at, ( uint32_t ) at + SysStringLen(text)), out
+	  flux_uia_rangenew(&r->info, r->node, r->sub, ( uint32_t ) at, ( uint32_t ) at + SysStringLen(text)), out
 	);
 }
 
@@ -183,8 +183,8 @@ static HRESULT STDMETHODCALLTYPE range_attr(ITextRangeProvider *p, TEXTATTRIBUTE
 	if (!out) return E_POINTER;
 	VariantInit(out);
 	if (!range_open(r, &doc)) return UIA_E_ELEMENTNOTAVAILABLE;
-	flux_uia_doc_attr(&doc, id, out);
-	flux_uia_doc_close(&doc);
+	flux_uiadoc_attr(&doc, id, out);
+	flux_uiadoc_close(&doc);
 	return S_OK;
 }
 
@@ -194,15 +194,15 @@ static HRESULT STDMETHODCALLTYPE range_rects(ITextRangeProvider *p, SAFEARRAY **
 	if (!out) return E_POINTER;
 	*out = NULL;
 	if (!range_open(r, &doc)) return UIA_E_ELEMENTNOTAVAILABLE;
-	*out = flux_uia_doc_rects(&doc, r->start, r->end);
-	flux_uia_doc_close(&doc);
+	*out = flux_uiadoc_rects(&doc, r->start, r->end);
+	flux_uiadoc_close(&doc);
 	return *out ? S_OK : E_OUTOFMEMORY;
 }
 
 static HRESULT STDMETHODCALLTYPE range_enclosing(ITextRangeProvider *p, IRawElementProviderSimple **out) {
 	FluxUiaRange *r = range_self(p);
 	if (!out) return E_POINTER;
-	FluxUia *e = r->sub < 0 ? flux_uia_alloc(&r->info, r->node) : flux_uia_alloc_sub(&r->info, r->node, r->sub);
+	FluxUia *e = r->sub < 0 ? flux_uia_alloc(&r->info, r->node) : flux_uia_allocsub(&r->info, r->node, r->sub);
 	*out       = e ? ( IRawElementProviderSimple * ) &e->lpVtblSimple : NULL;
 	return e ? S_OK : E_OUTOFMEMORY;
 }
@@ -217,13 +217,13 @@ static HRESULT STDMETHODCALLTYPE range_text(ITextRangeProvider *p, int max, BSTR
 	uint32_t n = r->end - r->start;
 	if (max >= 0 && n > ( uint32_t ) max) n = ( uint32_t ) max;
 	*out = SysAllocStringLen(doc.len ? doc.wide.text + r->start : L"", n);
-	flux_uia_doc_close(&doc);
+	flux_uiadoc_close(&doc);
 	return *out ? S_OK : E_OUTOFMEMORY;
 }
 
 static uint32_t range_step_forward(UiaDoc const *doc, int unit, uint32_t pos, int count, int *moved) {
 	for (*moved = 0; *moved < count; ++*moved) {
-		uint32_t next = flux_uia_doc_next(doc, unit, pos);
+		uint32_t next = flux_uiadoc_next(doc, unit, pos);
 		if (next >= doc->len || next == pos) break;
 		pos = next;
 	}
@@ -231,7 +231,7 @@ static uint32_t range_step_forward(UiaDoc const *doc, int unit, uint32_t pos, in
 }
 
 static uint32_t range_step_back(UiaDoc const *doc, int unit, uint32_t pos, int count, int *moved) {
-	for (*moved = 0; *moved < count && pos > 0; ++*moved) pos = flux_uia_doc_prev(doc, unit, pos);
+	for (*moved = 0; *moved < count && pos > 0; ++*moved) pos = flux_uiadoc_prev(doc, unit, pos);
 	return pos;
 }
 
@@ -239,10 +239,10 @@ static int range_move(FluxUiaRange *r, UiaDoc const *doc, int unit, int count) {
 	uint32_t s = 0, e = 0;
 	int      moved = 0;
 	if (count == 0 || unit == TextUnit_Page || unit == TextUnit_Document) return 0;
-	flux_uia_doc_expand(doc, unit, r->start, &s, &e);
+	flux_uiadoc_expand(doc, unit, r->start, &s, &e);
 	s = count > 0 ? range_step_forward(doc, unit, s, count, &moved) : range_step_back(doc, unit, s, -count, &moved);
 	if (moved == 0) return 0;
-	flux_uia_doc_expand(doc, unit, s, &r->start, &r->end);
+	flux_uiadoc_expand(doc, unit, s, &r->start, &r->end);
 	return count > 0 ? moved : -moved;
 }
 
@@ -253,7 +253,7 @@ static HRESULT STDMETHODCALLTYPE range_move_unit(ITextRangeProvider *p, enum Tex
 	*out = 0;
 	if (!range_open(r, &doc)) return UIA_E_ELEMENTNOTAVAILABLE;
 	*out = range_move(r, &doc, unit, count);
-	flux_uia_doc_close(&doc);
+	flux_uiadoc_close(&doc);
 	return S_OK;
 }
 
@@ -268,7 +268,7 @@ static void range_set(FluxUiaRange *r, enum TextPatternRangeEndpoint ep, uint32_
 static uint32_t range_walk(UiaDoc const *doc, int unit, uint32_t pos, int count, int *moved) {
 	*moved = 0;
 	while (*moved < count) {
-		uint32_t next = flux_uia_doc_next(doc, unit, pos);
+		uint32_t next = flux_uiadoc_next(doc, unit, pos);
 		if (next == pos) break;
 		pos = next;
 		++*moved;
@@ -289,7 +289,7 @@ static HRESULT STDMETHODCALLTYPE range_move_end(
 	at = count >= 0 ? range_walk(&doc, unit, at, count, &moved) : range_step_back(&doc, unit, at, -count, &moved);
 	range_set(r, ep, at);
 	*out = count >= 0 ? moved : -moved;
-	flux_uia_doc_close(&doc);
+	flux_uiadoc_close(&doc);
 	return S_OK;
 }
 
@@ -304,12 +304,12 @@ static HRESULT STDMETHODCALLTYPE range_move_by_range(
 
 static HRESULT STDMETHODCALLTYPE range_select(ITextRangeProvider *p) {
 	FluxUiaRange *r = range_self(p);
-	flux_uia_dirty_node(&r->info, r->node, FLUX_UIA_DIRTY_PATTERN);
+	flux_uia_dirtynode(&r->info, r->node, FLUX_UIA_DIRTY_PATTERN);
 	UiaDoc doc;
 	if (!range_open(r, &doc)) return UIA_E_ELEMENTNOTAVAILABLE;
 	bool ok = doc.view.selectable && doc.hooks->select;
-	if (ok) doc.hooks->select(r->info.store, r->node, flux_uia_doc_to8(&doc, r->start), flux_uia_doc_to8(&doc, r->end));
-	flux_uia_doc_close(&doc);
+	if (ok) doc.hooks->select(r->info.store, r->node, flux_uiadoc_to8(&doc, r->start), flux_uiadoc_to8(&doc, r->end));
+	flux_uiadoc_close(&doc);
 	return ok ? S_OK : RANGE_UNSUPPORTED;
 }
 
@@ -320,14 +320,14 @@ static HRESULT STDMETHODCALLTYPE range_add(ITextRangeProvider *p) {
 
 static HRESULT STDMETHODCALLTYPE range_scroll(ITextRangeProvider *p, BOOL top) {
 	FluxUiaRange *r = range_self(p);
-	flux_uia_dirty_node(&r->info, r->node, FLUX_UIA_DIRTY_PATTERN);
+	flux_uia_dirtynode(&r->info, r->node, FLUX_UIA_DIRTY_PATTERN);
 	UiaDoc doc;
 	( void ) top;
 	if (!range_open(r, &doc)) return UIA_E_ELEMENTNOTAVAILABLE;
 	if (doc.hooks->reveal)
-		doc.hooks->reveal(r->info.store, r->node, flux_uia_doc_to8(&doc, r->start), flux_uia_doc_to8(&doc, r->end));
-	else flux_uia_bring_into_view(&r->info, r->node);
-	flux_uia_doc_close(&doc);
+		doc.hooks->reveal(r->info.store, r->node, flux_uiadoc_to8(&doc, r->start), flux_uiadoc_to8(&doc, r->end));
+	else flux_uia_bringintoview(&r->info, r->node);
+	flux_uiadoc_close(&doc);
 	return S_OK;
 }
 

@@ -158,7 +158,7 @@ static HRESULT dev_create_resources(FluxGfxDevice *dev) {
 }
 
 static void dev_release_device_resources(FluxGfxDevice *dev) {
-	flux_compositor_dev_destroy(dev->gdevice);
+	flux_compositor_devdestroy(dev->gdevice);
 	dev->gdevice = NULL;
 	FLUX_RELEASE(dev->d2d_device);
 	FLUX_RELEASE(dev->dxgi_device);
@@ -213,7 +213,7 @@ static HRESULT create_surface_context(FluxGfx *gfx) {
 
 static void release_window_resources(FluxGfx *gfx) {
 	if (gfx->d2d_context) ID2D1DeviceContext_SetTarget(gfx->d2d_context, NULL);
-	flux_window_target_destroy(gfx->window_target);
+	flux_window_targetdestroy(gfx->window_target);
 	gfx->window_target   = NULL;
 	gfx->popup_presented = false;
 	gfx->window_acrylic  = false;
@@ -280,7 +280,7 @@ static HRESULT graphics_create_composition_swap_chain(FluxGfx *gfx, UINT w, UINT
 }
 
 static HRESULT graphics_create_composition_target(FluxGfx *gfx) {
-	gfx->window_target = flux_window_target_create(gfx->dev->compositor, gfx->hwnd);
+	gfx->window_target = flux_window_targetcreate(gfx->dev->compositor, gfx->hwnd);
 	if (!gfx->window_target) return E_FAIL;
 
 	if (!gfx->composition_mode) {
@@ -448,7 +448,7 @@ void flux_gfx_end(FluxGfx *gfx) {
 	else if (FAILED(hr)) gfx->last_hr = hr;
 }
 
-bool        flux_gfx_has_presented(FluxGfx const *gfx) { return gfx && gfx->has_presented; }
+bool        flux_gfx_haspresented(FluxGfx const *gfx) { return gfx && gfx->has_presented; }
 
 static RECT gfx_clamp_dirty(FluxGfx const *gfx, RECT const *dirty_px) {
 	LONG max_w = gfx->surface_w > 0u ? ( LONG ) gfx->surface_w : 1;
@@ -462,7 +462,7 @@ static RECT gfx_clamp_dirty(FluxGfx const *gfx, RECT const *dirty_px) {
 	return r;
 }
 
-void flux_gfx_present_dirty(FluxGfx *gfx, bool vsync, RECT const *dirty_px) {
+void flux_gfx_presentdirty(FluxGfx *gfx, bool vsync, RECT const *dirty_px) {
 	if (!gfx || !gfx->swap_chain) return;
 	HRESULT hr;
 	if (!gfx->has_presented || !dirty_px) {
@@ -479,7 +479,7 @@ void flux_gfx_present_dirty(FluxGfx *gfx, bool vsync, RECT const *dirty_px) {
 	else if (FAILED(hr)) gfx->last_hr = hr;
 }
 
-void flux_gfx_present(FluxGfx *gfx, bool vsync) { flux_gfx_present_dirty(gfx, vsync, NULL); }
+void flux_gfx_present(FluxGfx *gfx, bool vsync) { flux_gfx_presentdirty(gfx, vsync, NULL); }
 
 void flux_gfx_clear(FluxGfx *gfx, FluxColor color) {
 	if (!gfx || !gfx->d2d_context) return;
@@ -518,14 +518,14 @@ IDWriteFactory3 *flux_gfx_dwrite(FluxGfx *gfx) {
 
 FluxCompositor *flux_graphics_compositor(FluxGfx *gfx) { return gfx && gfx->dev ? gfx->dev->compositor : NULL; }
 
-bool            flux_graphics_composition_enabled(FluxGfx const *gfx) { return gfx && gfx->composition_mode; }
+bool            flux_graphics_compositionenabled(FluxGfx const *gfx) { return gfx && gfx->composition_mode; }
 
-WUC_Visual     *flux_graphics_composition_root(FluxGfx *gfx) {
-	return gfx ? flux_window_target_root(gfx->window_target) : NULL;
+WUC_Visual     *flux_graphics_compositionroot(FluxGfx *gfx) {
+	return gfx ? flux_window_targetroot(gfx->window_target) : NULL;
 }
 
 static bool gfx_install_acrylic(FluxGfx *gfx, float blur) {
-	WUC_Brush *backdrop = flux_effect_host_blur(gfx->dev->compositor, blur);
+	WUC_Brush *backdrop = flux_effect_hostblur(gfx->dev->compositor, blur);
 	if (!backdrop) return false;
 	flux_wintarget_setbackdrop(gfx->window_target, backdrop);
 	if (gfx->plate [2] > 0.0f)
@@ -536,7 +536,7 @@ static bool gfx_install_acrylic(FluxGfx *gfx, float blur) {
 	return true;
 }
 
-bool flux_gfx_enable_acrylic(FluxGfx *gfx, float blur) {
+bool flux_gfx_enableacrylic(FluxGfx *gfx, float blur) {
 	if (!gfx || !gfx->dev || !gfx->composition_mode || !gfx->window_target || !gfx->swap_chain) return false;
 	if (!gfx->popup_presented
 	    && FAILED(flux_wintarget_presentchild(gfx->window_target, ( IUnknown * ) gfx->swap_chain)))
@@ -551,10 +551,10 @@ bool flux_gfx_enable_acrylic(FluxGfx *gfx, float blur) {
 	return gfx->window_acrylic;
 }
 
-WUC_CompositionGraphicsDevice *flux_graphics_graphics_device(FluxGfx *gfx) {
+WUC_CompositionGraphicsDevice *flux_graphics_graphicsdevice(FluxGfx *gfx) {
 	if (!gfx || !gfx->dev || !gfx->dev->compositor || !gfx->dev->d2d_device) return NULL;
 	if (!gfx->dev->gdevice)
-		gfx->dev->gdevice = flux_compositor_dev_create(gfx->dev->compositor, ( IUnknown * ) gfx->dev->d2d_device);
+		gfx->dev->gdevice = flux_compositor_devcreate(gfx->dev->compositor, ( IUnknown * ) gfx->dev->d2d_device);
 	return gfx->dev->gdevice;
 }
 

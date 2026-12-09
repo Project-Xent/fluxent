@@ -2,6 +2,52 @@
 
 Entries start at 0.3.1; earlier releases are described by their tags.
 
+## 0.4.3
+
+- implemented Direct2D `ID2D1PathGeometry` (`ID2D1GeometrySink`) and
+  `ID2D1StrokeStyle` replay with geometry/stroke caching in
+  `flux_dl_replay.c` for general vector paths, two-radius rounded rectangles,
+  stroke caps/joins/miter limits, dash arrays, and solid or linear-gradient
+  fills and strokes;
+- added the six standard WinUI vector `Shapes` (`Rectangle`, `Ellipse`,
+  `Line`, `Polyline`, `Polygon`, `Path`) with WinUI `CShape` `Stretch`
+  (`None`, `Fill`, `Uniform`, `UniformToFill`) measure/arrange semantics and a
+  full SVG `Path.Data` parser (including `F0` / `F1` fill-rule prefixes and all
+  absolute/relative commands), plus `Canvas` encoded display-list replay, and
+  added the *Shapes & Canvas* page to all galleries;
+- added `ListView`, `ListBox`, `GridView`, and `ItemsView` multi-selection and
+  marquee closed-interval projection (`XTK_PROP_SELECTED_RANGES`), programmatic
+  interval updates, and `XTK_EVENT_SELECT_RANGES` notifications carrying
+  `(ranges, count, lead)`;
+- fixed `Expander` expand/collapse stutter by toggling content visibility via
+  `xent_setcollapsed` instead of detaching/re-attaching child subtrees,
+  sampling content height post-layout, respecting `flux_animations_enabled()`,
+  and matching WinUI `Expander.xaml` spline timings (333 ms `KeySpline(0,0,0,1)`
+  expand, 167 ms `KeySpline(1,1,0,1)` collapse);
+- added generic declarative `ContextFlyout` (`menufly` / `xtk_context_menu`)
+  support on arbitrary containers, cards, and `ListView` rows, triggered via
+  right-click, `Shift+F10`, or the Context Menu key;
+- added horizontal scroll synchronization between `colheader` and virtualized
+  `ListView` / `GridView` (`XTK_PROP_CONTENT_WIDTH`, controlled `x`/`y` scroll
+  offsets, `XtkScrollPos` scroll notifications, and `Shift + wheel` horizontal
+  scrolling), and updated the *Details header* gallery pages;
+- updated SDK packaging (`tools/dist.lua`) with `-fno-unwind-tables`,
+  `-fno-asynchronous-unwind-tables`, and `arm64` `-fno-jump-tables` to enable
+  `xent-go` zero-CGO `.syso` static linking on `x86_64` and `arm64`;
+- normalized public and internal C symbol names, unified `fluxent` / `FluXent`
+  casing across source, examples, and galleries, and eliminated all Clang 23
+  and MSVC library build warnings.
+
+### Breaking changes
+
+| Change | Migration |
+| --- | --- |
+| `flux_motion_set_implicit` / `_theme_transition` / `_opacity` / `_translation` / `_scale` / `_rotation` / `_pivot` renamed to `flux_motion_setimplicit` / `setthemetransition` / `setopacity` / `settranslation` / `setscale` / `setrotation` / `setpivot` | Update `flux_motion.h` callers |
+| `flux_motion_connected_prepare` / `_start` / `_cancel` renamed to `flux_conn_prepare` / `flux_conn_start` / `flux_conn_cancel` | Update connected-animation callers |
+| `flux_taskbar_set_progress` / `_overlay` / `_buttons` renamed to `flux_taskbar_setprogress` / `flux_taskbar_setoverlay` / `flux_taskbar_setbuttons` | Update taskbar integration callers |
+| `flux_theme_animations_enabled` / `flux_set_animations_override` renamed to `flux_theme_animated` / `flux_anim_override` | Update theme animation preference callers |
+| `FluxNodeData` renamed to `FluxNodeRec` in `flux_node_store.h`, `flux_input.h`, and `flux_tooltip.h` | Update store/input/tooltip consumers |
+
 ## 0.4.2
 
 - added multilingual text layout, word breaking, and accessibility culture:

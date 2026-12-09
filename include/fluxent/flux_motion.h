@@ -65,21 +65,19 @@ typedef struct FluxConnectedCfg {
 
 bool flux_motion_tick(FluxStore *store, XentCtx *ctx, double now_sec, bool animations_enabled);
 
-void flux_motion_set_implicit(FluxStore *store, XentNodeId node, FluxImplicitCfg const *cfg);
-void flux_motion_set_theme_transition(FluxStore *store, XentNodeId node, FluxThemeTransitionKind kind);
+void flux_motion_setimplicit(FluxStore *store, XentNodeId node, FluxImplicitCfg const *cfg);
+void flux_motion_setthemetransition(FluxStore *store, XentNodeId node, FluxThemeTransitionKind kind);
 
-void flux_motion_set_opacity(FluxStore *store, XentNodeId node, float value);
-void flux_motion_set_translation(FluxStore *store, XentNodeId node, float x, float y);
-void flux_motion_set_scale(FluxStore *store, XentNodeId node, float sx, float sy);
-void flux_motion_set_rotation(FluxStore *store, XentNodeId node, float degrees);
-void flux_motion_set_pivot(FluxStore *store, XentNodeId node, float px, float py);
+void flux_motion_setopacity(FluxStore *store, XentNodeId node, float value);
+void flux_motion_settranslation(FluxStore *store, XentNodeId node, float x, float y);
+void flux_motion_setscale(FluxStore *store, XentNodeId node, float sx, float sy);
+void flux_motion_setrotation(FluxStore *store, XentNodeId node, float degrees);
+void flux_motion_setpivot(FluxStore *store, XentNodeId node, float px, float py);
 
-bool flux_motion_connected_prepare(
-  FluxStore *store, XentCtx *ctx, char const *key, XentNodeId source, FluxConnectedCfg const *cfg
-);
-bool flux_motion_connected_start(
+bool flux_conn_prepare(FluxStore *store, XentCtx *ctx, char const *key, XentNodeId source, FluxConnectedCfg const *cfg);
+bool flux_conn_start(
   FluxStore *store, XentCtx *ctx, char const *key, XentNodeId dest, XentNodeId const *coords, uint32_t coord_count
 );
-void flux_motion_connected_cancel(FluxStore *store, char const *key);
+void flux_conn_cancel(FluxStore *store, char const *key);
 
 #endif

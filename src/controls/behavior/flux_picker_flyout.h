@@ -1,7 +1,7 @@
 #ifndef FLUX_PICKER_FLYOUT_H
 #define FLUX_PICKER_FLYOUT_H
 
-#include "controls/data/flux_picker_data.h"
+#include "controls/state/flux_picker_state.h"
 
 typedef struct FluxPickerFlyoutDesc {
 	XentCtx    *ctx;

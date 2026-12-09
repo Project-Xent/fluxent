@@ -36,11 +36,11 @@ static FluxColorPickerGeom inline flux_colorpicker_geom(bool alpha, bool more_bu
 	return g;
 }
 
-static FluxColorPickerGeom inline flux_colorpicker_geom_of(FluxColorPickerSnapshot const *c) {
+static FluxColorPickerGeom inline flux_colorpicker_geomof(FluxColorPickerSnap const *c) {
 	return flux_colorpicker_geom(c->alpha, c->more_button, c->opened);
 }
 
-static float inline flux_colorpicker_row_y(FluxColorPickerGeom const *g, int row) {
+static float inline flux_colorpicker_rowy(FluxColorPickerGeom const *g, int row) {
 	return g->entries_y + FLUX_CP_ROW_H + FLUX_CP_ROW_GAP + ( float ) row * (FLUX_CP_ROW_GAP + FLUX_CP_ROW_H);
 }
 #endif

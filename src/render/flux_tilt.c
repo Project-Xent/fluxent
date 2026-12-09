@@ -17,7 +17,7 @@ static float tilt_max_angle(float size) {
 }
 
 static void tilt_apply(FluxTilt const *t, float k) {
-	FluxNodeData *nd = flux_store_find(t->store, t->node);
+	FluxNodeRec *nd = flux_store_find(t->store, t->node);
 	if (!nd) return;
 	nd->render_scale    = 1.0f - (1.0f - t->scale) * k;
 	nd->render_rotate_x = t->rotate_x * k;

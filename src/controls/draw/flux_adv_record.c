@@ -84,11 +84,11 @@ static bool list_rec_contrast_checkbox(
   bool on_image
 ) {
 	FluxColor fill = checked ? p->window : p->button_face;
-	if (!flux_rec_fill_rounded(b, box, 3.0f, fill)) return false;
-	if (!checked) return flux_rec_stroke_rounded(b, box, 3.0f, p->button_text, 1.0f);
+	if (!flux_rec_fillrounded(b, box, 3.0f, fill)) return false;
+	if (!checked) return flux_rec_strokerounded(b, box, 3.0f, p->button_text, 1.0f);
 	FluxColor pressed = on_image ? p->window : p->window_text;
 	FluxColor glyph   = list_state_pick(state, p->gray_text, pressed, p->window_text, p->window_text);
-	return flux_rec_glyph_wc(b, box, L"\xE73E", 16.0f, glyph);
+	return flux_rec_glyphwc(b, box, L"\xE73E", 16.0f, glyph);
 }
 
 static bool list_rec_checkbox(
@@ -96,16 +96,16 @@ static bool list_rec_checkbox(
   bool on_image
 ) {
 	if (t->contrast.active) return list_rec_contrast_checkbox(b, &t->contrast, box, state, checked, on_image);
-	bool ok = flux_rec_fill_rounded(b, box, 3.0f, list_checkbox_fill(t, state, checked, on_image));
+	bool ok = flux_rec_fillrounded(b, box, 3.0f, list_checkbox_fill(t, state, checked, on_image));
 	if (!ok) return false;
 	if (!checked) {
 		FluxColor stroke = state->enabled ? t->ctrl_strong_stroke_default : t->ctrl_strong_stroke_disabled;
-		return flux_rec_stroke_rounded(b, box, 3.0f, stroke, 1.0f);
+		return flux_rec_strokerounded(b, box, 3.0f, stroke, 1.0f);
 	}
 	FluxColor glyph = !state->enabled ? t->text_on_accent_disabled
 	                : state->pressed  ? t->text_on_accent_secondary
 	                                  : t->text_on_accent_primary;
-	return flux_rec_glyph_wc(b, box, L"\xE73E", 16.0f, glyph);
+	return flux_rec_glyphwc(b, box, L"\xE73E", 16.0f, glyph);
 }
 
 static FluxColor listbox_item_fill(FluxThemeColors const *t, FluxControlState const *state, bool selected) {
@@ -131,7 +131,7 @@ list_rec_pill(XentDlBuilder *b, FluxRenderCtx const *rc, FluxRect const *bounds,
 	FluxColor              disabled = t->contrast.active ? t->contrast.gray_text : t->accent_disabled;
 	float                  x        = flux_rec_snapx(rc, bounds->x + 4.0f);
 	FluxRect               pill     = {x, bounds->y + (bounds->h - height) * 0.5f, 3.0f, height};
-	return flux_rec_fill_rounded(b, &pill, 1.5f, state->enabled ? fill : disabled);
+	return flux_rec_fillrounded(b, &pill, 1.5f, state->enabled ? fill : disabled);
 }
 
 static bool list_rec_list_cell(
@@ -144,7 +144,7 @@ static bool list_rec_list_cell(
 
 	bool      ok   = true;
 	FluxColor fill = list_item_fill(t, state, selected);
-	if (flux_color_af(fill) > 0.0f) ok = flux_rec_fill_rounded(b, &ib, FLUX_CORNER_RADIUS, fill);
+	if (flux_color_af(fill) > 0.0f) ok = flux_rec_fillrounded(b, &ib, FLUX_CORNER_RADIUS, fill);
 
 	if (ok && selected && !snap->u.list_item.multi) ok = list_rec_pill(b, rc, bounds, state);
 	if (ok && snap->u.list_item.multi) {
@@ -159,13 +159,13 @@ static bool list_rec_grid_contrast_outline(
 ) {
 	if (!selected) {
 		if (!state->enabled || !state->hovered) return true;
-		return flux_rec_stroke_rounded(b, r, FLUX_CORNER_RADIUS, p->highlight, 1.0f);
+		return flux_rec_strokerounded(b, r, FLUX_CORNER_RADIUS, p->highlight, 1.0f);
 	}
 	FluxColor border = state->enabled ? p->highlight : p->gray_text;
 	FluxRect  inner  = rec_inset(r, 2.0f, 2.0f);
-	if (!flux_rec_stroke_rounded(b, r, FLUX_CORNER_RADIUS, border, 2.0f)) return false;
+	if (!flux_rec_strokerounded(b, r, FLUX_CORNER_RADIUS, border, 2.0f)) return false;
 	if (inner.w < 1.0f || inner.h < 1.0f) return true;
-	return flux_rec_stroke_rounded(b, &inner, 3.0f, p->window_text, 1.0f);
+	return flux_rec_strokerounded(b, &inner, 3.0f, p->window_text, 1.0f);
 }
 
 static bool list_rec_grid_outline(
@@ -175,15 +175,15 @@ static bool list_rec_grid_outline(
 	if (!selected) {
 		return !state->enabled
 		    || !state->hovered
-		    || flux_rec_stroke_rounded(b, r, FLUX_CORNER_RADIUS, flux_color_rgba(0, 0, 0, 0x37), 1.0f);
+		    || flux_rec_strokerounded(b, r, FLUX_CORNER_RADIUS, flux_color_rgba(0, 0, 0, 0x37), 1.0f);
 	}
 	FluxColor ring  = !state->enabled ? t->accent_disabled
 	                : state->pressed  ? t->accent_tertiary
 	                : state->hovered  ? t->accent_secondary
 	                                  : t->accent_default;
 	FluxRect  inner = rec_inset(r, 2.0f, 2.0f);
-	return flux_rec_stroke_rounded(b, r, FLUX_CORNER_RADIUS, ring, 2.0f)
-	    && flux_rec_stroke_rounded(b, &inner, 3.0f, t->ctrl_solid_fill_default, 1.0f);
+	return flux_rec_strokerounded(b, r, FLUX_CORNER_RADIUS, ring, 2.0f)
+	    && flux_rec_strokerounded(b, &inner, 3.0f, t->ctrl_solid_fill_default, 1.0f);
 }
 
 static FluxColor list_grid_fill(FluxThemeColors const *t, FluxControlState const *state, bool selected) {
@@ -201,7 +201,7 @@ static bool list_rec_grid_cell(
 	if (ib.w < 2.0f || ib.h < 2.0f) return true;
 
 	FluxColor fill = list_grid_fill(t, state, selected);
-	if (!flux_rec_fill_rounded(b, &ib, FLUX_CORNER_RADIUS, fill)) return false;
+	if (!flux_rec_fillrounded(b, &ib, FLUX_CORNER_RADIUS, fill)) return false;
 	if (!list_rec_grid_outline(b, t, &ib, state, selected)) return false;
 	if (!snap->u.list_item.multi) return true;
 	FluxRect box = {ib.x + ib.w - 22.0f, ib.y + 2.0f, 20.0f, 20.0f};
@@ -222,24 +222,24 @@ static bool items_rec_checkbox(
 ) {
 	FluxColor fill = checked ? (state->enabled ? t->accent_default : t->accent_disabled)
 	                         : (state->enabled ? t->ctrl_on_image_default : t->ctrl_on_image_disabled);
-	bool      ok   = flux_rec_fill_rounded(b, box, FLUX_CORNER_RADIUS, rec_scale_alpha(fill, alpha));
+	bool      ok   = flux_rec_fillrounded(b, box, FLUX_CORNER_RADIUS, rec_scale_alpha(fill, alpha));
 	if (!ok) return false;
 	if (!checked) {
 		FluxColor stroke = state->enabled ? t->ctrl_strong_stroke_default : t->ctrl_strong_stroke_disabled;
-		return flux_rec_stroke_rounded(b, box, FLUX_CORNER_RADIUS, rec_scale_alpha(stroke, alpha), 1.0f);
+		return flux_rec_strokerounded(b, box, FLUX_CORNER_RADIUS, rec_scale_alpha(stroke, alpha), 1.0f);
 	}
 	FluxColor glyph = state->enabled ? t->text_on_accent_primary : t->text_on_accent_disabled;
-	return flux_rec_glyph_wc(b, box, L"\xE73E", 12.0f, rec_scale_alpha(glyph, alpha));
+	return flux_rec_glyphwc(b, box, L"\xE73E", 12.0f, rec_scale_alpha(glyph, alpha));
 }
 
 static bool items_rec_selection(
   XentDlBuilder *b, FluxThemeColors const *t, FluxRect const *bounds, FluxControlState const *state, float alpha
 ) {
 	FluxColor accent = state->enabled ? t->accent_default : t->accent_disabled;
-	if (!flux_rec_stroke_rounded(b, bounds, FLUX_CORNER_RADIUS, rec_scale_alpha(accent, alpha), 3.0f)) return false;
+	if (!flux_rec_strokerounded(b, bounds, FLUX_CORNER_RADIUS, rec_scale_alpha(accent, alpha), 3.0f)) return false;
 	FluxRect inner = {bounds->x + 2.0f, bounds->y + 2.0f, bounds->w - 4.0f, bounds->h - 4.0f};
 	if (inner.w <= 1.0f || inner.h <= 1.0f) return true;
-	return flux_rec_stroke_rounded(
+	return flux_rec_strokerounded(
 	  b, &inner, FLUX_CORNER_RADIUS - 2.0f, rec_scale_alpha(t->ctrl_solid_fill_default, alpha), 1.0f
 	);
 }
@@ -270,8 +270,7 @@ static bool list_rec_items_container(
 
 	FluxColor fill = items_rec_fill(t, state);
 	bool      ok   = true;
-	if (flux_color_af(fill) > 0.0f)
-		ok = flux_rec_fill_rounded(b, &ib, FLUX_CORNER_RADIUS, rec_scale_alpha(fill, alpha));
+	if (flux_color_af(fill) > 0.0f) ok = flux_rec_fillrounded(b, &ib, FLUX_CORNER_RADIUS, rec_scale_alpha(fill, alpha));
 
 	if (ok && selected) ok = items_rec_selection(b, t, &ib, state, alpha);
 	if (ok && multi) ok = items_rec_multi(b, t, &ib, state, selected, alpha);
@@ -286,7 +285,7 @@ bool flux_rec_listitem(
 	XtkListKind            kind = ( XtkListKind ) snap->u.list_item.kind;
 	switch (kind) {
 	case XTK_LIST_KIND_LIST_BOX :
-		return flux_rec_fill_rect(b, bounds, listbox_item_fill(t, state, snap->u.list_item.is_selected));
+		return flux_rec_fillrect(b, bounds, listbox_item_fill(t, state, snap->u.list_item.is_selected));
 	case XTK_LIST_KIND_GRID     : return list_rec_grid_cell(b, t, snap, bounds, state);
 	case XTK_LIST_KIND_ITEMS    : return list_rec_items_container(b, t, snap, bounds, state);
 	case XTK_LIST_KIND_REPEATER : return true;
@@ -297,8 +296,8 @@ bool flux_rec_listitem(
 static bool collection_focus(XentDlBuilder *b, FluxRect const *bounds, float radius, FluxColor outer, FluxColor inner) {
 	if (bounds->w <= 4.0f || bounds->h <= 4.0f) return true;
 	FluxRect inset = rec_inset(bounds, 2.0f, 2.0f);
-	return flux_rec_stroke_rounded(b, bounds, radius, outer, 2.0f)
-	    && flux_rec_stroke_rounded(b, &inset, fmaxf(0.0f, radius - 2.0f), inner, 1.0f);
+	return flux_rec_strokerounded(b, bounds, radius, outer, 2.0f)
+	    && flux_rec_strokerounded(b, &inset, fmaxf(0.0f, radius - 2.0f), inner, 1.0f);
 }
 
 static bool grid_focus(XentDlBuilder *b, FluxContrastColors const *p, FluxRect const *bounds) {
@@ -307,7 +306,7 @@ static bool grid_focus(XentDlBuilder *b, FluxContrastColors const *p, FluxRect c
 	return collection_focus(b, &outline, FLUX_CORNER_RADIUS, p->window_text, p->window);
 }
 
-bool flux_rec_listitem_focus(
+bool flux_rec_listitemfocus(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds
 ) {
 	FluxContrastColors const *p = &flux_rec_theme(rc)->contrast;
@@ -347,8 +346,8 @@ static FluxColor tree_contrast_border(FluxContrastColors const *p, FluxControlSt
 static bool tree_rec_multi_border(XentDlBuilder *b, FluxRect const *row, FluxContrastColors const *p) {
 	FluxRect inner = rec_inset(row, 1.0f, 1.0f);
 	if (inner.w <= 1.0f || inner.h <= 1.0f) return true;
-	return flux_rec_fill_rounded(b, &inner, FLUX_CORNER_RADIUS, p->window)
-	    && flux_rec_stroke_rounded(b, &inner, FLUX_CORNER_RADIUS, p->button_text, 1.0f);
+	return flux_rec_fillrounded(b, &inner, FLUX_CORNER_RADIUS, p->window)
+	    && flux_rec_strokerounded(b, &inner, FLUX_CORNER_RADIUS, p->button_text, 1.0f);
 }
 
 static bool tree_rec_contrast_row(
@@ -359,13 +358,13 @@ static bool tree_rec_contrast_row(
 	FluxColor                 fill = p->window;
 	if (selected && !multi && state->enabled && (state->hovered || state->pressed)) fill = p->button_face;
 	FluxColor border = tree_contrast_border(p, state, selected && !multi);
-	if (!flux_rec_fill_rounded(b, row, FLUX_CORNER_RADIUS, fill)) return false;
-	if (!flux_rec_stroke_rounded(b, row, FLUX_CORNER_RADIUS, border, 1.0f)) return false;
+	if (!flux_rec_fillrounded(b, row, FLUX_CORNER_RADIUS, fill)) return false;
+	if (!flux_rec_strokerounded(b, row, FLUX_CORNER_RADIUS, border, 1.0f)) return false;
 	if (!selected) return true;
 	if (multi) return tree_rec_multi_border(b, row, p);
 	FluxRect pill
 	  = {flux_rec_snapx(rc, row->x), row->y + (row->h - FLUX_TREE_PILL_H) * 0.5f, FLUX_TREE_PILL_W, FLUX_TREE_PILL_H};
-	return flux_rec_fill_rounded(b, &pill, 2.0f, tree_contrast_ink(p, state, true));
+	return flux_rec_fillrounded(b, &pill, 2.0f, tree_contrast_ink(p, state, true));
 }
 
 static FluxCheckState tree_check_state(uint8_t sel_state) {
@@ -385,7 +384,7 @@ static bool tree_rec_checkbox(
 	cs.hovered             = st->hovered && over;
 	cs.pressed             = st->pressed && over;
 	FluxRect box = {col_x, bounds->y + (bounds->h - FLUX_CHECKBOX_SIZE) * 0.5f, FLUX_CHECKBOX_SIZE, FLUX_CHECKBOX_SIZE};
-	return flux_rec_checkbox_box(b, rc, snap, &box, &cs, tree_check_state(sel_state));
+	return flux_rec_checkboxbox(b, rc, snap, &box, &cs, tree_check_state(sel_state));
 }
 
 static bool tree_rec_background(
@@ -395,27 +394,27 @@ static bool tree_rec_background(
 	if (t->contrast.active) return tree_rec_contrast_row(b, rc, ib, st, multi, selected);
 	FluxColor fill = tree_row_fill(t, st, selected && !multi);
 	bool      ok   = true;
-	if (flux_color_af(fill) > 0.0f) ok = flux_rec_fill_rounded(b, ib, FLUX_CORNER_RADIUS, fill);
+	if (flux_color_af(fill) > 0.0f) ok = flux_rec_fillrounded(b, ib, FLUX_CORNER_RADIUS, fill);
 	if (!ok || !selected) return ok;
-	if (multi) return flux_rec_fill_rounded(b, ib, FLUX_CORNER_RADIUS, t->subtle_fill_secondary);
+	if (multi) return flux_rec_fillrounded(b, ib, FLUX_CORNER_RADIUS, t->subtle_fill_secondary);
 	FluxRect pill = {ib->x, ib->y + (ib->h - FLUX_TREE_PILL_H) * 0.5f, FLUX_TREE_PILL_W, FLUX_TREE_PILL_H};
 	pill.x        = flux_rec_snapx(rc, pill.x);
-	return flux_rec_fill_rounded(b, &pill, FLUX_TREE_PILL_R, st->enabled ? t->accent_default : t->text_disabled);
+	return flux_rec_fillrounded(b, &pill, FLUX_TREE_PILL_R, st->enabled ? t->accent_default : t->text_disabled);
 }
 
 static bool tree_rec_content(
-  XentDlBuilder *b, FluxTreeItemSnapshot const *ti, FluxRect const *cr, float chevron_x, float text_x, FluxColor fg
+  XentDlBuilder *b, FluxTreeItemSnap const *ti, FluxRect const *cr, float chevron_x, float text_x, FluxColor fg
 ) {
 	bool ok = true;
 	if (ti->flags & FLUX_TREE_ROW_HAS_CHILDREN) {
 		FluxRect       cb   = {chevron_x, cr->y, FLUX_TREE_CHEVRON_BOX, cr->h};
 		wchar_t const *chev = (ti->flags & FLUX_TREE_ROW_EXPANDED) ? L"\xE70D" : L"\xE76C";
-		ok                  = flux_rec_glyph_wc(b, &cb, chev, FLUX_TREE_CHEVRON_FONT, fg);
+		ok                  = flux_rec_glyphwc(b, &cb, chev, FLUX_TREE_CHEVRON_FONT, fg);
 	}
 	if (ok && ti->glyph) {
 		wchar_t  glyph [2]  = {( wchar_t ) ti->glyph, 0};
 		FluxRect gb         = {text_x, cr->y, FLUX_TREE_ICON_GLYPH, cr->h};
-		ok                  = flux_rec_glyph_wc(b, &gb, glyph, FLUX_TREE_ICON_GLYPH, fg);
+		ok                  = flux_rec_glyphwc(b, &gb, glyph, FLUX_TREE_ICON_GLYPH, fg);
 		text_x             += FLUX_TREE_ICON_ADVANCE;
 	}
 	if (!ok || !ti->label || !ti->label [0]) return ok;
@@ -427,13 +426,13 @@ static bool tree_rec_row_content(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *row,
   FluxControlState const *state, bool multi
 ) {
-	FluxTreeItemSnapshot const *ti        = &snap->u.tree_item;
-	float                       ix        = row->x + FLUX_TREE_INDENT * ( float ) ti->depth;
-	float                       pt        = multi ? 0.0f : FLUX_TREE_CONTENT_PAD_T;
-	float                       pb        = multi ? 0.0f : FLUX_TREE_CONTENT_PAD_B;
-	FluxRect                    cr        = {row->x, row->y + pt, row->w, row->h - pt - pb};
-	float                       chevron_x = ix + (multi ? FLUX_TREE_MULTI_CHEVRON_X : FLUX_TREE_CHEVRON_PAD);
-	float                       text_x = multi ? chevron_x + FLUX_TREE_CHEVRON_ZONE_MULTI : ix + FLUX_TREE_CHEVRON_ZONE;
+	FluxTreeItemSnap const *ti        = &snap->u.tree_item;
+	float                   ix        = row->x + FLUX_TREE_INDENT * ( float ) ti->depth;
+	float                   pt        = multi ? 0.0f : FLUX_TREE_CONTENT_PAD_T;
+	float                   pb        = multi ? 0.0f : FLUX_TREE_CONTENT_PAD_B;
+	FluxRect                cr        = {row->x, row->y + pt, row->w, row->h - pt - pb};
+	float                   chevron_x = ix + (multi ? FLUX_TREE_MULTI_CHEVRON_X : FLUX_TREE_CHEVRON_PAD);
+	float                   text_x    = multi ? chevron_x + FLUX_TREE_CHEVRON_ZONE_MULTI : ix + FLUX_TREE_CHEVRON_ZONE;
 	if (multi && !tree_rec_checkbox(b, rc, snap, row, ix, state, ti->sel_state)) return false;
 	bool selected = !multi && ti->sel_state == FLUX_TREE_SEL_SELECTED;
 	return tree_rec_content(b, ti, &cr, chevron_x, text_x, tree_row_fg(flux_rec_theme(rc), state, selected));
@@ -443,8 +442,8 @@ bool flux_rec_treeitem(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds,
   FluxControlState const *state
 ) {
-	FluxTreeItemSnapshot const *ti = &snap->u.tree_item;
-	FluxControlState            st = *state;
+	FluxTreeItemSnap const *ti = &snap->u.tree_item;
+	FluxControlState        st = *state;
 	if (ti->flags & FLUX_TREE_ROW_DISABLED) st.enabled = 0;
 
 	bool     multi = (ti->flags & FLUX_TREE_ROW_MULTI) != 0;
@@ -460,7 +459,7 @@ bool flux_rec_treeitem(
 	FluxThemeColors const *t  = flux_rec_theme(rc);
 	if (t->contrast.active)
 		return collection_focus(b, &fr, FLUX_CORNER_RADIUS, t->focus_stroke_outer, t->focus_stroke_inner);
-	return flux_rec_focus_rect(b, t, &fr, FLUX_CORNER_RADIUS);
+	return flux_rec_focusrect(b, t, &fr, FLUX_CORNER_RADIUS);
 }
 
 static bool nav_rec_shadow(XentDlBuilder *b, FluxRect const *pb, float opacity) {
@@ -479,12 +478,12 @@ static bool nav_rec_content_layer(
 	float    cx    = snap->u.nav.nav_content_x;
 	float    cy    = snap->u.nav.nav_content_y;
 	FluxRect raw   = {root->x + cx, root->y + cy, root->w - cx, root->h - cy};
-	FluxRect layer = flux_rec_snap_bounds(rc, &raw);
+	FluxRect layer = flux_rec_snapbounds(rc, &raw);
 	if (layer.w < 1.0f || layer.h < 1.0f) return true;
-	if (t->contrast.active) return flux_rec_fill_rect(b, &layer, t->contrast.window);
+	if (t->contrast.active) return flux_rec_fillrect(b, &layer, t->contrast.window);
 	if (snap->u.nav.nav_top || cx < 0.5f)
-		return flux_rec_fill_rect(b, &layer, t->layer_default)
-		    && flux_rec_line_h(
+		return flux_rec_fillrect(b, &layer, t->layer_default)
+		    && flux_rec_lineh(
 			  b, layer.x, layer.x + layer.w, layer.y + FLUX_STROKE_WIDTH * 0.5f, FLUX_STROKE_WIDTH,
 			  t->card_stroke_default
 			);
@@ -493,7 +492,7 @@ static bool nav_rec_content_layer(
 	float    w   = flux_rec_hairline(rc);
 	FluxRect ext = {layer.x, layer.y, layer.w + r, layer.h + r};
 	bool     ok  = xent_dl_pushcliprect(b, flux_rec_xrect(&layer));
-	if (ok) ok = flux_rec_inner_border_rounded(b, &ext, r, w, t->layer_default, t->card_stroke_default);
+	if (ok) ok = flux_rec_innerborderrounded(b, &ext, r, w, t->layer_default, t->card_stroke_default);
 	return xent_dl_popclip(b) && ok;
 }
 
@@ -504,15 +503,15 @@ bool flux_rec_nav(XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap cons
 	if (!snap->u.nav.nav_is_pane) return nav_rec_content_layer(b, rc, bounds, snap, t);
 	if (t->contrast.active) {
 		FluxColor fill = snap->u.nav.nav_pane_solid ? t->contrast.window : t->contrast.button_face;
-		return flux_rec_fill_rect(b, &pb, fill);
+		return flux_rec_fillrect(b, &pb, fill);
 	}
 
 	bool ok = nav_rec_shadow(b, &pb, snap->u.nav.nav_shadow_opacity);
 	if (!ok || !snap->u.nav.nav_pane_solid) return ok;
-	ok = flux_rec_fill_rect(b, &pb, t->solid_background);
+	ok = flux_rec_fillrect(b, &pb, t->solid_background);
 	if (!ok) return false;
 	if (snap->u.nav.nav_top)
-		return flux_rec_line_h(
+		return flux_rec_lineh(
 		  b, pb.x, pb.x + pb.w, pb.y + pb.h - FLUX_STROKE_WIDTH * 0.5f, FLUX_STROKE_WIDTH, t->divider_stroke_default
 		);
 	return flux_rec_strokev(
@@ -532,7 +531,7 @@ nav_rec_separator(XentDlBuilder *b, FluxRect const *ib, FluxRenderSnap const *sn
 		return flux_rec_strokev(b, x, y0, y0 + FLUX_NAV_SEP_TOP_LINE_H, 1.0f, t->divider_stroke_default);
 	}
 	float y = ib->y + 3.0f + 0.5f;
-	return flux_rec_line_h(b, ib->x, ib->x + ib->w, y, 1.0f, t->divider_stroke_default);
+	return flux_rec_lineh(b, ib->x, ib->x + ib->w, y, 1.0f, t->divider_stroke_default);
 }
 
 static bool nav_rec_header(XentDlBuilder *b, FluxRect const *ib, FluxRenderSnap const *snap, FluxThemeColors const *t) {
@@ -580,7 +579,7 @@ static NavChrome nav_chrome(FluxThemeColors const *t, FluxControlState const *st
 
 static bool nav_rec_fill(XentDlBuilder *b, FluxRect const *r, float radius, FluxColor fill) {
 	if (flux_color_af(fill) <= 0.0f) return true;
-	return radius > 0.0f ? flux_rec_fill_rounded(b, r, radius, fill) : flux_rec_fill_rect(b, r, fill);
+	return radius > 0.0f ? flux_rec_fillrounded(b, r, radius, fill) : flux_rec_fillrect(b, r, fill);
 }
 
 static bool
@@ -588,8 +587,7 @@ nav_rec_top_icon_only(XentDlBuilder *b, FluxRect const *slot, wchar_t const *gly
 	FluxRect box = {
 	  slot->x + (NAV_TOP_ICON_ONLY_SLOT - NAV_TOP_ICON_ONLY) * 0.5f, slot->y + (slot->h - NAV_TOP_ICON_ONLY) * 0.5f,
 	  NAV_TOP_ICON_ONLY, NAV_TOP_ICON_ONLY};
-	return nav_rec_fill(b, &box, FLUX_CORNER_RADIUS, fill)
-	    && flux_rec_glyph_wc(b, &box, glyph, FLUX_NAV_ICON_GLYPH, fg);
+	return nav_rec_fill(b, &box, FLUX_CORNER_RADIUS, fill) && flux_rec_glyphwc(b, &box, glyph, FLUX_NAV_ICON_GLYPH, fg);
 }
 
 static bool nav_rec_label(XentDlBuilder *b, FluxRect const *tr, char const *label, FluxColor fg) {
@@ -602,7 +600,7 @@ nav_rec_icon_at(XentDlBuilder *b, float *x, FluxRect const *row, wchar_t const *
 	if (!glyph) return true;
 	FluxRect icon  = {*x, row->y, FLUX_NAV_ICON_GLYPH, row->h};
 	*x            += FLUX_NAV_ICON_GLYPH + gap;
-	return flux_rec_glyph_wc(b, &icon, glyph, FLUX_NAV_ICON_GLYPH, fg);
+	return flux_rec_glyphwc(b, &icon, glyph, FLUX_NAV_ICON_GLYPH, fg);
 }
 
 static bool nav_rec_top_item(
@@ -621,7 +619,7 @@ static bool nav_rec_top_item(
 	FluxRect cb   = {lr.x + lr.w - NAV_CHEVRON_BOX, lr.y, NAV_CHEVRON_BOX, lr.h};
 	ok            = ok && nav_rec_label(b, &tr, snap->u.nav.label, style.text);
 	return ok
-	    && (chev <= 0.0f || flux_rec_up_down_chevron(b, rc, snap, &cb, state, snap->u.nav.nav_expanded, style.text));
+	    && (chev <= 0.0f || flux_rec_updownchevron(b, rc, snap, &cb, state, snap->u.nav.nav_expanded, style.text));
 }
 
 static bool nav_rec_overflow_item(
@@ -639,17 +637,17 @@ static bool nav_rec_overflow_item(
 	FluxRect cb  = {end - NAV_CHEVRON_BOX, row->y, NAV_CHEVRON_BOX, row->h};
 	FluxRect tr  = {x, row->y, (kids ? cb.x : end) - x - NAV_OVF_TEXT_TRAIL, row->h};
 	ok           = ok && nav_rec_label(b, &tr, snap->u.nav.label, style.text);
-	return ok && (!kids || flux_rec_up_down_chevron(b, rc, snap, &cb, state, snap->u.nav.nav_expanded, style.text));
+	return ok && (!kids || flux_rec_updownchevron(b, rc, snap, &cb, state, snap->u.nav.nav_expanded, style.text));
 }
 
 static bool
 nav_rec_more(XentDlBuilder *b, FluxRect const *box, FluxControlState const *state, FluxThemeColors const *t) {
 	NavChrome style = nav_chrome(t, state, false, true);
 	return nav_rec_fill(b, box, 0.0f, style.fill)
-	    && flux_rec_glyph_wc(b, box, L"\xE712", FLUX_NAV_ICON_GLYPH, style.text);
+	    && flux_rec_glyphwc(b, box, L"\xE712", FLUX_NAV_ICON_GLYPH, style.text);
 }
 
-static XentAffine2 nav_ind_scale_transform(FluxNavSnapshot const *nav, FluxRect const *pill) {
+static XentAffine2 nav_ind_scale_transform(FluxNavSnap const *nav, FluxRect const *pill) {
 	float scale = nav->nav_ind_scale;
 	if (nav->nav_ind_horizontal)
 		return (XentAffine2) {scale, 0, nav->nav_ind_offset + (1.0f - scale) * pill->x, 0, 1, 0};
@@ -657,15 +655,15 @@ static XentAffine2 nav_ind_scale_transform(FluxNavSnapshot const *nav, FluxRect 
 }
 
 static bool
-nav_rec_item_indicator(XentDlBuilder *b, FluxRect const *row, FluxNavSnapshot const *nav, FluxThemeColors const *t) {
+nav_rec_item_indicator(XentDlBuilder *b, FluxRect const *row, FluxNavSnap const *nav, FluxThemeColors const *t) {
 	float scale = nav->nav_ind_scale;
 	if (scale <= 0.0f || nav->nav_ind_opacity <= 0.0f) return true;
-	FluxRect  pill   = flux_nav_indicator_rect(*row, nav->nav_place, nav->nav_depth);
+	FluxRect  pill   = flux_nav_indicatorrect(*row, nav->nav_place, nav->nav_depth);
 	float     radius = nav->nav_place == FLUX_NAV_PLACE_OVERFLOW ? 0.0f : FLUX_NAV_INDICATOR_R;
 	FluxColor fill   = rec_scale_alpha(nav_indicator_color(t), nav->nav_ind_opacity);
-	if (scale == 1.0f && nav->nav_ind_offset == 0.0f) return flux_rec_fill_rounded(b, &pill, radius, fill);
+	if (scale == 1.0f && nav->nav_ind_offset == 0.0f) return flux_rec_fillrounded(b, &pill, radius, fill);
 	if (!xent_dl_pushtransform(b, nav_ind_scale_transform(nav, &pill))) return false;
-	bool ok = flux_rec_fill_rounded(b, &pill, radius, fill);
+	bool ok = flux_rec_fillrounded(b, &pill, radius, fill);
 	return xent_dl_poptransform(b) && ok;
 }
 
@@ -682,7 +680,7 @@ static bool nav_rec_left_item(
 	bool                   ok     = nav_rec_fill(b, ib, FLUX_CORNER_RADIUS, style.fill);
 	if (ok && glyph) {
 		FluxRect icon = {ci.x, ci.y, FLUX_NAV_ICON_BOX, ci.h};
-		ok            = flux_rec_glyph_wc(b, &icon, glyph, FLUX_NAV_ICON_GLYPH, style.text);
+		ok            = flux_rec_glyphwc(b, &icon, glyph, FLUX_NAV_ICON_GLYPH, style.text);
 	}
 	float kids   = snap->u.nav.nav_has_children ? NAV_LEFT_CHEVRON_COL : 0.0f;
 	x           += (glyph ? FLUX_NAV_ICON_BOX : FLUX_NAV_ICON_COLLAPSED) + NAV_LEFT_TEXT_LEAD;
@@ -690,7 +688,7 @@ static bool nav_rec_left_item(
 	FluxRect cb  = {ib->x + ib->w - 28.0f, ib->y, 16.0f, ib->h};
 	ok           = ok && nav_rec_label(b, &tr, snap->u.nav.label, style.text);
 	if (ok && snap->u.nav.nav_has_children && snap->u.nav.label)
-		ok = flux_rec_up_down_chevron(b, rc, snap, &cb, state, snap->u.nav.nav_expanded, style.text);
+		ok = flux_rec_updownchevron(b, rc, snap, &cb, state, snap->u.nav.nav_expanded, style.text);
 	return ok;
 }
 
@@ -706,14 +704,14 @@ static bool nav_rec_item(
 
 static bool
 nav_rec_focus(XentDlBuilder *b, FluxRenderSnap const *snap, FluxRect const *bounds, FluxThemeColors const *t) {
-	if (snap->u.nav.nav_item_kind == FLUX_NAV_ITEM_MORE) return flux_rec_focus_rect(b, t, bounds, FLUX_CORNER_RADIUS);
+	if (snap->u.nav.nav_item_kind == FLUX_NAV_ITEM_MORE) return flux_rec_focusrect(b, t, bounds, FLUX_CORNER_RADIUS);
 	if (snap->u.nav.nav_place == FLUX_NAV_PLACE_TOP) {
 		FluxRect r = rec_inset(bounds, NAV_TOP_ROOT_MARGIN_X, NAV_TOP_ROOT_MARGIN_Y);
-		return flux_rec_focus_rect(b, t, &r, FLUX_CORNER_RADIUS);
+		return flux_rec_focusrect(b, t, &r, FLUX_CORNER_RADIUS);
 	}
 	FluxRect r      = rec_inset(bounds, FLUX_FOCUS_OUTER_PAD, FLUX_FOCUS_OUTER_PAD);
 	float    radius = snap->u.nav.nav_place == FLUX_NAV_PLACE_OVERFLOW ? 0.0f : FLUX_CORNER_RADIUS;
-	return flux_rec_focus_rect(b, t, &r, radius);
+	return flux_rec_focusrect(b, t, &r, radius);
 }
 
 bool flux_rec_navitem(
@@ -740,13 +738,13 @@ static bool menu_bar_item_background(
 		bool                      active = pressed || hovered || (state->enabled && open);
 		FluxColor                 fill   = active ? p->button_face : (FluxColor) {0};
 		FluxColor                 border = active ? p->highlight : p->button_text;
-		return flux_rec_fill_rounded(b, bounds, FLUX_CORNER_RADIUS, fill)
-		    && flux_rec_stroke_rounded(b, bounds, FLUX_CORNER_RADIUS, border, 2.0f);
+		return flux_rec_fillrounded(b, bounds, FLUX_CORNER_RADIUS, fill)
+		    && flux_rec_strokerounded(b, bounds, FLUX_CORNER_RADIUS, border, 2.0f);
 	}
 	FluxRect inner = rec_inset(bounds, 1.0f, 1.0f);
 	if (pressed || (state->enabled && open))
-		return flux_rec_fill_rounded(b, &inner, FLUX_CORNER_RADIUS, t->subtle_fill_tertiary);
-	return !hovered || flux_rec_fill_rounded(b, &inner, FLUX_CORNER_RADIUS, t->subtle_fill_secondary);
+		return flux_rec_fillrounded(b, &inner, FLUX_CORNER_RADIUS, t->subtle_fill_tertiary);
+	return !hovered || flux_rec_fillrounded(b, &inner, FLUX_CORNER_RADIUS, t->subtle_fill_secondary);
 }
 
 bool flux_rec_menuitem(
@@ -758,12 +756,12 @@ bool flux_rec_menuitem(
 	if (state->focused && state->enabled) {
 		float    outset = FLUX_FOCUS_OUTER_PAD - 3.0f;
 		FluxRect focus  = rec_inset(bounds, outset, outset);
-		if (!flux_rec_focus_rect(b, t, &focus, FLUX_CORNER_RADIUS)) return false;
+		if (!flux_rec_focusrect(b, t, &focus, FLUX_CORNER_RADIUS)) return false;
 	}
 	FluxColor fg = t->contrast.active ? t->contrast.button_text : t->text_primary;
 	if (!state->enabled) fg = t->text_disabled;
 	XentTextStyle style = {.font_size = FLUX_MENU_BAR_ITEM_FONT, .font_weight = 400u, .h_align = 1u, .v_align = 1u};
-	return flux_rec_text_ex(b, bounds, snap->u.menu.label, &style, fg);
+	return flux_rec_textex(b, bounds, snap->u.menu.label, &style, fg);
 }
 
 static FluxColor
@@ -787,24 +785,24 @@ breadcrumb_draw_chevron(XentDlBuilder *b, FluxThemeColors const *t, FluxRect con
 	FluxRect       cell  = {bounds->x + content_w, bounds->y, bounds->w - content_w, bounds->h};
 	wchar_t const *glyph = rtl ? FLUX_BREADCRUMB_CHEVRON_RTL : FLUX_BREADCRUMB_CHEVRON_LTR;
 	FluxColor      fg    = t->contrast.active ? t->contrast.button_text : t->text_primary;
-	return flux_rec_glyph_wc(b, &cell, glyph, FLUX_BREADCRUMB_CHEVRON_FONT, fg);
+	return flux_rec_glyphwc(b, &cell, glyph, FLUX_BREADCRUMB_CHEVRON_FONT, fg);
 }
 
-bool flux_rec_build_breadcrumb(
+bool flux_rec_buildbreadcrumb(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds,
   FluxControlState const *state
 ) {
 	if (bounds->w < 1.0f || bounds->h < 1.0f) return true;
-	FluxThemeColors const        *t         = flux_rec_theme(rc);
-	FluxBreadcrumbSnapshot const *bc        = &snap->u.breadcrumb;
-	float                         content_w = flux_minf(bc->content_w, bounds->w);
-	FluxRect                      content   = {bounds->x, bounds->y, content_w, bounds->h};
-	bool                          in_zone   = snap->hover_local_x >= 0.0f && snap->hover_local_x <= content_w;
-	FluxColor                     fg        = breadcrumb_fg(t, state, bc->is_last, in_zone);
+	FluxThemeColors const    *t         = flux_rec_theme(rc);
+	FluxBreadcrumbSnap const *bc        = &snap->u.breadcrumb;
+	float                     content_w = flux_minf(bc->content_w, bounds->w);
+	FluxRect                  content   = {bounds->x, bounds->y, content_w, bounds->h};
+	bool                      in_zone   = snap->hover_local_x >= 0.0f && snap->hover_local_x <= content_w;
+	FluxColor                 fg        = breadcrumb_fg(t, state, bc->is_last, in_zone);
 
-	bool                          ok;
+	bool                      ok;
 	if (bc->is_ellipsis)
-		ok = flux_rec_glyph_wc(b, &content, FLUX_BREADCRUMB_ELLIPSIS, FLUX_BREADCRUMB_ELLIPSIS_FONT, fg);
+		ok = flux_rec_glyphwc(b, &content, FLUX_BREADCRUMB_ELLIPSIS, FLUX_BREADCRUMB_ELLIPSIS_FONT, fg);
 	else {
 		FluxRect tr
 		  = {content.x + FLUX_BREADCRUMB_PAD_H, content.y, content.w - 2.0f * FLUX_BREADCRUMB_PAD_H, content.h};
@@ -812,7 +810,7 @@ bool flux_rec_build_breadcrumb(
 	}
 	if (ok && bc->show_chevron) ok = breadcrumb_draw_chevron(b, t, bounds, content_w, snap->rtl);
 	if (ok && state->focused && state->enabled)
-		ok = flux_rec_focus_rect(b, flux_rec_theme(rc), &content, FLUX_CORNER_RADIUS);
+		ok = flux_rec_focusrect(b, flux_rec_theme(rc), &content, FLUX_CORNER_RADIUS);
 	return ok;
 }
 
@@ -835,7 +833,7 @@ selector_draw_pill(XentDlBuilder *b, FluxRect const *bounds, float pt, FluxTheme
 	if (!enabled) pill = t->accent_disabled;
 	pill.rgba   = (pill.rgba & 0xffffff00u) | ( uint32_t ) (( float ) (pill.rgba & 0xffu) * pt);
 	FluxRect pr = {bounds->x + (bounds->w - w) * 0.5f, bounds->y + bounds->h - 3.0f, w, 3.0f};
-	return flux_rec_fill_rounded(b, &pr, 1.0f, pill);
+	return flux_rec_fillrounded(b, &pr, 1.0f, pill);
 }
 
 bool flux_rec_selectoritem(
@@ -849,7 +847,7 @@ bool flux_rec_selectoritem(
 	if (snap->u.selector.icon_glyph) {
 		wchar_t  g [2] = {( wchar_t ) snap->u.selector.icon_glyph, 0};
 		FluxRect ir    = {content_x, bounds->y, 16.0f, bounds->h - 3.0f};
-		if (!flux_rec_glyph_wc(b, &ir, g, 16.0f, fg)) return false;
+		if (!flux_rec_glyphwc(b, &ir, g, 16.0f, fg)) return false;
 		content_x += 24.0f;
 	}
 	if (snap->u.selector.text) {
@@ -860,7 +858,7 @@ bool flux_rec_selectoritem(
 	if (state->focused && state->enabled) {
 		float    inset = FLUX_FOCUS_OUTER_PAD - 1.0f;
 		FluxRect fr    = rec_inset(bounds, inset, inset);
-		if (!flux_rec_focus_rect(b, flux_rec_theme(rc), &fr, FLUX_CORNER_RADIUS)) return false;
+		if (!flux_rec_focusrect(b, flux_rec_theme(rc), &fr, FLUX_CORNER_RADIUS)) return false;
 	}
 	return true;
 }

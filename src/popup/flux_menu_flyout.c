@@ -6,10 +6,10 @@
 
 #define FLUX_MENU_WHEEL_STEP 48.0f
 #include "controls/flux_control_uia.h"
-#include "render/flux_render_snapshot.h"
+#include "render/flux_render_snap.h"
 #include "popup/flux_popup_tree.h"
 #include "a11y/flux_uia_ids.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 #include "controls/flux_module.h"
 #include "controls/factory/flux_factory.h"
 #include "controls/factory/flux_init_container.h"
@@ -105,7 +105,7 @@ static void menu_restore_focus(FluxMenu *m) {
 		menu_focus_row(m->parent, m->parent_item_index, !m->return_focus_suppressed);
 		return;
 	}
-	FluxNodeData *target = flux_store_find(m->store, m->return_focus);
+	FluxNodeRec *target = flux_store_find(m->store, m->return_focus);
 	flux_input_setfocus(m->input, target ? m->return_focus : XENT_NODE_INVALID, m->return_focus_suppressed);
 }
 
@@ -207,7 +207,7 @@ static void menu_open_child_popup(FluxMenu *m, FluxMenu *child, StoredItem const
 	child->hovered_index      = -1;
 	child->open_submenu_index = -1;
 	child->keyboard_index     = -1;
-	FluxNodeData *anchor_row
+	FluxNodeRec *anchor_row
 	  = it - m->items < m->row_count ? flux_store_find(m->store, m->rows [it - m->items].node) : NULL;
 	child->return_focus_suppressed = !anchor_row || !anchor_row->state.focused || anchor_row->state.suppress_focus;
 
@@ -308,21 +308,21 @@ static void menu_row_blur(void *ctx) {
 	invalidate(r->menu);
 }
 
-static FluxScrollData *menu_viewport_data(FluxMenu const *m) {
+static FluxScrollState *menu_viewport_data(FluxMenu const *m) {
 	if (m->viewport == XENT_NODE_INVALID) return NULL;
-	FluxNodeData *nd = flux_store_find(m->store, m->viewport);
+	FluxNodeRec *nd = flux_store_find(m->store, m->viewport);
 	return nd ? nd->component_data : NULL;
 }
 
 static void menu_reveal_row(FluxMenu *m, StoredItem const *it) {
-	FluxScrollData *scroll = menu_viewport_data(m);
-	float           offset = scroll ? scroll->scroll_y : m->scroll_y;
-	float           top    = fminf(offset, it->y);
-	float           next   = fminf(m->scroll_max, fmaxf(top, it->y + it->h - menu_view_height(m)));
+	FluxScrollState *scroll = menu_viewport_data(m);
+	float            offset = scroll ? scroll->scroll_y : m->scroll_y;
+	float            top    = fminf(offset, it->y);
+	float            next   = fminf(m->scroll_max, fmaxf(top, it->y + it->h - menu_view_height(m)));
 	if (next == offset) return;
 	if (scroll) {
 		scroll->scroll_y = next;
-		flux_scroll_offset_changed(scroll);
+		flux_scroll_offsetchanged(scroll);
 		return;
 	}
 	m->scroll_y = next;
@@ -341,7 +341,7 @@ static void menu_row_focus(void *ctx) {
 }
 
 static MenuRow const *menu_row_of(FluxStore *store, XentNodeId node) {
-	FluxNodeData *nd = flux_store_find(store, node);
+	FluxNodeRec *nd = flux_store_find(store, node);
 	return nd && nd->component_type == FLUX_CONTROL_MENU_ROW ? ( MenuRow const * ) nd->component_data : NULL;
 }
 
@@ -350,12 +350,12 @@ static int menu_uia_expand(FluxStore *store, XentNodeId node) {
 	return r && r->menu->open_submenu_index == r->index && r->menu->open_submenu ? 1 : 0;
 }
 
-char const *flux_menu_row_access_key(FluxStore *store, XentNodeId node) {
+char const *flux_menu_rowaccesskey(FluxStore *store, XentNodeId node) {
 	MenuRow const *row = menu_row_of(store, node);
 	return row ? row->menu->items [row->index].access_key : NULL;
 }
 
-bool flux_menu_row_access_invoke(FluxStore *store, XentNodeId node) {
+bool flux_menu_rowaccessinvoke(FluxStore *store, XentNodeId node) {
 	MenuRow const *row = menu_row_of(store, node);
 	if (!row) return false;
 	menu_focus_row(row->menu, row->index, true);
@@ -418,8 +418,8 @@ static FluxUiaHooks const *menu_row_uia(FluxMenuItemType type) {
 }
 
 static XentNodeId menu_part(FluxMenu *m, XentNodeId parent, FluxControlType type) {
-	XentNodeId    n  = flux_factory_create_node(m->ctx, m->store, parent, type);
-	FluxNodeData *nd = n ? flux_store_find(m->store, n) : NULL;
+	XentNodeId   n  = flux_factory_createnode(m->ctx, m->store, parent, type);
+	FluxNodeRec *nd = n ? flux_store_find(m->store, n) : NULL;
 	if (!nd) return XENT_NODE_INVALID;
 	xent_setproto(m->ctx, n, XENT_PROTOCOL_ABSOLUTE);
 	if (type == FLUX_CONTROL_CONTAINER) nd->uia = &menu_uia_hidden;
@@ -435,12 +435,12 @@ static void menu_scroll_changed(void *ctx) {
 static XentNodeId menu_create_body(FluxMenu *m) {
 	if (m->shift == XENT_NODE_INVALID) return XENT_NODE_INVALID;
 	if (!m->breadcrumb) return menu_part(m, m->shift, FLUX_CONTROL_CONTAINER);
-	m->viewport      = flux_scroll_init(&(FluxContainerDesc) {m->ctx, m->store, m->shift});
-	FluxNodeData *nd = flux_store_find(m->store, m->viewport);
+	m->viewport     = flux_scroll_init(&(FluxContainerDesc) {m->ctx, m->store, m->shift});
+	FluxNodeRec *nd = flux_store_find(m->store, m->viewport);
 	if (!nd) return XENT_NODE_INVALID;
 	nd->uia = &menu_uia_hidden;
 	xent_setproto(m->ctx, m->viewport, XENT_PROTOCOL_ABSOLUTE);
-	FluxScrollData *scroll        = nd->component_data;
+	FluxScrollState *scroll       = nd->component_data;
 	scroll->h_vis                 = FLUX_SCROLL_NEVER;
 	scroll->on_offset_changed     = menu_scroll_changed;
 	scroll->on_offset_changed_ctx = m;
@@ -456,14 +456,14 @@ static bool menu_drop_incomplete_tree(FluxMenu *m) {
 static bool menu_nodes_build(FluxMenu *m, FluxStore *store) {
 	flux_controls_use(&flux_ctrl_menupresenter);
 	flux_controls_use(&flux_ctrl_menurow);
-	m->store           = store;
-	m->ctx             = flux_store_ctx(store);
-	m->input           = flux_store_input(store);
-	m->presenter       = menu_part(m, XENT_NODE_INVALID, FLUX_CONTROL_MENU_PRESENTER);
-	m->shift           = m->presenter ? menu_part(m, m->presenter, FLUX_CONTROL_CONTAINER) : XENT_NODE_INVALID;
-	m->body            = menu_create_body(m);
-	FluxNodeData *root = m->presenter ? flux_store_find(store, m->presenter) : NULL;
-	FluxNodeData *body = m->body ? flux_store_find(store, m->body) : NULL;
+	m->store          = store;
+	m->ctx            = flux_store_ctx(store);
+	m->input          = flux_store_input(store);
+	m->presenter      = menu_part(m, XENT_NODE_INVALID, FLUX_CONTROL_MENU_PRESENTER);
+	m->shift          = m->presenter ? menu_part(m, m->presenter, FLUX_CONTROL_CONTAINER) : XENT_NODE_INVALID;
+	m->body           = menu_create_body(m);
+	FluxNodeRec *root = m->presenter ? flux_store_find(store, m->presenter) : NULL;
+	FluxNodeRec *body = m->body ? flux_store_find(store, m->body) : NULL;
 	if (!root || !body) return menu_drop_incomplete_tree(m);
 	root->component_data = m;
 	if (m->breadcrumb) {
@@ -483,8 +483,8 @@ static void menu_rows_clear(FluxMenu *m) {
 }
 
 static bool menu_row_make(FluxMenu *m, int i) {
-	XentNodeId    n  = flux_factory_create_node(m->ctx, m->store, m->body, FLUX_CONTROL_MENU_ROW);
-	FluxNodeData *nd = n ? flux_store_find(m->store, n) : NULL;
+	XentNodeId   n  = flux_factory_createnode(m->ctx, m->store, m->body, FLUX_CONTROL_MENU_ROW);
+	FluxNodeRec *nd = n ? flux_store_find(m->store, n) : NULL;
 	if (!nd) return false;
 	StoredItem const *it  = &m->items [i];
 	MenuRow          *row = &m->rows [i];
@@ -500,8 +500,8 @@ static bool menu_row_make(FluxMenu *m, int i) {
 	nd->behavior.on_focus_ctx         = row;
 	nd->behavior.on_blur              = menu_row_blur;
 	nd->behavior.on_blur_ctx          = row;
-	xent_set_focusable(m->ctx, n, it->enabled);
-	xent_set_tabindex(m->ctx, n, -1);
+	xent_setfocusable(m->ctx, n, it->enabled);
+	xent_settabindex(m->ctx, n, -1);
 	nd->tab_stop = -1;
 	xent_sem_setlabel(m->ctx, n, it->label);
 	xent_sem_setenabled(m->ctx, n, it->enabled);
@@ -561,23 +561,23 @@ void menu_rows_layout(FluxMenu *m) {
 void flux_snap_menupresenter(FluxSnapCtx const *ctx) {
 	FluxMenu               *m     = ( FluxMenu * ) ctx->data;
 	FluxPopupMenuTransition tr    = flux_popup_menutransition(m->popup, m->total_h);
-	FluxNodeData           *shift = flux_store_find(m->store, m->shift);
-	FluxNodeData           *body  = flux_store_find(m->store, m->body);
+	FluxNodeRec            *shift = flux_store_find(m->store, m->shift);
+	FluxNodeRec            *body  = flux_store_find(m->store, m->body);
 	if (shift) shift->render_translate_y = tr.clip_translate_y;
 	if (body) body->render_translate_y = tr.content_translate_y - tr.clip_translate_y;
 	if (body) body->clips_children = tr.clip_translate_y == 0.0f && body->render_translate_y == 0.0f;
-	ctx->snap->u.part = (FluxPartSnapshot) {m, -1};
+	ctx->snap->u.part = (FluxPartSnap) {m, -1};
 }
 
 void flux_snap_menurow(FluxSnapCtx const *ctx) {
 	MenuRow const *r  = ( MenuRow const * ) ctx->data;
-	ctx->snap->u.part = (FluxPartSnapshot) {r ? r->menu : NULL, r ? r->index : -1};
+	ctx->snap->u.part = (FluxPartSnap) {r ? r->menu : NULL, r ? r->index : -1};
 }
 
 bool flux_menu_wheel(FluxStore *store, XentNodeId node, float delta, float *remaining) {
 	( void ) remaining;
-	FluxNodeData *nd = flux_store_find(store, node);
-	FluxMenu     *m  = nd ? ( FluxMenu * ) nd->component_data : NULL;
+	FluxNodeRec *nd = flux_store_find(store, node);
+	FluxMenu    *m  = nd ? ( FluxMenu * ) nd->component_data : NULL;
 	if (!m || m->viewport != XENT_NODE_INVALID || m->scroll_max <= 0.0f) return false;
 	float next = m->scroll_y - delta * FLUX_MENU_WHEEL_STEP;
 	next       = next < 0.0f ? 0.0f : (next > m->scroll_max ? m->scroll_max : next);
@@ -767,8 +767,8 @@ void flux_menu_show(FluxMenu *m, FluxRect anchor, FluxPlacement placement) {
 static void menu_save_focus(FluxMenu *m) {
 	if (!m->input || flux_popup_visible(m->popup)) return;
 	m->return_focus = flux_input_focus(m->input);
-	if (m->return_focus == XENT_NODE_INVALID && xent_get_focusable(m->ctx, m->host)) m->return_focus = m->host;
-	FluxNodeData *nd           = flux_store_find(m->store, m->return_focus);
+	if (m->return_focus == XENT_NODE_INVALID && xent_focusable(m->ctx, m->host)) m->return_focus = m->host;
+	FluxNodeRec *nd            = flux_store_find(m->store, m->return_focus);
 	m->return_focus_suppressed = !nd || !nd->state.focused || nd->state.suppress_focus;
 }
 
@@ -786,11 +786,11 @@ void flux_menu_showinput(FluxMenu *m, FluxRect anchor, FluxPlacement placement, 
 		m->pad_bot = FLUX_MENU_ITEM_PAD_BOT_NARROW;
 	}
 
-	m->scroll_y            = 0.0f;
-	FluxScrollData *scroll = menu_viewport_data(m);
+	m->scroll_y             = 0.0f;
+	FluxScrollState *scroll = menu_viewport_data(m);
 	if (scroll) {
 		scroll->scroll_y = 0.0f;
-		flux_scroll_offset_changed(scroll);
+		flux_scroll_offsetchanged(scroll);
 	}
 	menu_measure(m);
 	flux_popup_setsize(m->popup, m->total_w, m->total_h);

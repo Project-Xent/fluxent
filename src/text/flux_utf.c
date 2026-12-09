@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <windows.h>
 
-bool         flux_utf8_is_continuation(uint8_t byte) { return (byte & 0xc0) == 0x80; }
+bool         flux_utf8_continuation(uint8_t byte) { return (byte & 0xc0) == 0x80; }
 
 FluxUtf8Head flux_utf8_head(uint8_t lead) {
 	if (lead < 0x80) return (FluxUtf8Head) {lead, 1};
@@ -13,7 +13,7 @@ FluxUtf8Head flux_utf8_head(uint8_t lead) {
 	return (FluxUtf8Head) {lead, 1};
 }
 
-bool flux_utf8_scalar_valid(FluxUtf8Head head) {
+bool flux_utf8_scalarvalid(FluxUtf8Head head) {
 	if (head.len == 3 && head.cp < 0x800) return false;
 	if (head.len == 4 && head.cp < 0x10000) return false;
 	return head.cp < 0xd800 || head.cp > 0xdfff;
@@ -29,7 +29,7 @@ uint32_t    flux_utf8_fallback(uint8_t lead, uint32_t *out_cp) { return flux_utf
 static bool utf8_read_tail(char const *s, uint32_t pos, FluxUtf8Head *head) {
 	for (uint32_t i = 1; i < head->len; i++) {
 		uint8_t tail = ( uint8_t ) s [pos + i];
-		if (!flux_utf8_is_continuation(tail)) return false;
+		if (!flux_utf8_continuation(tail)) return false;
 		head->cp = (head->cp << 6) | (tail & 0x3fu);
 	}
 	return true;
@@ -43,27 +43,27 @@ uint32_t flux_utf8_decode(char const *s, uint32_t len, uint32_t pos, uint32_t *o
 	if (head.len == 1) return flux_utf8_accept(out_cp, head.cp, head.len);
 	if (pos + head.len > len) return flux_utf8_fallback(lead, out_cp);
 	if (!utf8_read_tail(s, pos, &head)) return flux_utf8_fallback(lead, out_cp);
-	if (!flux_utf8_scalar_valid(head)) return flux_utf8_fallback(lead, out_cp);
+	if (!flux_utf8_scalarvalid(head)) return flux_utf8_fallback(lead, out_cp);
 	return flux_utf8_accept(out_cp, head.cp, head.len);
 }
 
-uint32_t flux_utf8_char_len(char const *s, uint32_t len, uint32_t pos) { return flux_utf8_decode(s, len, pos, NULL); }
+uint32_t flux_utf8_charlen(char const *s, uint32_t len, uint32_t pos) { return flux_utf8_decode(s, len, pos, NULL); }
 
 uint32_t flux_utf8_next(char const *s, uint32_t len, uint32_t pos) {
 	if (!s) return 0;
 	if (pos >= len) return len;
 
-	uint32_t size = flux_utf8_char_len(s, len, pos);
+	uint32_t size = flux_utf8_charlen(s, len, pos);
 	return pos + (size ? size : 1u);
 }
 
 static uint32_t utf16_units_for(uint32_t byte_len) { return byte_len == 4u ? 2u : 1u; }
 
-uint32_t        flux_utf8_to_utf16_offset(char const *s, uint32_t len, uint32_t byte_pos) {
+uint32_t        flux_utf8_toutf16offset(char const *s, uint32_t len, uint32_t byte_pos) {
 	uint32_t byte_at = 0u;
 	uint32_t units   = 0u;
 	while (byte_at < len && byte_at < byte_pos) {
-		uint32_t size = flux_utf8_char_len(s, len, byte_at);
+		uint32_t size = flux_utf8_charlen(s, len, byte_at);
 		if (!size) break;
 		units   += utf16_units_for(size);
 		byte_at += size;
@@ -71,11 +71,11 @@ uint32_t        flux_utf8_to_utf16_offset(char const *s, uint32_t len, uint32_t 
 	return units;
 }
 
-uint32_t flux_utf16_to_utf8_offset(char const *s, uint32_t len, uint32_t utf16_pos) {
+uint32_t flux_utf16_toutf8offset(char const *s, uint32_t len, uint32_t utf16_pos) {
 	uint32_t byte_at = 0u;
 	uint32_t units   = 0u;
 	while (byte_at < len && units < utf16_pos) {
-		uint32_t size = flux_utf8_char_len(s, len, byte_at);
+		uint32_t size = flux_utf8_charlen(s, len, byte_at);
 		if (!size) break;
 		units   += utf16_units_for(size);
 		byte_at += size;
@@ -83,14 +83,14 @@ uint32_t flux_utf16_to_utf8_offset(char const *s, uint32_t len, uint32_t utf16_p
 	return byte_at;
 }
 
-uint32_t *flux_utf8_utf16_byte_table(char const *s, uint32_t len, uint32_t utf16_len) {
+uint32_t *flux_utf8_utf16bytetable(char const *s, uint32_t len, uint32_t utf16_len) {
 	uint32_t *table = ( uint32_t * ) malloc(sizeof(*table) * ( size_t ) (utf16_len + 1u));
 	if (!table) return NULL;
 
 	uint32_t byte_at = 0u;
 	uint32_t unit    = 0u;
 	while (byte_at < len && unit <= utf16_len) {
-		uint32_t size = flux_utf8_char_len(s, len, byte_at);
+		uint32_t size = flux_utf8_charlen(s, len, byte_at);
 		if (!size) break;
 		for (uint32_t i = 0u; i < utf16_units_for(size) && unit <= utf16_len; ++i) table [unit++] = byte_at;
 		byte_at += size;
@@ -99,7 +99,7 @@ uint32_t *flux_utf8_utf16_byte_table(char const *s, uint32_t len, uint32_t utf16
 	return table;
 }
 
-int flux_utf8_to_wchar(char const *utf8, wchar_t *out, int out_cap) {
+int flux_utf8_towchar(char const *utf8, wchar_t *out, int out_cap) {
 	if (!utf8 || !utf8 [0]) {
 		if (out && out_cap > 0) out [0] = L'\0';
 		return 0;
@@ -112,7 +112,7 @@ int flux_utf8_to_wchar(char const *utf8, wchar_t *out, int out_cap) {
 	return needed;
 }
 
-bool flux_wide_buffer_from_utf8(FluxWideBuffer *buf, char const *utf8) {
+bool flux_wide_bufferfromutf8(FluxWideBuffer *buf, char const *utf8) {
 	memset(buf, 0, sizeof(*buf));
 	if (!utf8 || utf8 [0] == '\0') {
 		buf->text      = buf->stack;
@@ -144,7 +144,7 @@ bool flux_wide_buffer_from_utf8(FluxWideBuffer *buf, char const *utf8) {
 	return true;
 }
 
-void flux_wide_buffer_free(FluxWideBuffer *buf) {
+void flux_wide_bufferfree(FluxWideBuffer *buf) {
 	if (buf->text && buf->text != buf->stack) free(buf->text);
 	buf->text = NULL;
 	buf->len  = 0;

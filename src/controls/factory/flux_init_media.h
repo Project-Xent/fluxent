@@ -2,7 +2,7 @@
 #define FLUX_INIT_MEDIA_H
 
 #include "fluxent/fluxent.h"
-#include "controls/data/flux_component_data.h"
+#include "controls/state/flux_component_state.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -16,8 +16,8 @@ typedef struct FluxImageDesc {
 } FluxImageDesc;
 
 XentNodeId flux_image_init(FluxImageDesc const *info);
-void       flux_image_bind(XentCtx *ctx, XentNodeId node, FluxImageData *im);
-uint32_t   flux_image_sync(XentCtx *ctx, FluxStore *store, XentNodeId node, struct FluxNodeData *nd);
+void       flux_image_bind(XentCtx *ctx, XentNodeId node, FluxImageState *im);
+uint32_t   flux_image_sync(XentCtx *ctx, FluxStore *store, XentNodeId node, struct FluxNodeRec *nd);
 
 typedef struct FluxInfoBadgeDesc {
 	XentCtx          *ctx;
@@ -47,14 +47,14 @@ XentNodeId flux_avatar_init(FluxPersonPictureDesc const *info);
 
 void       flux_avatar_setname(FluxStore *store, XentNodeId pp, char const *display_name);
 
-void       flux_avatar_set_initials(FluxStore *store, XentNodeId pp, char const *initials);
+void       flux_avatar_setinitials(FluxStore *store, XentNodeId pp, char const *initials);
 
-void       flux_avatar_set_image(FluxStore *store, XentNodeId pp, char const *image_path);
+void       flux_avatar_setimage(FluxStore *store, XentNodeId pp, char const *image_path);
 
-void       flux_avatar_set_badge(FluxStore *store, XentNodeId pp, char const *badge_glyph, int badge_number);
-void       flux_avatar_set_badge_image(FluxStore *store, XentNodeId pp, char const *path);
-void       flux_avatar_set_badge_text(FluxStore *store, XentNodeId pp, char const *text);
+void       flux_avatar_setbadge(FluxStore *store, XentNodeId pp, char const *badge_glyph, int badge_number);
+void       flux_avatar_setbadgeimage(FluxStore *store, XentNodeId pp, char const *path);
+void       flux_avatar_setbadgetext(FluxStore *store, XentNodeId pp, char const *text);
 
-void       flux_avatar_set_group(FluxStore *store, XentNodeId pp, bool is_group);
+void       flux_avatar_setgroup(FluxStore *store, XentNodeId pp, bool is_group);
 
 #endif

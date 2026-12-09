@@ -2,7 +2,7 @@
 #include "a11y/flux_uia_ids.h"
 #include "shell/flux_data_internal.h"
 #include "bridge/flux_internal.h"
-#include "controls/data/flux_scroll_data.h"
+#include "controls/state/flux_scroll_state.h"
 #include "input/flux_input_internal.h"
 #include "fluxent/flux_window.h"
 
@@ -58,7 +58,7 @@ static bool node_alive(FluxDragDrop const *dd, XentNodeId node) {
 }
 
 static uint8_t drop_operation(FluxDragDrop const *dd, XentNodeId node) {
-	FluxNodeData const *nd = flux_store_find(dd->env.store, node);
+	FluxNodeRec const *nd = flux_store_find(dd->env.store, node);
 	return nd ? nd->drop_operation : XTK_DROP_NONE;
 }
 
@@ -75,7 +75,7 @@ static void route(FluxDragDrop const *dd, XentNodeId node, XtkEventId id, XtkEve
 	if (!host || !node_alive(dd, node)) return;
 	FluxData const *previous = g_delivering;
 	g_delivering             = dd->data;
-	flux_input_route_event(host, node, id, payload, XTK_EVENT_CAUSE_USER);
+	flux_input_routeevent(host, node, id, payload, XTK_EVENT_CAUSE_USER);
 	g_delivering = previous;
 }
 
@@ -120,10 +120,10 @@ static float scroll_step(float at, float start, float extent) {
 }
 
 static void autoscroll(FluxDragDrop const *dd, XentNodeId node, FluxPoint at) {
-	XentNodeId      scroll = input_scrollable_ancestor(dd->env.input, node);
-	FluxNodeData   *nd     = scroll == XENT_NODE_INVALID ? NULL : flux_store_find(dd->env.store, scroll);
-	FluxScrollData *sd     = nd ? ( FluxScrollData * ) nd->component_data : NULL;
-	FluxRect        r      = {0};
+	XentNodeId       scroll = input_scrollable_ancestor(dd->env.input, node);
+	FluxNodeRec     *nd     = scroll == XENT_NODE_INVALID ? NULL : flux_store_find(dd->env.store, scroll);
+	FluxScrollState *sd     = nd ? ( FluxScrollState * ) nd->component_data : NULL;
+	FluxRect         r      = {0};
 	if (!sd) return;
 	input_node_abs_rect(dd->env.input, scroll, &r);
 	float x = fminf(fmaxf(sd->scroll_x + scroll_step(at.x, r.x, r.w), 0.0f), fmaxf(sd->content_w - r.w, 0.0f));
@@ -132,7 +132,7 @@ static void autoscroll(FluxDragDrop const *dd, XentNodeId node, FluxPoint at) {
 	sd->scroll_x   = x;
 	sd->scroll_y   = y;
 	sd->user_moved = 1;
-	flux_scroll_offset_changed(sd);
+	flux_scroll_offsetchanged(sd);
 }
 
 static XentNodeId track(FluxDragDrop *dd, POINTL pt, DWORD *effect) {
@@ -255,7 +255,7 @@ static IDropTargetVtbl const kTargetVtbl = {
   target_drop,
 };
 
-static FluxData *source_data(FluxNodeData const *nd) {
+static FluxData *source_data(FluxNodeRec const *nd) {
 	FluxData *data = flux_data_create();
 	if (!data) return NULL;
 	if ((nd->drag_files && !flux_data_setfiles(data, nd->drag_files))
@@ -269,7 +269,7 @@ static FluxData *source_data(FluxNodeData const *nd) {
 
 static void drag_start(void *ctx, XentNodeId source) {
 	FluxDragDrop *dd  = ctx;
-	FluxNodeData *nd  = node_alive(dd, source) ? flux_store_find(dd->env.store, source) : NULL;
+	FluxNodeRec  *nd  = node_alive(dd, source) ? flux_store_find(dd->env.store, source) : NULL;
 	FluxData     *src = nd && GetKeyState(VK_LBUTTON) < 0 ? source_data(nd) : NULL;
 	if (!src) return;
 	dd->source = source;

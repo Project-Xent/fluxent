@@ -122,7 +122,7 @@ static ButtonColors teaching_tip_close_colors(FluxControlState const *state, Flu
 }
 
 static ButtonColors resolve_button_contrast(
-  FluxButtonSnapshot const *s, FluxControlState const *state, FluxContrastColors const *p, bool is_accent
+  FluxButtonSnap const *s, FluxControlState const *state, FluxContrastColors const *p, bool is_accent
 ) {
 	if (s->picker_flyout_button) return picker_flyout_button_contrast(state, p);
 	return button_colors_contrast(state, p, is_accent);
@@ -158,7 +158,7 @@ apply_user_background(FluxColor base, FluxRenderSnap const *snap, FluxControlSta
 	return result;
 }
 
-FluxRecButtonColors flux_rec_button_colors(
+FluxRecButtonColors flux_rec_buttoncolors(
   FluxRenderSnap const *snap, FluxControlState const *state, bool force_accent, FluxThemeColors const *t
 ) {
 	ButtonColors c = resolve_button_colors(snap, state, force_accent, t);
@@ -184,19 +184,19 @@ static bool button_draw_border(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRect const *sb, float radius, ButtonColors const *colors
 ) {
 	if (colors->use_elevation) {
-		if (rc) return flux_rec_elevation_border(b, rc, sb, radius, colors->is_accent);
+		if (rc) return flux_rec_elevationborder(b, rc, sb, radius, colors->is_accent);
 		FluxColor stroke = colors->is_accent ? flux_color_rgba(0, 0, 0, 0) : colors->stroke;
 		if (flux_color_af(stroke) <= 0.0f) {
 			FluxThemeColors const *t = flux_theme_defaults();
 			stroke                   = colors->is_accent ? t->ctrl_stroke_on_accent_default : t->ctrl_stroke_default;
 		}
-		return flux_rec_stroke_rounded(b, sb, radius, stroke, FLUX_STROKE_WIDTH);
+		return flux_rec_strokerounded(b, sb, radius, stroke, FLUX_STROKE_WIDTH);
 	}
 	if (flux_color_af(colors->stroke) <= 0.0f) return true;
-	return flux_rec_stroke_rounded(b, sb, radius, colors->stroke, FLUX_STROKE_WIDTH);
+	return flux_rec_strokerounded(b, sb, radius, colors->stroke, FLUX_STROKE_WIDTH);
 }
 
-bool flux_rec_button_chrome(
+bool flux_rec_buttonchrome(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxControlState const *state,
   FluxRect const *bounds, float radius, FluxRecButtonColors *colors
 ) {
@@ -229,7 +229,7 @@ static bool button_paint_chrome(
 	float    fill_radius = button_fill_radius(radius, colors.is_accent);
 	bool     ok          = flux_rec_fillsink(b, rc, &fill_rect, fill_radius, colors.fill);
 	if (ok) ok = button_draw_border(b, rc, &surface, radius, &colors);
-	if (ok && state->focused && state->enabled) ok = flux_rec_focus_rect(b, flux_rec_theme(rc), bounds, radius);
+	if (ok && state->focused && state->enabled) ok = flux_rec_focusrect(b, flux_rec_theme(rc), bounds, radius);
 	*out = colors;
 	return ok;
 }
@@ -259,20 +259,20 @@ static ButtonContent button_content_from_snapshot(FluxRenderSnap const *snap) {
 	content.has_text      = content.label && content.label [0];
 	if (snap->u.button.icon_name && snap->u.button.icon_name [0]) {
 		wchar_t const *wc = flux_icon_lookup(snap->u.button.icon_name);
-		if (wc) flux_icon_to_utf8(wc, content.icon_utf8, sizeof(content.icon_utf8));
+		if (wc) flux_icon_toutf8(wc, content.icon_utf8, sizeof(content.icon_utf8));
 	}
 	content.has_icon = content.icon_utf8 [0] != '\0';
 	return content;
 }
 
-bool flux_rec_button_label(XentDlBuilder *b, FluxRenderSnap const *snap, FluxRect const *bounds, FluxColor text_color) {
+bool flux_rec_buttonlabel(XentDlBuilder *b, FluxRenderSnap const *snap, FluxRect const *bounds, FluxColor text_color) {
 	char const *label = snap->u.button.label ? snap->u.button.label : snap->u.button.text_content;
 	if (!label || !label [0]) return true;
 	if (flux_color_af(snap->u.button.text_color) > 0.0f) text_color = snap->u.button.text_color;
 	float         font_size = snap->font_size > 0.0f ? snap->font_size : FLUX_FONT_SIZE_DEFAULT;
 	FluxRect      area      = button_content_area(bounds);
 	XentTextStyle style     = {.font_size = font_size, .font_weight = 400u, .h_align = 1u, .v_align = 1u};
-	return flux_rec_text_ex(b, &area, label, &style, text_color);
+	return flux_rec_textex(b, &area, label, &style, text_color);
 }
 
 static bool button_draw_icon(XentDlBuilder *b, FluxRect const *area, char const *glyph, float size, FluxColor color) {
@@ -282,8 +282,8 @@ static bool button_draw_icon(XentDlBuilder *b, FluxRect const *area, char const 
 	  .h_align     = 1u,
 	  .v_align     = 1u,
 	  .flags       = XENT_DL_TEXT_ICON,
-	  .font_family = flux_icon_font_family()};
-	return flux_rec_text_ex(b, area, glyph, &style, color);
+	  .font_family = flux_icon_fontfamily()};
+	return flux_rec_textex(b, area, glyph, &style, color);
 }
 
 static bool button_draw_icon_label(
@@ -296,7 +296,7 @@ static bool button_draw_icon_label(
 	float    font_size = snap->font_size > 0.0f ? snap->font_size : FLUX_FONT_SIZE_DEFAULT;
 	float    icon_size = font_size * FLUX_BTN_ICON_SIZE_MUL;
 	float    icon_w    = content.has_icon
-	                     ? flux_maxf(icon_size, measure_w(tr, content.icon_utf8, icon_size, flux_icon_font_family()))
+	                     ? flux_maxf(icon_size, measure_w(tr, content.icon_utf8, icon_size, flux_icon_fontfamily()))
 	                     : 0.0f;
 	float    text_w    = measure_w(tr, content.label, font_size, NULL);
 	float    gap       = (content.has_icon && content.has_text) ? FLUX_BTN_CONTENT_GAP : 0.0f;
@@ -311,7 +311,7 @@ static bool button_draw_icon_label(
 	if (ok && content.has_text) {
 		FluxRect      trc = {cur_x, area.y, text_w, area.h};
 		XentTextStyle ts  = {.font_size = font_size, .font_weight = 400u, .h_align = 1u, .v_align = 1u};
-		ok                = flux_rec_text_ex(b, &trc, content.label, &ts, text_color);
+		ok                = flux_rec_textex(b, &trc, content.label, &ts, text_color);
 	}
 	return xent_dl_popclip(b) && ok;
 }
@@ -336,46 +336,46 @@ static bool draw_suggest_query(
 	if (!glyph) return true;
 	FluxRect     inner  = {bounds->x + 1.0f, bounds->y + 3.0f, bounds->w - 2.0f, bounds->h - 6.0f};
 	ButtonColors colors = suggest_query_colors(flux_rec_theme(rc), state);
-	return flux_rec_fill_rounded(b, &inner, FLUX_CORNER_RADIUS, colors.fill)
-	    && flux_rec_glyph_wc(b, &inner, glyph, 12.0f, colors.text);
+	return flux_rec_fillrounded(b, &inner, FLUX_CORNER_RADIUS, colors.fill)
+	    && flux_rec_glyphwc(b, &inner, glyph, 12.0f, colors.text);
 }
 
-bool flux_rec_build_button(
+bool flux_rec_buildbutton(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds,
   FluxControlState const *state, bool force_accent
 ) {
 	if (snap->u.button.suggest_query) return draw_suggest_query(b, rc, snap, bounds, state);
-	FluxRect     sb     = flux_rec_snap_bounds(rc, bounds);
+	FluxRect     sb     = flux_rec_snapbounds(rc, bounds);
 	ButtonColors colors = {0};
 	bool         ok     = button_paint_chrome(b, rc, snap, &sb, state, force_accent, &colors);
 	if (!ok) return false;
 	if (snap->u.button.navigation_back)
-		return flux_rec_arrow_wc(b, &sb, flux_icon_lookup(snap->u.button.icon_name), 16.0f, colors.text);
+		return flux_rec_arrowwc(b, &sb, flux_icon_lookup(snap->u.button.icon_name), 16.0f, colors.text);
 	return button_draw_icon_label(b, rc ? rc->text : NULL, snap, &sb, colors.text);
 }
 
 #define REC_DDB_CHEVRON_GAP 8.0f
 #define REC_CB_PAD_LEFT     12.0f
 
-bool flux_rec_build_dropdown(
+bool flux_rec_builddropdown(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds,
   FluxControlState const *state
 ) {
 	FluxThemeColors const *t      = flux_rec_theme(rc);
 	float                  radius = snap->corner_radius > 0.0f ? snap->corner_radius : FLUX_CORNER_RADIUS;
-	FluxRecButtonColors    colors = flux_rec_button_colors(snap, state, snap->u.button.is_checked, t);
-	bool                   ok     = flux_rec_button_chrome(b, rc, snap, state, bounds, radius, &colors);
+	FluxRecButtonColors    colors = flux_rec_buttoncolors(snap, state, snap->u.button.is_checked, t);
+	bool                   ok     = flux_rec_buttonchrome(b, rc, snap, state, bounds, radius, &colors);
 	if (!ok) return false;
 
 	float    reserve = FLUX_CHEVRON_BOX + REC_DDB_CHEVRON_GAP;
 	FluxRect content = {bounds->x, bounds->y, flux_maxf(0.0f, bounds->w - reserve), bounds->h};
-	ok               = flux_rec_button_label(b, snap, &content, colors.text);
+	ok               = flux_rec_buttonlabel(b, snap, &content, colors.text);
 	if (!ok) return false;
 
 	FluxRect chev
 	  = {bounds->x + bounds->w - FLUX_BTN_PAD_RIGHT - FLUX_CHEVRON_BOX, bounds->y, FLUX_CHEVRON_BOX, bounds->h};
 	FluxColor chcol = state->enabled ? t->text_secondary : t->text_disabled;
-	return flux_rec_glyph_wc(b, &chev, FLUX_CHEVRON_GLYPH, FLUX_CHEVRON_FONT, chcol);
+	return flux_rec_glyphwc(b, &chev, FLUX_CHEVRON_GLYPH, FLUX_CHEVRON_FONT, chcol);
 }
 
 static bool combo_record_text(XentDlBuilder *b, FluxRect const *bounds, char const *text, FluxColor color) {
@@ -392,12 +392,12 @@ static bool combo_record_highlight(XentDlBuilder *b, FluxThemeColors const *t, F
 	FluxRect  hb     = {bounds->x - 4.0f, bounds->y - 4.0f, bounds->w + 8.0f, bounds->h + 8.0f};
 	FluxColor fill   = t->contrast.active ? t->contrast.highlight : t->ctrl_fill_default;
 	FluxColor stroke = t->contrast.active ? t->contrast.highlight : t->focus_stroke_outer;
-	return flux_rec_fill_rounded(b, &hb, 7.0f, fill) && flux_rec_stroke_rounded(b, &hb, 7.0f, stroke, 2.0f);
+	return flux_rec_fillrounded(b, &hb, 7.0f, fill) && flux_rec_strokerounded(b, &hb, 7.0f, stroke, 2.0f);
 }
 
 static bool combo_record_pill(XentDlBuilder *b, FluxThemeColors const *t, FluxRect const *bounds) {
 	FluxRect pill = {bounds->x + 1.0f, bounds->y + (bounds->h - 16.0f) * 0.5f, 3.0f, 16.0f};
-	return flux_rec_fill_rounded(b, &pill, 1.5f, t->contrast.active ? t->contrast.highlight : t->accent_default);
+	return flux_rec_fillrounded(b, &pill, 1.5f, t->contrast.active ? t->contrast.highlight : t->accent_default);
 }
 
 static FluxColor combo_overlay_fill(FluxThemeColors const *t, FluxControlState const *state) {
@@ -406,12 +406,12 @@ static FluxColor combo_overlay_fill(FluxThemeColors const *t, FluxControlState c
 	return state->focused ? t->ctrl_alt_fill_quarternary : t->subtle_fill_tertiary;
 }
 
-bool flux_rec_combo_overlay(
+bool flux_rec_combooverlay(
   XentDlBuilder *b, FluxThemeColors const *t, FluxRect const *bounds, FluxControlState const *state
 ) {
 	if (!state->enabled || !state->hovered || bounds->h <= 8.0f) return true;
 	FluxRect ov = {bounds->x + bounds->w - 34.0f, bounds->y + 4.0f, 30.0f, bounds->h - 8.0f};
-	return flux_rec_fill_rounded(b, &ov, 4.0f, combo_overlay_fill(t, state));
+	return flux_rec_fillrounded(b, &ov, 4.0f, combo_overlay_fill(t, state));
 }
 
 static FluxColor combo_text_color(FluxThemeColors const *t, FluxControlState const *st, bool has_sel, bool focused) {
@@ -425,7 +425,7 @@ static FluxColor combo_text_color(FluxThemeColors const *t, FluxControlState con
 static FluxRecButtonColors
 combo_chrome_colors(FluxRenderSnap const *snap, FluxControlState const *state, FluxThemeColors const *t) {
 	FluxContrastColors const *p = &t->contrast;
-	if (!p->active) return flux_rec_button_colors(snap, state, false, t);
+	if (!p->active) return flux_rec_buttoncolors(snap, state, false, t);
 	if (!state->enabled) return (FluxRecButtonColors) {.fill = p->button_face, .stroke = p->gray_text};
 	FluxColor fill   = state->hovered && !state->pressed ? p->window : p->button_face;
 	FluxColor stroke = state->hovered || state->pressed ? p->highlight : p->button_text;
@@ -445,10 +445,10 @@ static bool combo_record_content(
 	FluxColor   color    = combo_text_color(flux_rec_theme(rc), state, selected, combo_show_focus(snap, state));
 	if (!combo_record_text(b, bounds, text, color)) return false;
 	FluxRect glyph = {bounds->x + bounds->w - 26.0f, bounds->y, 12.0f, bounds->h};
-	return flux_rec_combo_chevron(b, rc, snap->id, &glyph, state);
+	return flux_rec_combochevron(b, rc, snap->id, &glyph, state);
 }
 
-bool flux_rec_build_combo(
+bool flux_rec_buildcombo(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds,
   FluxControlState const *state
 ) {
@@ -460,10 +460,10 @@ bool flux_rec_build_combo(
 	if (overlay_hot) glyph_state.pressed = false;
 	FluxRecButtonColors colors = combo_chrome_colors(snap, &glyph_state, t);
 	bool                ok     = !focused || combo_record_highlight(b, t, bounds);
-	if (ok) ok = flux_rec_button_chrome(b, rc, snap, &glyph_state, bounds, radius, &colors);
+	if (ok) ok = flux_rec_buttonchrome(b, rc, snap, &glyph_state, bounds, radius, &colors);
 	if (!ok || snap->u.combo.edit_active) return ok;
 	if (focused && !combo_record_pill(b, t, bounds)) return false;
-	if (overlay_hot && !flux_rec_combo_overlay(b, t, bounds, state)) return false;
+	if (overlay_hot && !flux_rec_combooverlay(b, t, bounds, state)) return false;
 
 	return combo_record_content(b, rc, snap, bounds, &glyph_state);
 }
@@ -475,7 +475,7 @@ static bool rec_sb_fill_zone(
 	if (!ok) return false;
 	FluxRect ext = round_left ? (FluxRect) {zone->x, sb->y, zone->w + radius, sb->h}
 	                          : (FluxRect) {zone->x - radius, sb->y, zone->w + radius, sb->h};
-	ok           = flux_rec_fill_rounded(b, &ext, radius, fill);
+	ok           = flux_rec_fillrounded(b, &ext, radius, fill);
 	return xent_dl_popclip(b) && ok;
 }
 
@@ -489,7 +489,7 @@ typedef struct SplitButtonLayout {
 
 static SplitButtonLayout
 split_button_layout(FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds) {
-	FluxRect b         = flux_rec_snap_bounds(rc, bounds);
+	FluxRect b         = flux_rec_snapbounds(rc, bounds);
 	float    primary_w = flux_maxf(0.0f, b.w - FLUX_SPLIT_SECONDARY_W - FLUX_SPLIT_DIVIDER_W);
 	float    divider_x = b.x + primary_w;
 	return (SplitButtonLayout) {
@@ -517,8 +517,8 @@ static bool rec_sb_border(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRect const *bounds, float radius, bool checked,
   FluxControlState const *state, bool pressed, FluxThemeColors const *t
 ) {
-	if (state->enabled && !pressed) return flux_rec_elevation_border(b, rc, bounds, radius, checked);
-	return flux_rec_stroke_rounded(b, bounds, radius, t->ctrl_stroke_default, FLUX_STROKE_WIDTH);
+	if (state->enabled && !pressed) return flux_rec_elevationborder(b, rc, bounds, radius, checked);
+	return flux_rec_strokerounded(b, bounds, radius, t->ctrl_stroke_default, FLUX_STROKE_WIDTH);
 }
 
 static FluxColor sb_chevron_color(bool hover, bool press, bool checked, bool enabled, FluxThemeColors const *t) {
@@ -558,13 +558,13 @@ static bool split_contrast_zone(
   XentDlBuilder *b, SplitButtonLayout const *l, FluxRect const *part, FluxRecButtonColors const *colors
 ) {
 	if (!xent_dl_pushcliprect(b, flux_rec_xrect(part))) return false;
-	bool ok = flux_rec_fill_rounded(b, &l->bounds, l->radius, colors->fill)
-	       && flux_rec_stroke_rounded(b, &l->bounds, l->radius, colors->stroke, FLUX_STROKE_WIDTH);
+	bool ok = flux_rec_fillrounded(b, &l->bounds, l->radius, colors->fill)
+	       && flux_rec_strokerounded(b, &l->bounds, l->radius, colors->stroke, FLUX_STROKE_WIDTH);
 	return xent_dl_popclip(b) && ok;
 }
 
 static SplitZoneState
-split_zone_state(FluxButtonSnapshot const *button, FluxControlState const *state, bool secondary, bool hovered) {
+split_zone_state(FluxButtonSnap const *button, FluxControlState const *state, bool secondary, bool hovered) {
 	if (!state->enabled) return SPLIT_ZONE_DISABLED;
 	if (button->split_open || button->split_key_pressed) return SPLIT_ZONE_PRESS_ALL;
 	if (state->pointer_type == FLUX_POINTER_TOUCH) return state->pressed ? SPLIT_ZONE_PRESS_ALL : SPLIT_ZONE_IDLE;
@@ -582,7 +582,7 @@ static bool split_draw_contrast(
   FluxControlState const *state
 ) {
 	FluxContrastColors const *p               = &theme->contrast;
-	FluxButtonSnapshot const *button          = &snap->u.button;
+	FluxButtonSnap const     *button          = &snap->u.button;
 	float                     split           = l->primary.w + l->divider.w;
 	bool                      over_secondary  = snap->hover_local_x >= split;
 	bool                      over_primary    = snap->hover_local_x >= 0.0f && !over_secondary;
@@ -596,10 +596,10 @@ static bool split_draw_contrast(
 	FluxRect chev                             = split_chevron_box(&l->secondary);
 	return split_contrast_zone(b, l, &first, &primary)
 	    && split_contrast_zone(b, l, &l->secondary, &secondary)
-	    && flux_rec_fill_rect(b, &l->divider, divider)
-	    && flux_rec_button_label(b, snap, &l->primary, primary.text)
-	    && flux_rec_glyph_wc(b, &chev, FLUX_CHEVRON_GLYPH, FLUX_CHEVRON_FONT, secondary.text)
-	    && (!state->focused || !state->enabled || flux_rec_focus_rect(b, theme, &l->bounds, l->radius));
+	    && flux_rec_fillrect(b, &l->divider, divider)
+	    && flux_rec_buttonlabel(b, snap, &l->primary, primary.text)
+	    && flux_rec_glyphwc(b, &chev, FLUX_CHEVRON_GLYPH, FLUX_CHEVRON_FONT, secondary.text)
+	    && (!state->focused || !state->enabled || flux_rec_focusrect(b, theme, &l->bounds, l->radius));
 }
 
 bool flux_rec_split(
@@ -628,15 +628,14 @@ bool flux_rec_split(
 
 	bool ok                  = rec_sb_fill_zone(b, &primary, &sb, radius, primary_fill, true);
 	if (ok && state->enabled)
-		ok
-		  = flux_rec_fill_rect(b, &divider_draw, checked ? t->ctrl_stroke_on_accent_secondary : t->ctrl_stroke_default);
+		ok = flux_rec_fillrect(b, &divider_draw, checked ? t->ctrl_stroke_on_accent_secondary : t->ctrl_stroke_default);
 	if (ok) ok = rec_sb_fill_zone(b, &secondary, &sb, radius, secondary_fill, false);
 	if (ok) ok = rec_sb_border(b, rc, &sb, radius, checked, state, prim_press || sec_press, t);
-	if (ok && state->focused && state->enabled) ok = flux_rec_focus_rect(b, flux_rec_theme(rc), &sb, radius);
+	if (ok && state->focused && state->enabled) ok = flux_rec_focusrect(b, flux_rec_theme(rc), &sb, radius);
 	FluxColor text     = sb_zone_text_color(prim_press, checked, state->enabled, t);
 	FluxColor chev     = sb_chevron_color(sec_hov, sec_press, checked, state->enabled, t);
 	FluxRect  chev_box = split_chevron_box(&secondary);
 	return ok
-	    && flux_rec_button_label(b, snap, &primary, text)
-	    && flux_rec_glyph_wc(b, &chev_box, FLUX_CHEVRON_GLYPH, FLUX_CHEVRON_FONT, chev);
+	    && flux_rec_buttonlabel(b, snap, &primary, text)
+	    && flux_rec_glyphwc(b, &chev_box, FLUX_CHEVRON_GLYPH, FLUX_CHEVRON_FONT, chev);
 }

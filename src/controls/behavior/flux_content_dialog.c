@@ -1,7 +1,7 @@
 #include "controls/flux_module.h"
 #include "a11y/flux_uia_ids.h"
 #include "controls/factory/flux_factory.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 #include "controls/draw/flux_control_draw.h"
 #include "runtime/flux_anim_driver.h"
 
@@ -56,10 +56,10 @@ struct FluxDialogRuntime {
 	void             (*on_result)(void *ctx, FluxDialogResult result);
 	void            *on_result_ctx;
 	FluxDialogButton buttons [3];
-	char            *title;
-	char            *primary;
-	char            *secondary;
-	char            *close;
+	char const      *title;
+	char const      *primary;
+	char const      *secondary;
+	char const      *close;
 	float            width;
 	float            content_height;
 	bool             open;
@@ -70,7 +70,7 @@ struct FluxDialogRuntime {
 #define DLG_FADE_MS 83.0f
 
 static FluxDialogRuntime *dialog_runtime(FluxStore *store, XentNodeId id) {
-	FluxNodeData *nd = flux_store_find(store, id);
+	FluxNodeRec *nd = flux_store_find(store, id);
 	if (!nd || nd->component_type != FLUX_CONTROL_CONTENT_DIALOG) return NULL;
 	return ( FluxDialogRuntime * ) nd->component_data;
 }
@@ -83,8 +83,8 @@ static void dialog_repaint(FluxDialogRuntime *rt) {
 static float dialog_clamp01(float v) { return v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v; }
 
 static void  dialog_set_card_transform(FluxDialogRuntime *rt, float scale, float opacity) {
-	FluxNodeData *card  = flux_store_find(rt->store, rt->card);
-	FluxNodeData *layer = flux_store_find(rt->store, rt->layer);
+	FluxNodeRec *card  = flux_store_find(rt->store, rt->card);
+	FluxNodeRec *layer = flux_store_find(rt->store, rt->layer);
 	if (card) card->render_scale = scale;
 	if (layer) layer->render_opacity = opacity;
 }
@@ -174,7 +174,7 @@ static bool dialog_enter(void *ctx) {
 
 static void dialog_set_modal(FluxDialogRuntime *rt) {
 	flux_input_setmodal(rt->input, rt->card, dialog_escape, rt);
-	flux_input_setmodal_enter(rt->input, dialog_enter);
+	flux_input_setmodalenter(rt->input, dialog_enter);
 }
 
 void flux_dialog_setdefaultbutton(FluxStore *store, XentNodeId dialog, XtkDialogButton button) {
@@ -183,8 +183,8 @@ void flux_dialog_setdefaultbutton(FluxStore *store, XentNodeId dialog, XtkDialog
 	XentNodeId old     = dialog_default_node(rt);
 	rt->default_button = button;
 	XentNodeId next    = dialog_default_node(rt);
-	if (old != XENT_NODE_INVALID) flux_prop_button_style(store, old, FLUX_BUTTON_STANDARD);
-	if (next != XENT_NODE_INVALID) flux_prop_button_style(store, next, FLUX_BUTTON_ACCENT);
+	if (old != XENT_NODE_INVALID) flux_prop_buttonstyle(store, old, FLUX_BUTTON_STANDARD);
+	if (next != XENT_NODE_INVALID) flux_prop_buttonstyle(store, next, FLUX_BUTTON_ACCENT);
 	dialog_repaint(rt);
 }
 
@@ -199,13 +199,13 @@ static void dialog_destroy(void *component_data) {
 }
 
 static void dialog_uia_close(FluxStore *store, XentNodeId layer) {
-	FluxNodeData *nd = flux_store_find(store, layer);
+	FluxNodeRec *nd = flux_store_find(store, layer);
 	if (nd && nd->component_data)
 		dialog_close(( FluxDialogRuntime * ) nd->component_data, FLUX_DIALOG_NONE, XTK_EVENT_CAUSE_ACCESSIBILITY);
 }
 
 static void dialog_uia_name(FluxStore *store, XentNodeId layer, char *out, size_t size) {
-	FluxNodeData            *nd = flux_store_find(store, layer);
+	FluxNodeRec             *nd = flux_store_find(store, layer);
 	FluxDialogRuntime const *rt = nd ? ( FluxDialogRuntime const * ) nd->component_data : NULL;
 	if (rt && rt->title) snprintf(out, size, "%s", rt->title);
 }
@@ -219,9 +219,9 @@ static FluxUiaHooks const dialog_layer_uia = {
   .dialog   = true};
 
 static XentNodeId dialog_make_layer(FluxContentDialogDesc const *info) {
-	XentNodeId layer = flux_factory_create_node(info->ctx, info->store, info->overlay_parent, FLUX_CONTROL_CONTAINER);
+	XentNodeId layer = flux_factory_createnode(info->ctx, info->store, info->overlay_parent, FLUX_CONTROL_CONTAINER);
 	if (layer == XENT_NODE_INVALID) return XENT_NODE_INVALID;
-	flux_prop_node_background(info->store, layer, flux_color_rgba(0, 0, 0, 0x4d));
+	flux_prop_nodebackground(info->store, layer, flux_color_rgba(0, 0, 0, 0x4d));
 	xent_setpos(info->ctx, layer, (XentPoint) {0.0f, 0.0f});
 	xent_setsizepct(info->ctx, layer, (XentSize) {1.0f, 1.0f});
 	xent_setproto(info->ctx, layer, XENT_PROTOCOL_GRID);
@@ -233,8 +233,8 @@ static XentNodeId dialog_make_layer(FluxContentDialogDesc const *info) {
 }
 
 static XentNodeId dialog_make_card(XentCtx *ctx, FluxStore *store, XentNodeId root) {
-	XentNodeId    card = flux_factory_create_node(ctx, store, root, FLUX_CONTROL_CARD);
-	FluxNodeData *nd   = flux_store_find(store, card);
+	XentNodeId   card = flux_factory_createnode(ctx, store, root, FLUX_CONTROL_CARD);
+	FluxNodeRec *nd   = flux_store_find(store, card);
 	if (nd) nd->visuals.dialog_surface = FLUX_DIALOG_SURFACE_CARD;
 	flux_prop_radius(store, card, DLG_CORNER);
 	xent_grid_setrow(ctx, card, 1);
@@ -250,7 +250,7 @@ static XentNodeId dialog_make_card(XentCtx *ctx, FluxStore *store, XentNodeId ro
 static XentNodeId dialog_make_padded_region(
   XentCtx *ctx, FluxStore *store, XentNodeId card, FluxControlType type, XentFlexDirection dir, float gap
 ) {
-	XentNodeId region = flux_factory_create_node(ctx, store, card, type);
+	XentNodeId region = flux_factory_createnode(ctx, store, card, type);
 	xent_setproto(ctx, region, XENT_PROTOCOL_FLEX);
 	xent_setflexdir(ctx, region, dir);
 	xent_setgap(ctx, region, gap);
@@ -270,7 +270,7 @@ static void dialog_add_button(
 	XentNodeId     n           = flux_button_init(&bi);
 	if (n == XENT_NODE_INVALID) return;
 	rt->buttons [slot].node = n;
-	if (n == dialog_default_node(rt)) flux_prop_button_style(rt->store, n, FLUX_BUTTON_ACCENT);
+	if (n == dialog_default_node(rt)) flux_prop_buttonstyle(rt->store, n, FLUX_BUTTON_ACCENT);
 	xent_setgrow(rt->ctx, n, 1.0f);
 	if (rt->default_focus == XENT_NODE_INVALID) rt->default_focus = n;
 }
@@ -301,7 +301,7 @@ static XentNodeId dialog_build_content_region(FluxContentDialogDesc const *info,
 	if (info->title) {
 		FluxTextDesc ti = {info->ctx, info->store, region, info->title, DLG_TITLE_SIZE};
 		XentNodeId   tn = flux_text_init(&ti);
-		flux_prop_text_weight(info->store, tn, FLUX_FONT_SEMI_BOLD);
+		flux_prop_textweight(info->store, tn, FLUX_FONT_SEMI_BOLD);
 		xent_setsize(info->ctx, tn, (XentSize) {d->inner_w, DLG_TITLE_H});
 	}
 	return region;
@@ -337,7 +337,7 @@ static FluxDialogRuntime *dialog_create_runtime(FluxContentDialogDesc const *inf
 	}
 	dialog_init_runtime(rt, root, info);
 	rt->layer                        = layer;
-	FluxNodeData *layer_nd           = flux_store_find(info->store, layer);
+	FluxNodeRec *layer_nd            = flux_store_find(info->store, layer);
 	layer_nd->component_data         = rt;
 	layer_nd->uia                    = &dialog_layer_uia;
 	layer_nd->visuals.dialog_surface = FLUX_DIALOG_SURFACE_SMOKE;
@@ -346,15 +346,15 @@ static FluxDialogRuntime *dialog_create_runtime(FluxContentDialogDesc const *inf
 
 XentNodeId flux_dialog_init(FluxContentDialogDesc const *info) {
 	if (!info || !info->ctx || !info->store) return XENT_NODE_INVALID;
-	XentNodeId root = flux_factory_create_node(info->ctx, info->store, XENT_NODE_INVALID, FLUX_CONTROL_CONTENT_DIALOG);
+	XentNodeId root = flux_factory_createnode(info->ctx, info->store, XENT_NODE_INVALID, FLUX_CONTROL_CONTENT_DIALOG);
 	if (root == XENT_NODE_INVALID) return XENT_NODE_INVALID;
-	FluxNodeData *nd = flux_store_find(info->store, root);
+	FluxNodeRec *nd = flux_store_find(info->store, root);
 	if (!nd) return root;
 	FluxDialogRuntime *rt = dialog_create_runtime(info, root);
 	if (!rt) return root;
 	xent_setcollapsed(info->ctx, root, true);
 
-	rt->content = flux_factory_create_node(info->ctx, info->store, rt->layer, FLUX_CONTROL_CONTAINER);
+	rt->content = flux_factory_createnode(info->ctx, info->store, rt->layer, FLUX_CONTROL_CONTAINER);
 	dialog_build_card(rt);
 
 	nd->component_data         = rt;
@@ -396,7 +396,7 @@ void flux_dialog_unmount(FluxStore *store, XentNodeId dialog) {
 }
 
 void flux_dialog_retarget(XentCtx *ctx, FluxStore *store, XentNodeId dst) {
-	FluxNodeData *nd = flux_store_find(store, dst);
+	FluxNodeRec *nd = flux_store_find(store, dst);
 	if (!nd || !nd->component_data) return;
 	FluxDialogRuntime *rt = ( FluxDialogRuntime * ) nd->component_data;
 	rt->root              = dst;
@@ -404,7 +404,7 @@ void flux_dialog_retarget(XentCtx *ctx, FluxStore *store, XentNodeId dst) {
 	rt->store             = store;
 }
 
-void flux_dialog_sync_host(FluxStore *store, XentNodeId dialog, bool open) {
+void flux_dialog_synchost(FluxStore *store, XentNodeId dialog, bool open) {
 	FluxDialogRuntime *rt = dialog_runtime(store, dialog);
 	if (!rt) return;
 	if (open)

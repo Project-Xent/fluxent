@@ -3,7 +3,7 @@
 
 #include <xent/xent_display.h>
 
-XentResourceId flux_resource_intern_path(char const *path);
+XentResourceId flux_resource_internpath(char const *path);
 char const    *flux_resource_path(XentResourceId id);
 
 #endif

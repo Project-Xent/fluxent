@@ -24,6 +24,6 @@ typedef struct FluxImagePixels {
 
 bool flux_image_probe(IWICImagingFactory *wic, wchar_t const *path, float *w, float *h);
 bool flux_image_decode(IWICImagingFactory *wic, wchar_t const *path, FluxImagePixels *out);
-void flux_image_pixels_free(FluxImagePixels *px);
+void flux_image_pixelsfree(FluxImagePixels *px);
 
 #endif

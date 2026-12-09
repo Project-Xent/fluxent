@@ -2,8 +2,8 @@
 #define FLUX_INIT_CONTAINER_H
 
 #include "fluxent/fluxent.h"
-#include "controls/data/flux_component_data.h"
-#include "store/flux_node_data.h"
+#include "controls/state/flux_component_state.h"
+#include "store/flux_node_rec.h"
 #include "controls/behavior/flux_refresh_internal.h"
 
 #include <stdbool.h>
@@ -16,11 +16,11 @@ typedef struct FluxContainerDesc {
 } FluxContainerDesc;
 
 XentNodeId flux_scroll_init(FluxContainerDesc const *info);
-void       flux_scroll_measure(XentCtx const *ctx, XentNodeId node, FluxScrollData *sd);
-void       flux_scroll_data_destroy(void *data);
-void       flux_scroll_wheel_animate(FluxScrollData *sd, FluxWindow *window, float x, float y);
+void       flux_scroll_measure(XentCtx const *ctx, XentNodeId node, FluxScrollState *sd);
+void       flux_scroll_datadestroy(void *data);
+void       flux_scroll_wheelanimate(FluxScrollState *sd, FluxWindow *window, float x, float y);
 void       flux_scroll_request(FluxStore *store, XentNodeId node, float x, float y);
-bool       flux_scroll_sync(XentCtx *ctx, XentNodeId node, FluxNodeData *nd);
+bool       flux_scroll_sync(XentCtx *ctx, XentNodeId node, FluxNodeRec *nd);
 void       flux_scroll_report(FluxStore *store, XentNodeId node);
 
 typedef struct FluxExpanderDesc {
@@ -60,7 +60,7 @@ XentNodeId flux_splitbody_init(XentCtx *ctx, FluxStore *store, XentNodeId parent
 
 XentNodeId flux_splitpane_init(XentCtx *ctx, FluxStore *store, XentNodeId parent);
 
-void       flux_splitview_sync(XentCtx *ctx, XentNodeId node, struct FluxNodeData *nd);
+void       flux_splitview_sync(XentCtx *ctx, XentNodeId node, struct FluxNodeRec *nd);
 
 void       flux_splitview_setopen(FluxStore *store, XentNodeId id, bool open);
 
@@ -81,16 +81,16 @@ typedef struct FluxRefreshContainerDesc {
 } FluxRefreshContainerDesc;
 
 XentNodeId flux_refresh_init(FluxRefreshContainerDesc const *info);
-XentNodeId flux_refresh_content_node(FluxStore *store, XentNodeId id);
-void       flux_refresh_set_direction(FluxStore *store, XentNodeId id, FluxPullDirection dir);
-void       flux_refresh_set_visualizer_size(FluxStore *store, XentNodeId id, float size);
-void       flux_refresh_set_threshold_ratio(FluxStore *store, XentNodeId id, float ratio);
-void       flux_refresh_set_refreshing(FluxStore *store, XentNodeId id, bool refreshing);
+XentNodeId flux_refresh_contentnode(FluxStore *store, XentNodeId id);
+void       flux_refresh_setdirection(FluxStore *store, XentNodeId id, FluxPullDirection dir);
+void       flux_refresh_setvisualizersize(FluxStore *store, XentNodeId id, float size);
+void       flux_refresh_setthresholdratio(FluxStore *store, XentNodeId id, float ratio);
+void       flux_refresh_setrefreshing(FluxStore *store, XentNodeId id, bool refreshing);
 
-bool flux_refresh_touch_pull(FluxStore *store, XentNodeId id, float new_sx, float new_sy, float max_x, float max_y);
+bool flux_refresh_touchpull(FluxStore *store, XentNodeId id, float new_sx, float new_sy, float max_x, float max_y);
 
-void flux_refresh_touch_release(FluxStore *store, XentNodeId id);
+void flux_refresh_touchrelease(FluxStore *store, XentNodeId id);
 
-void flux_refresh_touch_cancel(FluxStore *store, XentNodeId id);
+void flux_refresh_touchcancel(FluxStore *store, XentNodeId id);
 
 #endif

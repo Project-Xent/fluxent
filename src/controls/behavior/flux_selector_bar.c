@@ -4,13 +4,13 @@
 #include "controls/behavior/flux_uia_part.h"
 #include "controls/factory/flux_factory.h"
 #include "controls/factory/flux_init_container.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 #include "render/flux_anim.h"
 #include "runtime/flux_anim_driver.h"
 #include "runtime/flux_str.h"
 #include "render/flux_icon.h"
 #include "controls/factory/flux_init_nav.h"
-#include "controls/data/flux_scroll_data.h"
+#include "controls/state/flux_scroll_state.h"
 #include "host/flux_prop_apply.h"
 #include "fluxent/flux_input.h"
 #include "fluxent/flux_host.h"
@@ -23,14 +23,14 @@
 
 #define SB_ANIM_MS 167.0f
 
-static FluxSelectorBarData *sb_data(FluxStore *store, XentNodeId id) {
-	FluxNodeData *nd = flux_store_find(store, id);
+static FluxSelectorBarState *sb_data(FluxStore *store, XentNodeId id) {
+	FluxNodeRec *nd = flux_store_find(store, id);
 	if (!nd || nd->component_type != FLUX_CONTROL_SELECTOR_BAR || !nd->component_data) return NULL;
-	return ( FluxSelectorBarData * ) nd->component_data;
+	return ( FluxSelectorBarState * ) nd->component_data;
 }
 
 static bool sb_anim_step(void *ctx, unsigned long now) {
-	FluxSelectorBarData *b = ( FluxSelectorBarData * ) ctx;
+	FluxSelectorBarState *b = ( FluxSelectorBarState * ) ctx;
 	if (b->anim_item < 0 || b->anim_item >= b->count) {
 		b->anim_start = 0;
 		return false;
@@ -50,7 +50,7 @@ static bool sb_anim_step(void *ctx, unsigned long now) {
 	return true;
 }
 
-static void sb_select(FluxSelectorBarData *b, int idx, bool notify) {
+static void sb_select(FluxSelectorBarState *b, int idx, bool notify) {
 	if (idx < -1 || idx >= b->count || idx == b->selected) return;
 	for (int i = 0; i < b->count; i++) {
 		bool sel                   = (i == idx);
@@ -81,15 +81,15 @@ static void sb_select(FluxSelectorBarData *b, int idx, bool notify) {
 }
 
 static void sb_item_click(void *ctx) {
-	FluxSelectorBarItemData *it = ( FluxSelectorBarItemData * ) ctx;
+	FluxSelectorBarItemState *it = ( FluxSelectorBarItemState * ) ctx;
 	if (!it->disabled) sb_select(it->bar, it->index, true);
 }
 
-static void sb_reveal(FluxSelectorBarData *b, int index) {
-	FluxNodeData   *nd       = flux_store_find(b->store, b->viewport);
-	FluxScrollData *scroll   = nd ? ( FluxScrollData * ) nd->component_data : NULL;
-	XentRect        viewport = {0};
-	XentRect        item     = {0};
+static void sb_reveal(FluxSelectorBarState *b, int index) {
+	FluxNodeRec     *nd       = flux_store_find(b->store, b->viewport);
+	FluxScrollState *scroll   = nd ? ( FluxScrollState * ) nd->component_data : NULL;
+	XentRect         viewport = {0};
+	XentRect         item     = {0};
 	if (!scroll
 	    || !xent_layout_rect(b->ctx, b->viewport, &viewport)
 	    || !xent_layout_rect(b->ctx, b->items [index], &item))
@@ -99,16 +99,16 @@ static void sb_reveal(FluxSelectorBarData *b, int index) {
 	float next  = scroll->scroll_x;
 	if (left < next) next = left;
 	else if (right > next + viewport.w) next = right - viewport.w;
-	if (next != scroll->scroll_x) flux_prop_scroll_offset(b->store, b->viewport, next, 0.0f);
+	if (next != scroll->scroll_x) flux_prop_scrolloffset(b->store, b->viewport, next, 0.0f);
 }
 
-static void sb_focus(FluxSelectorBarData *b, int index) {
+static void sb_focus(FluxSelectorBarState *b, int index) {
 	if (index < 0 || index >= b->count) return;
 	sb_reveal(b, index);
 	if (b->input) flux_input_setfocus(b->input, b->items [index], false);
 }
 
-static int sb_enabled_from(FluxSelectorBarData const *b, int i, int dir) {
+static int sb_enabled_from(FluxSelectorBarState const *b, int i, int dir) {
 	for (; i >= 0 && i < b->count; i += dir)
 		if (!b->item_data [i]->disabled) return i;
 	return -1;
@@ -116,8 +116,8 @@ static int sb_enabled_from(FluxSelectorBarData const *b, int i, int dir) {
 
 static bool sb_item_key(void *ctx, FluxKey key, bool down) {
 	if (!down) return false;
-	FluxSelectorBarItemData *it = ( FluxSelectorBarItemData * ) ctx;
-	FluxSelectorBarData     *b  = it->bar;
+	FluxSelectorBarItemState *it = ( FluxSelectorBarItemState * ) ctx;
+	FluxSelectorBarState     *b  = it->bar;
 	switch (key) {
 	case FLUX_KEY_LEFT  : sb_focus(b, sb_enabled_from(b, it->index - 1, -1)); return true;
 	case FLUX_KEY_RIGHT : sb_focus(b, sb_enabled_from(b, it->index + 1, 1)); return true;
@@ -130,14 +130,14 @@ static bool sb_item_key(void *ctx, FluxKey key, bool down) {
 }
 
 static void sb_item_destroy(void *component_data) {
-	FluxSelectorBarItemData *it = ( FluxSelectorBarItemData * ) component_data;
+	FluxSelectorBarItemState *it = ( FluxSelectorBarItemState * ) component_data;
 	if (!it) return;
 	flux_str_free(it->text);
 	free(it);
 }
 
 static void sb_data_destroy(void *component_data) {
-	FluxSelectorBarData *b = ( FluxSelectorBarData * ) component_data;
+	FluxSelectorBarState *b = ( FluxSelectorBarState * ) component_data;
 	if (!b) return;
 	free(b->items);
 	free(b->item_data);
@@ -149,23 +149,23 @@ static FluxUiaHooks const sb_uia_repeater  = {.role = FLUX_UIA_GROUP, .klass = L
 
 static XentNodeId         sb_host_create(FluxSelectorBarDesc const *info, XentNodeId viewport) {
 	if (viewport == XENT_NODE_INVALID) return XENT_NODE_INVALID;
-	XentNodeId host = flux_factory_create_node(info->ctx, info->store, viewport, FLUX_CONTROL_CONTAINER);
+	XentNodeId host = flux_factory_createnode(info->ctx, info->store, viewport, FLUX_CONTROL_CONTAINER);
 	if (host == XENT_NODE_INVALID) return XENT_NODE_INVALID;
 	xent_setproto(info->ctx, host, XENT_PROTOCOL_FLEX);
 	xent_setflexdir(info->ctx, host, XENT_FLEX_ROW);
 	xent_setitems(info->ctx, host, XENT_FLEX_ALIGN_STRETCH);
 	xent_setfit(info->ctx, host, true, true);
 	xent_setshrink(info->ctx, host, 0.0f);
-	flux_uia_part_hooks(info->store, viewport, &sb_uia_presenter);
-	flux_uia_part_hooks(info->store, host, &sb_uia_repeater);
+	flux_uia_parthooks(info->store, viewport, &sb_uia_presenter);
+	flux_uia_parthooks(info->store, host, &sb_uia_repeater);
 	return host;
 }
 
 static XentNodeId sb_viewport_create(FluxSelectorBarDesc const *info, XentNodeId root) {
 	XentNodeId viewport
 	  = flux_scroll_init(&(FluxContainerDesc) {.ctx = info->ctx, .store = info->store, .parent = root});
-	FluxNodeData   *nd     = flux_store_find(info->store, viewport);
-	FluxScrollData *scroll = nd ? ( FluxScrollData * ) nd->component_data : NULL;
+	FluxNodeRec     *nd     = flux_store_find(info->store, viewport);
+	FluxScrollState *scroll = nd ? ( FluxScrollState * ) nd->component_data : NULL;
 	if (!scroll) return XENT_NODE_INVALID;
 	scroll->h_vis = FLUX_SCROLL_NEVER;
 	scroll->v_vis = FLUX_SCROLL_NEVER;
@@ -177,11 +177,11 @@ static XentNodeId sb_viewport_create(FluxSelectorBarDesc const *info, XentNodeId
 }
 
 static bool
-sb_item_create(FluxSelectorBarData *b, int index, XentNodeId *out_node, FluxSelectorBarItemData **out_data) {
-	XentNodeId node = flux_factory_create_node(b->ctx, b->store, b->host, FLUX_CONTROL_SELECTOR_BAR_ITEM);
+sb_item_create(FluxSelectorBarState *b, int index, XentNodeId *out_node, FluxSelectorBarItemState **out_data) {
+	XentNodeId node = flux_factory_createnode(b->ctx, b->store, b->host, FLUX_CONTROL_SELECTOR_BAR_ITEM);
 	if (node == XENT_NODE_INVALID) return false;
-	FluxNodeData            *nd = flux_store_find(b->store, node);
-	FluxSelectorBarItemData *it = nd ? ( FluxSelectorBarItemData * ) calloc(1, sizeof(*it)) : NULL;
+	FluxNodeRec              *nd = flux_store_find(b->store, node);
+	FluxSelectorBarItemState *it = nd ? ( FluxSelectorBarItemState * ) calloc(1, sizeof(*it)) : NULL;
 	if (!it) {
 		flux_tree_drop(b->store, node);
 		return false;
@@ -194,7 +194,7 @@ sb_item_create(FluxSelectorBarData *b, int index, XentNodeId *out_node, FluxSele
 	nd->behavior.on_click_ctx  = it;
 	nd->behavior.on_key        = sb_item_key;
 	nd->behavior.on_key_ctx    = it;
-	xent_set_focusable(b->ctx, node, true);
+	xent_setfocusable(b->ctx, node, true);
 	xent_sem_setrole(b->ctx, node, XENT_SEM_ROLE_BUTTON);
 	xent_setsize(b->ctx, node, (XentSize) {NAN, NAN});
 	xent_setshrink(b->ctx, node, 0.0f);
@@ -204,7 +204,7 @@ sb_item_create(FluxSelectorBarData *b, int index, XentNodeId *out_node, FluxSele
 }
 
 static void sb_item_set(
-  FluxSelectorBarData *b, XentNodeId node, FluxSelectorBarItemData *it, char const *text, uint32_t icon_glyph,
+  FluxSelectorBarState *b, XentNodeId node, FluxSelectorBarItemState *it, char const *text, uint32_t icon_glyph,
   bool disabled
 ) {
 	flux_str_replace(&it->text, text);
@@ -218,7 +218,7 @@ static void sb_item_set(
 	xent_sem_setenabled(b->ctx, node, !disabled);
 }
 
-static void sb_items_dispose(FluxSelectorBarData *b, XentNodeId *nodes, FluxSelectorBarItemData **data, int count) {
+static void sb_items_dispose(FluxSelectorBarState *b, XentNodeId *nodes, FluxSelectorBarItemState **data, int count) {
 	for (int i = 0; i < count; i++)
 		if (nodes [i] != XENT_NODE_INVALID) flux_tree_drop(b->store, nodes [i]);
 	free(nodes);
@@ -226,14 +226,14 @@ static void sb_items_dispose(FluxSelectorBarData *b, XentNodeId *nodes, FluxSele
 }
 
 static bool sb_items_create(
-  FluxSelectorBarData *b, XtkSelectorItem const *desc, int count, XentNodeId **out_nodes,
-  FluxSelectorBarItemData ***out_data
+  FluxSelectorBarState *b, XtkSelectorItem const *desc, int count, XentNodeId **out_nodes,
+  FluxSelectorBarItemState ***out_data
 ) {
 	*out_nodes = NULL;
 	*out_data  = NULL;
 	if (count == 0) return true;
-	XentNodeId               *nodes = ( XentNodeId * ) calloc(( size_t ) count, sizeof(*nodes));
-	FluxSelectorBarItemData **data  = ( FluxSelectorBarItemData ** ) calloc(( size_t ) count, sizeof(*data));
+	XentNodeId                *nodes = ( XentNodeId * ) calloc(( size_t ) count, sizeof(*nodes));
+	FluxSelectorBarItemState **data  = ( FluxSelectorBarItemState ** ) calloc(( size_t ) count, sizeof(*data));
 	if (!nodes || !data) {
 		free(nodes);
 		free(data);
@@ -255,7 +255,7 @@ static bool sb_items_create(
 	return true;
 }
 
-static void sb_initial_selection(FluxSelectorBarData *b, int selected) {
+static void sb_initial_selection(FluxSelectorBarState *b, int selected) {
 	if (selected < 0 || selected >= b->count) return;
 	b->selected                       = selected;
 	b->item_data [selected]->selected = true;
@@ -266,16 +266,16 @@ XentNodeId flux_selector_init(FluxSelectorBarDesc const *info) {
 	if (!info || !info->ctx || !info->store) return XENT_NODE_INVALID;
 	int        count = info->item_count < 0 ? 0 : info->item_count;
 
-	XentNodeId root  = flux_factory_create_node(info->ctx, info->store, info->parent, FLUX_CONTROL_SELECTOR_BAR);
+	XentNodeId root  = flux_factory_createnode(info->ctx, info->store, info->parent, FLUX_CONTROL_SELECTOR_BAR);
 	if (root == XENT_NODE_INVALID) return XENT_NODE_INVALID;
 	XentNodeId viewport = sb_viewport_create(info, root);
 	XentNodeId host     = sb_host_create(info, viewport);
-	if (host == XENT_NODE_INVALID) return flux_factory_fail_node(info->ctx, info->store, root);
+	if (host == XENT_NODE_INVALID) return flux_factory_failnode(info->ctx, info->store, root);
 
-	FluxNodeData *nd = flux_store_find(info->store, root);
-	if (!nd) return flux_factory_fail_node(info->ctx, info->store, root);
-	FluxSelectorBarData *b = calloc(1, sizeof(*b));
-	if (!b) return flux_factory_fail_node(info->ctx, info->store, root);
+	FluxNodeRec *nd = flux_store_find(info->store, root);
+	if (!nd) return flux_factory_failnode(info->ctx, info->store, root);
+	FluxSelectorBarState *b = calloc(1, sizeof(*b));
+	if (!b) return flux_factory_failnode(info->ctx, info->store, root);
 
 	b->ctx                     = info->ctx;
 	b->store                   = info->store;
@@ -293,7 +293,7 @@ XentNodeId flux_selector_init(FluxSelectorBarDesc const *info) {
 	nd->component_data         = b;
 	nd->destroy_component_data = sb_data_destroy;
 	if (!sb_items_create(b, NULL, count, &b->items, &b->item_data))
-		return flux_factory_fail_node(info->ctx, info->store, root);
+		return flux_factory_failnode(info->ctx, info->store, root);
 
 	xent_setproto(info->ctx, root, XENT_PROTOCOL_FLEX);
 	xent_setflexdir(info->ctx, root, XENT_FLEX_COLUMN);
@@ -304,25 +304,25 @@ XentNodeId flux_selector_init(FluxSelectorBarDesc const *info) {
 	return root;
 }
 
-void flux_selector_set_item(
+void flux_selector_setitem(
   FluxStore *store, XentNodeId bar, int i, char const *text, uint32_t icon_glyph, bool disabled
 ) {
-	FluxSelectorBarData *b = sb_data(store, bar);
+	FluxSelectorBarState *b = sb_data(store, bar);
 	if (!b || i < 0 || i >= b->count) return;
 	sb_item_set(b, b->items [i], b->item_data [i], text, icon_glyph, disabled);
 }
 
-void flux_selector_set_selected(FluxStore *store, XentNodeId bar, int index) {
-	FluxSelectorBarData *b = sb_data(store, bar);
+void flux_selector_setselected(FluxStore *store, XentNodeId bar, int index) {
+	FluxSelectorBarState *b = sb_data(store, bar);
 	if (b) sb_select(b, index, false);
 }
 
-void flux_selector_set_items(FluxStore *store, XentNodeId bar, XtkSelectorItem const *items, int count, int selected) {
-	FluxSelectorBarData *b = sb_data(store, bar);
+void flux_selector_setitems(FluxStore *store, XentNodeId bar, XtkSelectorItem const *items, int count, int selected) {
+	FluxSelectorBarState *b = sb_data(store, bar);
 	if (!b || count < 0) return;
 
-	XentNodeId               *nodes = NULL;
-	FluxSelectorBarItemData **data  = NULL;
+	XentNodeId                *nodes = NULL;
+	FluxSelectorBarItemState **data  = NULL;
 	if (!sb_items_create(b, items, count, &nodes, &data)) return;
 	sb_items_dispose(b, b->items, b->item_data, b->count);
 	b->items     = nodes;
@@ -333,18 +333,18 @@ void flux_selector_set_items(FluxStore *store, XentNodeId bar, XtkSelectorItem c
 	if (selected >= 0 && selected < count) sb_select(b, selected, false);
 }
 
-void flux_selector_uia_name(FluxStore *store, XentNodeId node, char *out, size_t size) {
-	FluxNodeData                  *nd = flux_store_find(store, node);
-	FluxSelectorBarItemData const *it = nd && nd->component_type == FLUX_CONTROL_SELECTOR_BAR_ITEM
-	                                    ? ( FluxSelectorBarItemData const * ) nd->component_data
-	                                    : NULL;
+void flux_selector_uianame(FluxStore *store, XentNodeId node, char *out, size_t size) {
+	FluxNodeRec                    *nd = flux_store_find(store, node);
+	FluxSelectorBarItemState const *it = nd && nd->component_type == FLUX_CONTROL_SELECTOR_BAR_ITEM
+	                                     ? ( FluxSelectorBarItemState const * ) nd->component_data
+	                                     : NULL;
 	snprintf(out, size, "%s", it && it->text && it->text [0] ? it->text : "SelectorBarItem");
 }
 
-bool flux_selector_uia_selected(FluxStore *store, XentNodeId node) {
-	FluxNodeData *nd = flux_store_find(store, node);
+bool flux_selector_uiaselected(FluxStore *store, XentNodeId node) {
+	FluxNodeRec *nd = flux_store_find(store, node);
 	return nd
 	    && nd->component_type == FLUX_CONTROL_SELECTOR_BAR_ITEM
 	    && nd->component_data
-	    && (( FluxSelectorBarItemData const * ) nd->component_data)->selected;
+	    && (( FluxSelectorBarItemState const * ) nd->component_data)->selected;
 }

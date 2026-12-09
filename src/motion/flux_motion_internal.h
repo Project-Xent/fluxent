@@ -3,8 +3,8 @@
 
 #include "fluxent/flux_motion.h"
 #include "render/flux_engine.h"
-#include "render/flux_render_snapshot.h"
-#include "store/flux_node_data.h"
+#include "render/flux_render_snap.h"
+#include "store/flux_node_rec.h"
 #include "theme/flux_theme_anim.h"
 
 #include <stdbool.h>
@@ -140,7 +140,7 @@ struct FluxMotionSystem {
 	uint32_t               flight_cap;
 };
 
-typedef struct FluxFrameControlData {
+typedef struct FluxFrameControlState {
 	FluxNavTransitionKind transition;
 	bool                  is_back;
 	uint64_t              page_key;
@@ -150,63 +150,63 @@ typedef struct FluxFrameControlData {
 	XentNodeId            pending_outgoing;
 	FluxNavTransitionKind active_transition;
 	bool                  active_back;
-} FluxFrameControlData;
+} FluxFrameControlState;
 
-struct FluxMotionSystem *flux_motion_system_create(FluxStore *store, XentCtx *ctx);
-void                     flux_motion_system_destroy(struct FluxMotionSystem *sys);
-struct FluxMotionSystem *flux_motion_ensure_system(FluxStore *store, XentCtx *ctx);
+struct FluxMotionSystem *flux_motion_systemcreate(FluxStore *store, XentCtx *ctx);
+void                     flux_motion_systemdestroy(struct FluxMotionSystem *sys);
+struct FluxMotionSystem *flux_motion_ensuresystem(FluxStore *store, XentCtx *ctx);
 double                   flux_motion_now(struct FluxMotionSystem *sys);
-bool                     flux_motion_track_node(FluxStore *store, XentNodeId node);
-struct FluxMotionState  *flux_motion_ensure_state(FluxStore *store, XentNodeId node);
-void                     flux_motion_state_free(struct FluxMotionState *st);
+bool                     flux_motion_tracknode(FluxStore *store, XentNodeId node);
+struct FluxMotionState  *flux_motion_ensurestate(FluxStore *store, XentNodeId node);
+void                     flux_motion_statefree(struct FluxMotionState *st);
 
 float                    flux_motion_bezier(float t, float x1, float y1, float x2, float y2);
-float                    flux_motion_exp_in(float t, float exponent);
-float                    flux_motion_exp_out(float t, float exponent);
+float                    flux_motion_expin(float t, float exponent);
+float                    flux_motion_expout(float t, float exponent);
 float     flux_motion_seg(double elapsed, double begin, double dur, float x1, float y1, float x2, float y2);
 float     flux_motion_lerpf(float a, float b, float t);
-FluxColor flux_motion_lerp_rgb(FluxColor a, FluxColor b, float t);
+FluxColor flux_motion_lerprgb(FluxColor a, FluxColor b, float t);
 
-void      flux_motion_tween_set(
+void      flux_motion_tweenset(
   FluxMotionTween *tw, float target, double now, double dur, float x1, float y1, float x2, float y2, bool animate
 );
-void flux_motion_color_set(FluxMotionColorTween *tw, FluxColor target, double now, double dur, bool animate);
-bool flux_motion_tween_step(FluxMotionTween *tw, double now);
-bool flux_motion_color_step(FluxMotionColorTween *tw, double now);
+void flux_motion_colorset(FluxMotionColorTween *tw, FluxColor target, double now, double dur, bool animate);
+bool flux_motion_tweenstep(FluxMotionTween *tw, double now);
+bool flux_motion_colorstep(FluxMotionColorTween *tw, double now);
 
-void flux_motion_sync_implicit(FluxStore *store, XentNodeId node, FluxNodeData *nd, bool snap_only);
-bool flux_motion_step_implicit(struct FluxMotionState *st, FluxNodeData *nd, double now, bool animate);
-void flux_motion_patch_snap(FluxNodeData const *nd, FluxRenderSnap *snap);
+void flux_motion_syncimplicit(FluxStore *store, XentNodeId node, FluxNodeRec *nd, bool snap_only);
+bool flux_motion_stepimplicit(struct FluxMotionState *st, FluxNodeRec *nd, double now, bool animate);
+void flux_motion_patchsnap(FluxNodeRec const *nd, FluxRenderSnap *snap);
 
-bool flux_motion_try_retire(FluxStore *store, XentCtx *ctx, XentNodeId node, XentNodeId parent);
-bool flux_motion_retire_add(
+bool flux_motion_tryretire(FluxStore *store, XentCtx *ctx, XentNodeId node, XentNodeId parent);
+bool flux_motion_retireadd(
   struct FluxMotionSystem *sys, XentNodeId parent, XentNodeId node, bool below_live, double end_time
 );
-void flux_motion_retire_drop_parent(struct FluxMotionSystem *sys, XentNodeId parent);
+void flux_motion_retiredropparent(struct FluxMotionSystem *sys, XentNodeId parent);
 void flux_motion_commit(FluxStore *store, XentCtx *ctx, XentNodeId const *created, uint32_t created_count);
-void flux_motion_on_node_removed(FluxStore *store, XentNodeId node);
-void flux_motion_mark_subtree_retiring(FluxStore *store, XentCtx *ctx, XentNodeId root);
+void flux_motion_onnoderemoved(FluxStore *store, XentNodeId node);
+void flux_motion_marksubtreeretiring(FluxStore *store, XentCtx *ctx, XentNodeId root);
 
-bool flux_motion_tick_lifecycle(struct FluxMotionSystem *sys, double now, bool animate);
-bool flux_motion_step_frame(struct FluxMotionState *st, FluxNodeData *nd, double now, bool animate);
-bool flux_motion_tick_connected(struct FluxMotionSystem *sys, double now, bool animate);
+bool flux_motion_ticklifecycle(struct FluxMotionSystem *sys, double now, bool animate);
+bool flux_motion_stepframe(struct FluxMotionState *st, FluxNodeRec *nd, double now, bool animate);
+bool flux_motion_tickconnected(struct FluxMotionSystem *sys, double now, bool animate);
 
-void flux_motion_start_frame_pair(
-  FluxStore *store, XentCtx *ctx, FluxNodeData *frame_nd, XentNodeId outgoing, XentNodeId incoming
+void flux_motion_startframepair(
+  FluxStore *store, XentCtx *ctx, FluxNodeRec *frame_nd, XentNodeId outgoing, XentNodeId incoming
 );
-void flux_motion_start_theme_enter(FluxStore *store, XentCtx *ctx, XentNodeId node, uint32_t sibling_index);
+void flux_motion_startthemeenter(FluxStore *store, XentCtx *ctx, XentNodeId node, uint32_t sibling_index);
 
-void flux_motion_set_connected_key(FluxStore *store, XentNodeId node, char const *key, FluxConnectedCfg const *cfg);
-void flux_motion_set_connected_coord(FluxStore *store, XentNodeId node, char const *key);
-void flux_motion_connected_on_destroy(FluxStore *store, XentCtx *ctx, XentNodeId node);
-bool flux_motion_connected_try_retire(FluxStore *store, XentCtx *ctx, XentNodeId node);
-void flux_motion_connected_prepare_subtree(FluxStore *store, XentCtx *ctx, XentNodeId root);
-void flux_motion_connected_on_commit(FluxStore *store, XentCtx *ctx, XentNodeId const *created, uint32_t created_count);
-void flux_motion_connected_drop_node(struct FluxMotionSystem *sys, XentNodeId node);
-bool flux_motion_connected_has_ghost(struct FluxMotionSystem *sys, XentNodeId node);
+void flux_motion_setconnectedkey(FluxStore *store, XentNodeId node, char const *key, FluxConnectedCfg const *cfg);
+void flux_motion_setconnectedcoord(FluxStore *store, XentNodeId node, char const *key);
+void flux_motion_connectedondestroy(FluxStore *store, XentCtx *ctx, XentNodeId node);
+bool flux_motion_connectedtryretire(FluxStore *store, XentCtx *ctx, XentNodeId node);
+void flux_motion_connectedpreparesubtree(FluxStore *store, XentCtx *ctx, XentNodeId root);
+void flux_motion_connectedoncommit(FluxStore *store, XentCtx *ctx, XentNodeId const *created, uint32_t created_count);
+void flux_motion_connecteddropnode(struct FluxMotionSystem *sys, XentNodeId node);
+bool flux_motion_connectedhasghost(struct FluxMotionSystem *sys, XentNodeId node);
 
-void flux_motion_collect_retiring(FluxStore *store, FluxEngine *eng, XentCtx *ctx, XentNodeId parent, bool above);
-void flux_motion_collect_connected(FluxStore *store, FluxEngine *eng, XentCtx *ctx, XentNodeId root);
-void flux_motion_paint_shadow(FluxRenderCtx const *rc, FluxRenderCommand const *cmd);
+void flux_motion_collectretiring(FluxStore *store, FluxEngine *eng, XentCtx *ctx, XentNodeId parent, bool above);
+void flux_motion_collectconnected(FluxStore *store, FluxEngine *eng, XentCtx *ctx, XentNodeId root);
+void flux_motion_paintshadow(FluxRenderCtx const *rc, FluxRenderCommand const *cmd);
 
 #endif

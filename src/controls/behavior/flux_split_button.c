@@ -1,7 +1,7 @@
 #include "controls/flux_control_uia.h"
 #include "a11y/flux_uia_ids.h"
 #include "controls/factory/flux_factory.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 #include "controls/draw/flux_control_draw.h"
 #include "input/flux_input_internal.h"
 #include "runtime/flux_str.h"
@@ -29,7 +29,7 @@ typedef struct FluxSplitButtonBinding {
 } FluxSplitButtonBinding;
 
 typedef struct FluxSplitButtonState {
-	FluxButtonData         button;
+	FluxButtonState        button;
 	FluxSplitButtonBinding binding;
 } FluxSplitButtonState;
 
@@ -54,7 +54,7 @@ static void split_route(FluxSplitButtonBinding const *b, XtkEventId id, XtkEvent
 	flux_host_route(host, &event);
 }
 
-static void split_invoke_toggle(FluxSplitButtonBinding const *b, FluxButtonData *bd) {
+static void split_invoke_toggle(FluxSplitButtonBinding const *b, FluxButtonState *bd) {
 	bd->is_checked                = !bd->is_checked;
 	bool  checked                 = bd->is_checked;
 	void  (*toggle)(void *, bool) = bd->on_toggle;
@@ -67,8 +67,8 @@ static void split_invoke_toggle(FluxSplitButtonBinding const *b, FluxButtonData 
 }
 
 static void split_invoke_primary(FluxSplitButtonBinding const *b) {
-	FluxNodeData   *nd = flux_store_find(b->store, b->node);
-	FluxButtonData *bd = nd ? ( FluxButtonData * ) nd->component_data : NULL;
+	FluxNodeRec     *nd = flux_store_find(b->store, b->node);
+	FluxButtonState *bd = nd ? ( FluxButtonState * ) nd->component_data : NULL;
 	if (!bd) return;
 	flux_uia_note(b->store, b->node, -1, FLUX_UIA_EVT_INVOKED);
 	if (b->toggle) split_invoke_toggle(b, bd);
@@ -79,7 +79,7 @@ static void split_invoke_primary(FluxSplitButtonBinding const *b) {
 static void split_toggle_flyout(FluxSplitButtonBinding const *b, FluxMenuInputKind kind) {
 	if (b->menu) {
 		if (!flux_menu_visible(b->menu)) {
-			FluxRect anchor = flux_binding_screen_anchor(b->window, b->ctx, b->store, b->node);
+			FluxRect anchor = flux_binding_screenanchor(b->window, b->ctx, b->store, b->node);
 			flux_menu_setrtl(b->menu, xent_resolved_dir(b->ctx, b->node) == XENT_DIRECTION_RTL);
 			flux_menu_bind(b->menu, b->store, b->node);
 			flux_menu_showinput(b->menu, anchor, FLUX_PLACEMENT_BOTTOM_EDGE_LEFT, kind);
@@ -91,7 +91,7 @@ static void split_toggle_flyout(FluxSplitButtonBinding const *b, FluxMenuInputKi
 		flux_flyout_dismiss(b->flyout);
 		return;
 	}
-	FluxRect anchor = flux_binding_screen_anchor(b->window, b->ctx, b->store, b->node);
+	FluxRect anchor = flux_binding_screenanchor(b->window, b->ctx, b->store, b->node);
 	flux_popup_setrtl(flux_flyout_popup(b->flyout), xent_resolved_dir(b->ctx, b->node) == XENT_DIRECTION_RTL);
 	flux_flyout_show(b->flyout, anchor, b->placement);
 }
@@ -137,16 +137,16 @@ static bool split_on_key(void *ctx, FluxKey key, bool down) {
 XentNodeId flux_split_init(FluxSplitButtonDesc const *info) {
 	if (!info || !info->ctx || !info->store) return XENT_NODE_INVALID;
 
-	XentNodeId node = flux_factory_create_node(info->ctx, info->store, info->parent, FLUX_CONTROL_SPLIT_BUTTON);
+	XentNodeId node = flux_factory_createnode(info->ctx, info->store, info->parent, FLUX_CONTROL_SPLIT_BUTTON);
 	if (node == XENT_NODE_INVALID) return XENT_NODE_INVALID;
 
-	FluxNodeData         *nd = flux_store_find(info->store, node);
+	FluxNodeRec          *nd = flux_store_find(info->store, node);
 	FluxSplitButtonState *s  = nd ? ( FluxSplitButtonState * ) calloc(1, sizeof(*s)) : NULL;
 	if (!nd || !s) {
 		free(s);
 		return node;
 	}
-	FluxButtonData         *bd       = &s->button;
+	FluxButtonState        *bd       = &s->button;
 	FluxSplitButtonBinding *b        = &s->binding;
 	bd->label                        = flux_str_dup(info->label);
 	bd->icon_name                    = flux_str_dup(info->icon_name);
@@ -161,7 +161,7 @@ XentNodeId flux_split_init(FluxSplitButtonDesc const *info) {
 	b->ctx                           = info->ctx;
 
 	nd->component_data               = bd;
-	nd->destroy_component_data       = flux_button_data_destroy;
+	nd->destroy_component_data       = flux_button_datadestroy;
 	nd->behavior.on_pointer_down     = split_on_pointer_down;
 	nd->behavior.on_pointer_down_ctx = b;
 	nd->behavior.on_click            = split_on_click;
@@ -173,9 +173,9 @@ XentNodeId flux_split_init(FluxSplitButtonDesc const *info) {
 
 	xent_sem_setrole(info->ctx, node, XENT_SEM_ROLE_BUTTON);
 	if (info->label) xent_sem_setlabel(info->ctx, node, info->label);
-	xent_set_focusable(info->ctx, node, true);
+	xent_setfocusable(info->ctx, node, true);
 
-	flux_leaf_default_metrics(&(FluxLeafMetrics) {
+	flux_leaf_defaultmetrics(&(FluxLeafMetrics) {
 	  info->ctx, node, info->label, {11.0f, 5.0f, 11.0f + FLUX_SPLIT_DIVIDER_W + FLUX_SPLIT_SECONDARY_W, 6.0f},
 	  {0.0f, 32.0f},
          {68.0f, 32.0f}
@@ -187,16 +187,16 @@ XentNodeId flux_split_init(FluxSplitButtonDesc const *info) {
 XentNodeId flux_togglesplit_init(FluxToggleSplitButtonDesc const *info) {
 	if (!info || !info->ctx || !info->store) return XENT_NODE_INVALID;
 
-	XentNodeId node = flux_factory_create_node(info->ctx, info->store, info->parent, FLUX_CONTROL_TOGGLE_SPLIT_BUTTON);
+	XentNodeId node = flux_factory_createnode(info->ctx, info->store, info->parent, FLUX_CONTROL_TOGGLE_SPLIT_BUTTON);
 	if (node == XENT_NODE_INVALID) return XENT_NODE_INVALID;
 
-	FluxNodeData         *nd = flux_store_find(info->store, node);
+	FluxNodeRec          *nd = flux_store_find(info->store, node);
 	FluxSplitButtonState *s  = nd ? ( FluxSplitButtonState * ) calloc(1, sizeof(*s)) : NULL;
 	if (!nd || !s) {
 		free(s);
 		return node;
 	}
-	FluxButtonData         *bd       = &s->button;
+	FluxButtonState        *bd       = &s->button;
 	FluxSplitButtonBinding *b        = &s->binding;
 	bd->label                        = flux_str_dup(info->label);
 	bd->icon_name                    = flux_str_dup(info->icon_name);
@@ -215,7 +215,7 @@ XentNodeId flux_togglesplit_init(FluxToggleSplitButtonDesc const *info) {
 	b->toggle                        = true;
 
 	nd->component_data               = bd;
-	nd->destroy_component_data       = flux_button_data_destroy;
+	nd->destroy_component_data       = flux_button_datadestroy;
 	nd->behavior.on_pointer_down     = split_on_pointer_down;
 	nd->behavior.on_pointer_down_ctx = b;
 	nd->behavior.on_click            = split_on_click;
@@ -227,9 +227,9 @@ XentNodeId flux_togglesplit_init(FluxToggleSplitButtonDesc const *info) {
 
 	xent_sem_setrole(info->ctx, node, XENT_SEM_ROLE_BUTTON);
 	if (info->label) xent_sem_setlabel(info->ctx, node, info->label);
-	xent_set_focusable(info->ctx, node, true);
+	xent_setfocusable(info->ctx, node, true);
 
-	flux_leaf_default_metrics(&(FluxLeafMetrics) {
+	flux_leaf_defaultmetrics(&(FluxLeafMetrics) {
 	  info->ctx, node, info->label, {11.0f, 5.0f, 11.0f + FLUX_SPLIT_DIVIDER_W + FLUX_SPLIT_SECONDARY_W, 6.0f},
 	  {0.0f, 32.0f},
          {68.0f, 32.0f}
@@ -238,14 +238,14 @@ XentNodeId flux_togglesplit_init(FluxToggleSplitButtonDesc const *info) {
 	return node;
 }
 
-void flux_togglesplit_set_checked(FluxStore *store, XentNodeId id, bool checked) {
-	FluxNodeData *nd = flux_store_find(store, id);
+void flux_togglesplit_setchecked(FluxStore *store, XentNodeId id, bool checked) {
+	FluxNodeRec *nd = flux_store_find(store, id);
 	if (nd && nd->component_type == FLUX_CONTROL_TOGGLE_SPLIT_BUTTON && nd->component_data)
-		(( FluxButtonData * ) nd->component_data)->is_checked = checked;
+		(( FluxButtonState * ) nd->component_data)->is_checked = checked;
 }
 
 void flux_split_retarget(FluxStore *store, XentNodeId id) {
-	FluxNodeData *nd = flux_store_find(store, id);
+	FluxNodeRec *nd = flux_store_find(store, id);
 	if (!nd || !nd->behavior.on_pointer_down_ctx) return;
 	FluxSplitButtonBinding *b = ( FluxSplitButtonBinding * ) nd->behavior.on_pointer_down_ctx;
 	b->store                  = store;
@@ -253,9 +253,9 @@ void flux_split_retarget(FluxStore *store, XentNodeId id) {
 	b->ctx                    = flux_store_ctx(store);
 }
 
-void flux_prop_split_menu_ex(FluxContextFlyoutBindingInfo const *info) {
+void flux_prop_splitmenuex(FluxCtxFlyoutBind const *info) {
 	if (!info || !info->store || !info->menu) return;
-	FluxNodeData *nd = flux_store_find(info->store, info->id);
+	FluxNodeRec *nd = flux_store_find(info->store, info->id);
 	if (!nd || nd->behavior.on_pointer_down != split_on_pointer_down) return;
 
 	FluxSplitButtonBinding *b = ( FluxSplitButtonBinding * ) nd->behavior.on_pointer_down_ctx;
@@ -265,15 +265,15 @@ void flux_prop_split_menu_ex(FluxContextFlyoutBindingInfo const *info) {
 	if (info->xctx) b->ctx = info->xctx;
 }
 
-void flux_split_clear_menu(FluxStore *store, XentNodeId id, FluxMenu *menu) {
-	FluxNodeData *nd = flux_store_find(store, id);
+void flux_split_clearmenu(FluxStore *store, XentNodeId id, FluxMenu *menu) {
+	FluxNodeRec *nd = flux_store_find(store, id);
 	if (!nd || nd->behavior.on_pointer_down != split_on_pointer_down) return;
 	FluxSplitButtonBinding *b = ( FluxSplitButtonBinding * ) nd->behavior.on_pointer_down_ctx;
 	if (b && b->menu == menu) b->menu = NULL;
 }
 
 static FluxSplitButtonBinding *split_binding(FluxStore *store, XentNodeId node) {
-	FluxNodeData *nd = flux_store_find(store, node);
+	FluxNodeRec *nd = flux_store_find(store, node);
 	return nd && nd->component_data ? &(( FluxSplitButtonState * ) nd->component_data)->binding : NULL;
 }
 
@@ -281,7 +281,7 @@ static bool split_open(FluxSplitButtonBinding const *b) {
 	return (b->menu && flux_menu_visible(b->menu)) || (b->flyout && flux_flyout_visible(b->flyout));
 }
 
-void flux_snap_split_button(FluxSnapCtx const *ctx) {
+void flux_snap_splitbutton(FluxSnapCtx const *ctx) {
 	FluxSplitButtonState const *state = ctx->data;
 	if (!state) return;
 	flux_snap_button(ctx);
@@ -292,13 +292,13 @@ void flux_snap_split_button(FluxSnapCtx const *ctx) {
 	ctx->snap->u.button.split_key_pressed       = input && input->key_pressed == ctx->node;
 }
 
-int flux_split_uia_expand(FluxStore *store, XentNodeId node) {
+int flux_split_uiaexpand(FluxStore *store, XentNodeId node) {
 	FluxSplitButtonBinding *b = split_binding(store, node);
 	if (!b || (!b->menu && !b->flyout)) return 3;
 	return split_open(b) ? 1 : 0;
 }
 
-void flux_split_uia_toggle(FluxStore *store, XentNodeId node) {
+void flux_split_uiatoggle(FluxStore *store, XentNodeId node) {
 	FluxSplitButtonBinding *b = split_binding(store, node);
 	if (!b) return;
 	if (!split_open(b)) split_toggle_flyout(b, FLUX_MENU_INPUT_KEYBOARD);

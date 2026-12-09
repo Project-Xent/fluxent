@@ -43,7 +43,7 @@ paint_replay_translated(XtkBackend *backend, FluxRenderCtx const *rc, XentDl con
 		flux_xtk_setrc(backend, rc);
 		backend->vt->replay_display_list(backend, list);
 	}
-	else { ( void ) flux_xtk_replay_rc(rc, list); }
+	else { ( void ) flux_xtk_replayrc(rc, list); }
 
 	ID2D1RenderTarget_SetTransform(FLUX_RT(rc), &saved);
 }
@@ -55,8 +55,8 @@ static void paint_propagate_timers(FluxRenderCtx const *rc, bool local_anim, dou
 }
 
 static bool
-paint_can_reuse(FluxNodeData const *nd, uint64_t hash, float w, float h, bool force_dyn, FluxCacheEntry const *entry) {
-	if (flux_rcache_entry_animating(entry)) return false;
+paint_can_reuse(FluxNodeRec const *nd, uint64_t hash, float w, float h, bool force_dyn, FluxCacheEntry const *entry) {
+	if (flux_rcache_entryanimating(entry)) return false;
 	return nd
 	    && !nd->dl_dynamic
 	    && !force_dyn
@@ -72,10 +72,10 @@ static void paint_record_main(
   FluxRect const *bounds, FluxControlState const *state
 ) {
 	XentNodeId            node      = ( XentNodeId ) snap->id;
-	FluxNodeData         *nd        = flux_store_find(store, node);
+	FluxNodeRec          *nd        = flux_store_find(store, node);
 	bool                  force_dyn = false;
 	uint64_t              hash      = flux_snap_hash(snap, state, bounds->w, bounds->h, rc, &force_dyn);
-	FluxCacheEntry const *entry     = rc->cache ? flux_render_cache_get(rc->cache, ( uint64_t ) node) : NULL;
+	FluxCacheEntry const *entry     = rc->cache ? flux_rcache_get(rc->cache, ( uint64_t ) node) : NULL;
 	if (paint_can_reuse(nd, hash, bounds->w, bounds->h, force_dyn, entry)) return;
 
 	FluxRect      local        = {0.0f, 0.0f, bounds->w, bounds->h};
@@ -97,7 +97,7 @@ static void paint_record_main(
 	paint_propagate_timers(rc, local_anim, local_redraw);
 }
 
-void flux_display_paint_main(
+void flux_display_paintmain(
   FluxStore *store, XtkBackend *backend, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds,
   FluxControlState const *state
 ) {
@@ -113,7 +113,7 @@ void flux_display_paint_main(
 	paint_replay_translated(backend, &node_rc, list, bounds);
 }
 
-void flux_display_paint_overlay(
+void flux_display_paintoverlay(
   XtkBackend *backend, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds,
   FluxControlState const *state
 ) {

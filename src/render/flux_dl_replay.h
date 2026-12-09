@@ -8,11 +8,11 @@
 typedef struct FluxBackendCtx FluxBackendCtx;
 typedef struct FluxRenderCtx  FluxRenderCtx;
 
-XtkBackend                   *flux_xtk_backend_create(FluxBackendCtx *bctx, XtkHost *host);
+XtkBackend                   *flux_xtk_backendcreate(FluxBackendCtx *bctx, XtkHost *host);
 FluxBackendCtx               *flux_xtk_backendctx(XtkBackend *backend);
-void                          flux_xtk_backend_destroy(XtkBackend *backend);
+void                          flux_xtk_backenddestroy(XtkBackend *backend);
 void                          flux_xtk_setrc(XtkBackend *backend, FluxRenderCtx const *rc);
 
-bool                          flux_xtk_replay_rc(FluxRenderCtx const *rc, XentDl const *list);
+bool                          flux_xtk_replayrc(FluxRenderCtx const *rc, XentDl const *list);
 
 #endif

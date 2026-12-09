@@ -29,7 +29,7 @@ static float inline flux_slider_along(FluxSliderLine const *line, float fraction
 	return line->start + line->length * (line->vertical ? 1.0f - fraction : fraction);
 }
 
-static float inline flux_slider_fraction_at(FluxSliderLine const *line, float px, float py) {
+static float inline flux_slider_fractionat(FluxSliderLine const *line, float px, float py) {
 	float t = ((line->vertical ? py : px) - line->start) / fmaxf(line->length, 1.0f);
 	t       = fminf(1.0f, fmaxf(0.0f, t));
 	return line->vertical ? 1.0f - t : t;

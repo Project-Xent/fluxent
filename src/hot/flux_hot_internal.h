@@ -41,7 +41,7 @@ struct FluxHotLoader {
 	volatile LONG  built;
 };
 
-void *flux_hot_loader_current(FluxHotLoader const *loader);
+void *flux_hot_loadercurrent(FluxHotLoader const *loader);
 
 void  hot_queue_reload(FluxHotLoader *hot);
 void  hot_report_built(FluxHotLoader *hot);

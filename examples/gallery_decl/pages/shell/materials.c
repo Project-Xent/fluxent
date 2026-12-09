@@ -54,7 +54,7 @@ XtkEl *page_materials(XtkUi *ui, Model const *m) {
 		page_header(
 		  ui, "Materials",
 		  "System backdrops (Mica, Mica Alt, Acrylic) applied to the real window. These are DWM "
-		  "materials: Fluxent asks for one, then keeps the client area transparent wherever "
+		  "materials: FluXent asks for one, then keeps the client area transparent wherever "
 		  "nothing is painted."
 		),
 
@@ -94,7 +94,7 @@ XtkEl *page_materials(XtkUi *ui, Model const *m) {
 		  ui,
 		  "The backdrop belongs to the window, not to elements inside it: anything that paints an "
 		  "opaque background covers it. Requires Windows 11 22H2 (build 22621) or newer; below that "
-		  "Fluxent clamps the backdrop to None. Your choice is written to fluxent-gallery.ini under "
+		  "FluXent clamps the backdrop to None. Your choice is written to fluxent-gallery.ini under "
 		  "LOCALAPPDATA and restored on the next run.",
 		  (XtkTextDesc) {.size = 12}
 		)

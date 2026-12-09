@@ -49,7 +49,7 @@ bool page_person_picture_build(PageBuild *b) {
 	  ui_card(txn, page_example(b, parent, "Live badge + group toggle."), 16.0f, XENT_FLEX_ALIGN_CENTER, 16.0f)
 	);
 	XtkLocalId live = avatar(
-	  txn, card, (XtkAvatarProps) {.text = "Fluxent User", .badgevalue = m->pp_badge, .group = m->pp_group, .w = 96.0f}
+	  txn, card, (XtkAvatarProps) {.text = "FluXent User", .badgevalue = m->pp_badge, .group = m->pp_group, .w = 96.0f}
 	);
 	XtkNodeRef row = xtk_ref_local(ui_row(txn, card, 12.0f, true));
 	page_button(b, row, "Badge -", MSG_PP_BADGE, -1);

@@ -36,7 +36,7 @@ typedef enum FluxRefreshState
 #define FLUX_REFRESH_POP_MS          300.0f
 #define FLUX_REFRESH_SETTLE_MS       100.0f
 
-typedef struct FluxRefreshData {
+typedef struct FluxRefreshCtrl {
 	XentNodeId        root;
 	XentNodeId        scroll_child;
 	XentCtx          *ctx;
@@ -67,6 +67,6 @@ typedef struct FluxRefreshData {
 
 	void              (*on_refresh)(void *ud, int direction);
 	void             *userdata;
-} FluxRefreshData;
+} FluxRefreshCtrl;
 
 #endif

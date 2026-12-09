@@ -20,15 +20,15 @@
 #define CAL_SCROLL_S     0.25
 #define CAL_WHEEL_IDLE_S 0.12
 
-static double            calendar_now(void) { return flux_perf_seconds(flux_perf_now()); }
+static double             calendar_now(void) { return flux_perf_seconds(flux_perf_now()); }
 
-static FluxCalendarData *calendar_data(FluxStore *store, XentNodeId node) {
-	FluxNodeData *nd = flux_store_find(store, node);
+static FluxCalendarState *calendar_data(FluxStore *store, XentNodeId node) {
+	FluxNodeRec *nd = flux_store_find(store, node);
 	if (!nd || nd->component_type != FLUX_CONTROL_CALENDAR_VIEW) return NULL;
 	return nd->component_data;
 }
 
-static int calendar_coerce(FluxCalendarData const *d, int date) {
+static int calendar_coerce(FluxCalendarState const *d, int date) {
 	return date < d->min_date ? d->min_date : (date > d->max_date ? d->max_date : date);
 }
 
@@ -60,23 +60,23 @@ static int calendar_add_scopes(int view, int date, int n) {
 	return view == FLUX_CAL_MONTH ? flux_date_shiftmonth(date, n) : flux_date_shiftmonth(date, n * months [view]);
 }
 
-int flux_calendar_size(FluxCalendarData const *d, int view) {
+int flux_calendar_size(FluxCalendarState const *d, int view) {
 	return calendar_units(view, d->min_date, d->max_date) + 1;
 }
 
-int flux_calendar_start(FluxCalendarData const *d, int view) {
+int flux_calendar_start(FluxCalendarState const *d, int view) {
 	return view == FLUX_CAL_MONTH ? (flux_date_weekday(d->min_date) - d->first_day + 7) % 7 : 0;
 }
 
-int flux_calendar_date_at(FluxCalendarData const *d, int view, int index) {
+int flux_calendar_dateat(FluxCalendarState const *d, int view, int index) {
 	return calendar_add_units(view, d->min_date, index);
 }
 
-int flux_calendar_index_of(FluxCalendarData const *d, int view, int date) {
+int flux_calendar_indexof(FluxCalendarState const *d, int view, int date) {
 	return calendar_units(view, d->min_date, date);
 }
 
-static void calendar_dims(FluxCalendarData const *d, int view, int *cols, int *rows) {
+static void calendar_dims(FluxCalendarState const *d, int view, int *cols, int *rows) {
 	XentRect rect = {0};
 	xent_layout_rect(d->ctx, d->node, &rect);
 	FluxRect         bounds = {0.0f, 0.0f, rect.w, rect.h};
@@ -85,13 +85,13 @@ static void calendar_dims(FluxCalendarData const *d, int view, int *cols, int *r
 	*rows                   = g.rows;
 }
 
-static int calendar_row_of(FluxCalendarData const *d, int view, int index) {
+static int calendar_row_of(FluxCalendarState const *d, int view, int index) {
 	int cols, rows;
 	calendar_dims(d, view, &cols, &rows);
 	return (index + flux_calendar_start(d, view)) / cols;
 }
 
-static float calendar_max_row(FluxCalendarData const *d, int view) {
+static float calendar_max_row(FluxCalendarState const *d, int view) {
 	int cols, rows;
 	calendar_dims(d, view, &cols, &rows);
 	int total = (flux_calendar_size(d, view) + flux_calendar_start(d, view) + cols - 1) / cols;
@@ -101,16 +101,16 @@ static float calendar_max_row(FluxCalendarData const *d, int view) {
 static float calendar_scroll_progress(FluxCalendarScroll const *s, double now) {
 	if (s->start < 0.0) return 1.0f;
 	double t = (now - s->start) / CAL_SCROLL_S;
-	return t >= 1.0 ? 1.0f : flux_ease_out_cubic(( float ) t);
+	return t >= 1.0 ? 1.0f : flux_ease_outcubic(( float ) t);
 }
 
-float flux_calendar_rowpos(FluxCalendarData const *d, int view, double now) {
+float flux_calendar_rowpos(FluxCalendarState const *d, int view, double now) {
 	if (view != d->view || d->scroll.start < 0.0) return d->row [view];
 	float e = calendar_scroll_progress(&d->scroll, now);
 	return d->scroll.from + (d->scroll.to - d->scroll.from) * e;
 }
 
-static void calendar_visible(FluxCalendarData const *d, int view, float rowpos, int *first, int *last) {
+static void calendar_visible(FluxCalendarState const *d, int view, float rowpos, int *first, int *last) {
 	int cols, rows;
 	calendar_dims(d, view, &cols, &rows);
 	int start = flux_calendar_start(d, view), size = flux_calendar_size(d, view);
@@ -121,7 +121,7 @@ static void calendar_visible(FluxCalendarData const *d, int view, float rowpos, 
 	if (*last > size - 1) *last = size - 1;
 }
 
-static void calendar_scope_of(FluxCalendarData const *d, int view, int first, int last, int out [2]) {
+static void calendar_scope_of(FluxCalendarState const *d, int view, int first, int last, int out [2]) {
 	int a0 = calendar_scope_first(view, first), a1 = calendar_scope_last(view, first);
 	int pick = first;
 	if (last > a1) {
@@ -136,19 +136,19 @@ static void calendar_scope_of(FluxCalendarData const *d, int view, int first, in
 	out [1] = calendar_coerce(d, calendar_scope_last(view, pick));
 }
 
-static void calendar_scope(FluxCalendarData const *d, int view, float rowpos, int out [2]) {
+static void calendar_scope(FluxCalendarState const *d, int view, float rowpos, int out [2]) {
 	int first, last;
 	calendar_visible(d, view, rowpos, &first, &last);
-	calendar_scope_of(d, view, flux_calendar_date_at(d, view, first), flux_calendar_date_at(d, view, last), out);
+	calendar_scope_of(d, view, flux_calendar_dateat(d, view, first), flux_calendar_dateat(d, view, last), out);
 }
 
-static void calendar_scroll_settle(FluxCalendarData *d, double now) {
+static void calendar_scroll_settle(FluxCalendarState *d, double now) {
 	if (d->scroll.start < 0.0 || calendar_scroll_progress(&d->scroll, now) < 1.0f) return;
 	d->row [d->view] = d->scroll.to;
 	d->scroll.start  = -1.0;
 }
 
-static void calendar_scroll_to(FluxCalendarData *d, float row, bool animate) {
+static void calendar_scroll_to(FluxCalendarState *d, float row, bool animate) {
 	double now    = calendar_now();
 	d->wheel_free = false;
 	calendar_scroll_settle(d, now);
@@ -169,27 +169,27 @@ static void calendar_scroll_to(FluxCalendarData *d, float row, bool animate) {
 	d->scroll = (FluxCalendarScroll) {at, row, now};
 }
 
-static void calendar_bring_into_view(FluxCalendarData *d) {
+static void calendar_bring_into_view(FluxCalendarState *d) {
 	int first = calendar_coerce(d, calendar_scope_first(d->view, d->displayed));
-	calendar_scroll_to(d, ( float ) calendar_row_of(d, d->view, flux_calendar_index_of(d, d->view, first)), false);
+	calendar_scroll_to(d, ( float ) calendar_row_of(d, d->view, flux_calendar_indexof(d, d->view, first)), false);
 }
 
-bool flux_calendar_is_selected(FluxCalendarData const *d, int date) {
+bool flux_calendar_selected(FluxCalendarState const *d, int date) {
 	for (size_t i = 0; i < d->selected_count; ++i)
 		if (d->selected [i] == date) return true;
 	return false;
 }
 
-bool flux_calendar_is_today(int view, int date) {
+bool flux_calendar_today(int view, int date) {
 	int today = flux_date_today();
 	if (view == FLUX_CAL_MONTH) return date == today;
 	if (view == FLUX_CAL_YEAR) return date / 100 == today / 100;
 	return flux_date_year(date) == flux_date_year(today);
 }
 
-bool flux_calendar_out_of_scope(FluxCalendarData const *d, int view, int index, double now) {
+bool flux_calendar_outofscope(FluxCalendarState const *d, int view, int index, double now) {
 	if (!d->out_of_scope_enabled) return false;
-	int  date   = flux_calendar_date_at(d, view, index);
+	int  date   = flux_calendar_dateat(d, view, index);
 	bool moving = d->wheel_free || (d->scroll.start >= 0.0 && calendar_scroll_progress(&d->scroll, now) < 1.0f);
 	if (view == d->view && moving) {
 		if (index < d->frozen.first || index > d->frozen.last) return false;
@@ -200,7 +200,7 @@ bool flux_calendar_out_of_scope(FluxCalendarData const *d, int view, int index, 
 	return date < scope [0] || date > scope [1];
 }
 
-void flux_calendar_header(FluxCalendarData const *d, double now, char *out, size_t size) {
+void flux_calendar_header(FluxCalendarState const *d, double now, char *out, size_t size) {
 	int scope [2];
 	calendar_scope(d, d->view, flux_calendar_rowpos(d, d->view, now), scope);
 	if (d->view == FLUX_CAL_MONTH) flux_locale_formattemplate(scope [0], L"month year", out, size);
@@ -208,14 +208,14 @@ void flux_calendar_header(FluxCalendarData const *d, double now, char *out, size
 	else snprintf(out, size, "%d - %d", flux_date_year(scope [0]), flux_date_year(scope [1]));
 }
 
-void flux_calendar_nav(FluxCalendarData const *d, double now, bool *before, bool *after) {
+void flux_calendar_nav(FluxCalendarState const *d, double now, bool *before, bool *after) {
 	int first, last;
 	calendar_visible(d, d->view, flux_calendar_rowpos(d, d->view, now), &first, &last);
 	*before = first > 0;
 	*after  = last + 1 < flux_calendar_size(d, d->view);
 }
 
-static int calendar_copy_date(FluxCalendarData const *d, int view, int source, int target) {
+static int calendar_copy_date(FluxCalendarState const *d, int view, int source, int target) {
 	if (view == FLUX_CAL_MONTH) return calendar_coerce(d, source);
 	int y    = flux_date_year(source);
 	int m    = view == FLUX_CAL_YEAR ? flux_date_month(source) : flux_date_month(target);
@@ -223,11 +223,11 @@ static int calendar_copy_date(FluxCalendarData const *d, int view, int source, i
 	return calendar_coerce(d, flux_date_pack(y, m, day > days ? days : day));
 }
 
-static void calendar_update_displayed(FluxCalendarData *d, int view, double now) {
+static void calendar_update_displayed(FluxCalendarState *d, int view, double now) {
 	int   first, last, scope [2];
 	float rowpos = flux_calendar_rowpos(d, view, now);
 	calendar_visible(d, view, rowpos, &first, &last);
-	int first_date = flux_calendar_date_at(d, view, first), last_date = flux_calendar_date_at(d, view, last);
+	int first_date = flux_calendar_dateat(d, view, first), last_date = flux_calendar_dateat(d, view, last);
 	if (calendar_units(view, first_date, d->displayed) >= 0 && calendar_units(view, d->displayed, last_date) >= 0)
 		return;
 	calendar_scope(d, view, rowpos, scope);
@@ -235,7 +235,7 @@ static void calendar_update_displayed(FluxCalendarData *d, int view, double now)
 	d->displayed = calendar_copy_date(d, view, pick, d->displayed);
 }
 
-static void calendar_set_view(FluxCalendarData *d, int view, bool keyboard) {
+static void calendar_set_view(FluxCalendarState *d, int view, bool keyboard) {
 	if (view == d->view || view < FLUX_CAL_MONTH || view > FLUX_CAL_DECADE) return;
 	double now = calendar_now();
 	calendar_scroll_settle(d, now);
@@ -246,12 +246,12 @@ static void calendar_set_view(FluxCalendarData *d, int view, bool keyboard) {
 	d->view_since   = now;
 	d->header_since = now;
 	calendar_bring_into_view(d);
-	d->focus        = d->focus >= 0 || keyboard ? flux_calendar_index_of(d, view, d->displayed) : d->focus;
+	d->focus        = d->focus >= 0 || keyboard ? flux_calendar_indexof(d, view, d->displayed) : d->focus;
 	d->focus_visual = keyboard;
 }
 
-static void calendar_notify(FluxCalendarData *d, int date, bool selected) {
-	flux_input_route_event(
+static void calendar_notify(FluxCalendarState *d, int date, bool selected) {
+	flux_input_routeevent(
 	  flux_store_host(d->store), d->node, XTK_EVENT_DATE_SELECT,
 	  (XtkEventPayload) {
 		.kind = XTK_EVENT_PAYLOAD_INDEX_BOOL, .u.index_bool = {date, selected}
@@ -260,7 +260,7 @@ static void calendar_notify(FluxCalendarData *d, int date, bool selected) {
 	);
 }
 
-static bool calendar_append(FluxCalendarData *d, int date) {
+static bool calendar_append(FluxCalendarState *d, int date) {
 	if (d->selected_count == d->selected_capacity) {
 		size_t capacity = d->selected_capacity ? d->selected_capacity * 2 : 8;
 		int   *grown    = realloc(d->selected, capacity * sizeof(*grown));
@@ -272,7 +272,7 @@ static bool calendar_append(FluxCalendarData *d, int date) {
 	return true;
 }
 
-static void calendar_remove(FluxCalendarData *d, int date) {
+static void calendar_remove(FluxCalendarState *d, int date) {
 	size_t kept = 0;
 	for (size_t i = 0; i < d->selected_count; ++i)
 		if (d->selected [i] != date) d->selected [kept++] = d->selected [i];
@@ -282,12 +282,12 @@ static void calendar_remove(FluxCalendarData *d, int date) {
 #define CAL_NO_DATE    INT_MIN
 #define CAL_BULK_LIMIT 20
 
-static void calendar_uia_event(FluxCalendarData *d, int date, int event) {
-	int index = flux_calendar_index_of(d, d->view, date);
+static void calendar_uia_event(FluxCalendarState *d, int date, int event) {
+	int index = flux_calendar_indexof(d, d->view, date);
 	if (index >= 0 && index < flux_calendar_size(d, d->view)) flux_uia_note(d->store, d->node, index, event);
 }
 
-static void calendar_uia_changed(FluxCalendarData *d, int added, int removed, int removed_count) {
+static void calendar_uia_changed(FluxCalendarState *d, int added, int removed, int removed_count) {
 	int changed = (added != CAL_NO_DATE) + removed_count;
 	if (d->view != FLUX_CAL_MONTH || changed == 0) return;
 	bool single = added != CAL_NO_DATE && d->selected_count == 1;
@@ -300,9 +300,9 @@ static void calendar_uia_changed(FluxCalendarData *d, int added, int removed, in
 	if (removed_count == 1) calendar_uia_event(d, removed, FLUX_UIA_EVT_SEL_REMOVED);
 }
 
-static void calendar_select_from(FluxCalendarData *d, int date, int removed, int removed_count) {
+static void calendar_select_from(FluxCalendarState *d, int date, int removed, int removed_count) {
 	if (d->mode == XTK_CALENDAR_NONE) return;
-	if (flux_calendar_is_selected(d, date)) {
+	if (flux_calendar_selected(d, date)) {
 		calendar_remove(d, date);
 		calendar_notify(d, date, false);
 		calendar_uia_changed(d, CAL_NO_DATE, date, 1);
@@ -318,10 +318,10 @@ static void calendar_select_from(FluxCalendarData *d, int date, int removed, int
 	calendar_uia_changed(d, date, removed, removed_count);
 }
 
-static void calendar_select(FluxCalendarData *d, int date) { calendar_select_from(d, date, CAL_NO_DATE, 0); }
+static void calendar_select(FluxCalendarState *d, int date) { calendar_select_from(d, date, CAL_NO_DATE, 0); }
 
-static void calendar_activate(FluxCalendarData *d, int index, bool keyboard) {
-	int date = flux_calendar_date_at(d, d->view, index);
+static void calendar_activate(FluxCalendarState *d, int index, bool keyboard) {
+	int date = flux_calendar_dateat(d, d->view, index);
 	if (d->view == FLUX_CAL_MONTH) {
 		calendar_select(d, date);
 		return;
@@ -331,24 +331,24 @@ static void calendar_activate(FluxCalendarData *d, int index, bool keyboard) {
 	calendar_set_view(d, d->view - 1, keyboard);
 }
 
-static void calendar_focus_index(FluxCalendarData *d, int index) {
+static void calendar_focus_index(FluxCalendarState *d, int index) {
 	int size = flux_calendar_size(d, d->view);
 	index    = index < 0 ? 0 : (index >= size ? size - 1 : index);
 	calendar_scroll_settle(d, calendar_now());
-	d->displayed    = flux_calendar_date_at(d, d->view, index);
+	d->displayed    = flux_calendar_dateat(d, d->view, index);
 	d->focus        = index;
 	d->focus_visual = true;
 	calendar_bring_into_view(d);
 }
 
-static bool calendar_full_scope(FluxCalendarData const *d, int view) {
+static bool calendar_full_scope(FluxCalendarState const *d, int view) {
 	static int const longest [3] = {31, 12, 10};
 	int              cols, rows;
 	calendar_dims(d, view, &cols, &rows);
 	return (rows - 1) * cols + 1 >= longest [view];
 }
 
-static int calendar_next_scope(FluxCalendarData const *d, float rowpos, int first_date, bool forward) {
+static int calendar_next_scope(FluxCalendarState const *d, float rowpos, int first_date, bool forward) {
 	int scope [2];
 	calendar_scope(d, d->view, rowpos, scope);
 	int adjust = forward ? 1 : (scope [0] >= first_date ? -1 : 0);
@@ -356,25 +356,25 @@ static int calendar_next_scope(FluxCalendarData const *d, float rowpos, int firs
 	return calendar_coerce(d, calendar_scope_first(d->view, calendar_add_scopes(d->view, scope [0], adjust)));
 }
 
-static void calendar_navigate(FluxCalendarData *d, bool forward) {
+static void calendar_navigate(FluxCalendarState *d, bool forward) {
 	double now    = calendar_now();
 	float  rowpos = d->scroll.start >= 0.0 ? d->scroll.to : flux_calendar_rowpos(d, d->view, now);
 	int    first, last, cols, rows;
 	calendar_visible(d, d->view, rowpos, &first, &last);
 	int target;
 	if (calendar_full_scope(d, d->view)) {
-		target = calendar_next_scope(d, rowpos, flux_calendar_date_at(d, d->view, first), forward);
+		target = calendar_next_scope(d, rowpos, flux_calendar_dateat(d, d->view, first), forward);
 	}
 	else {
 		calendar_dims(d, d->view, &cols, &rows);
 		int index = first + (forward ? cols * rows : -cols * rows);
 		int size  = flux_calendar_size(d, d->view);
-		target    = flux_calendar_date_at(d, d->view, index < 0 ? 0 : (index >= size ? size - 1 : index));
+		target    = flux_calendar_dateat(d, d->view, index < 0 ? 0 : (index >= size ? size - 1 : index));
 	}
-	calendar_scroll_to(d, ( float ) calendar_row_of(d, d->view, flux_calendar_index_of(d, d->view, target)), true);
+	calendar_scroll_to(d, ( float ) calendar_row_of(d, d->view, flux_calendar_indexof(d, d->view, target)), true);
 }
 
-static void calendar_nav_notify(FluxCalendarData const *d) {
+static void calendar_nav_notify(FluxCalendarState const *d) {
 	char text [96];
 	flux_calendar_header(d, calendar_now(), text, sizeof(text));
 	flux_uia_notify(
@@ -383,7 +383,7 @@ static void calendar_nav_notify(FluxCalendarData const *d) {
 	);
 }
 
-static void calendar_invoke(FluxCalendarData *d, int part, bool keyboard) {
+static void calendar_invoke(FluxCalendarState *d, int part, bool keyboard) {
 	int head = part == FLUX_CAL_HEADER ? 0 : (part == FLUX_CAL_PREV ? 1 : (part == FLUX_CAL_NEXT ? 2 : -1));
 	if (head >= 0) flux_uia_note(d->store, d->node, FLUX_UIA_SUB_HEAD + head, FLUX_UIA_EVT_INVOKED);
 	if (part >= 0) {
@@ -397,7 +397,7 @@ static void calendar_invoke(FluxCalendarData *d, int part, bool keyboard) {
 	}
 }
 
-static bool calendar_part_enabled(FluxCalendarData const *d, int part, double now) {
+static bool calendar_part_enabled(FluxCalendarState const *d, int part, double now) {
 	bool before, after;
 	flux_calendar_nav(d, now, &before, &after);
 	if (part == FLUX_CAL_HEADER) return d->view != FLUX_CAL_DECADE;
@@ -406,7 +406,7 @@ static bool calendar_part_enabled(FluxCalendarData const *d, int part, double no
 	return part >= 0;
 }
 
-static int calendar_hit_item(FluxCalendarData const *d, FluxCalendarGeom const *g, float x, float y, double now) {
+static int calendar_hit_item(FluxCalendarState const *d, FluxCalendarGeom const *g, float x, float y, double now) {
 	if (!flux_rect_contains(&g->viewport, x, y)) return FLUX_CAL_NONE;
 	float rowpos = flux_calendar_rowpos(d, d->view, now);
 	int   row    = ( int ) floorf((y - g->viewport.y) / g->row_h + rowpos);
@@ -415,7 +415,7 @@ static int calendar_hit_item(FluxCalendarData const *d, FluxCalendarGeom const *
 	return index >= 0 && index < flux_calendar_size(d, d->view) ? index : FLUX_CAL_NONE;
 }
 
-static int calendar_hit(FluxCalendarData const *d, float x, float y) {
+static int calendar_hit(FluxCalendarState const *d, float x, float y) {
 	XentRect rect = {0};
 	xent_layout_rect(d->ctx, d->node, &rect);
 	FluxRect         bounds = {0.0f, 0.0f, rect.w, rect.h};
@@ -428,20 +428,20 @@ static int calendar_hit(FluxCalendarData const *d, float x, float y) {
 	return part != FLUX_CAL_NONE && calendar_part_enabled(d, part, now) ? part : FLUX_CAL_NONE;
 }
 
-static bool calendar_touch(FluxCalendarData const *d) {
-	FluxNodeData const *nd = flux_store_find(d->store, d->node);
+static bool calendar_touch(FluxCalendarState const *d) {
+	FluxNodeRec const *nd = flux_store_find(d->store, d->node);
 	return nd && nd->state.pointer_type == FLUX_POINTER_TOUCH;
 }
 
 static void calendar_pointer_move(void *ctx, float x, float y) {
-	FluxCalendarData *d   = ctx;
-	int               hit = calendar_hit(d, x, y);
+	FluxCalendarState *d   = ctx;
+	int                hit = calendar_hit(d, x, y);
 	if (d->pressed != FLUX_CAL_NONE && d->pressed != hit) d->pressed = FLUX_CAL_NONE;
 	d->hover = hit >= 0 && calendar_touch(d) ? FLUX_CAL_NONE : hit;
 }
 
 static void calendar_hover_changed(void *ctx, bool hovered) {
-	FluxCalendarData *d = ctx;
+	FluxCalendarState *d = ctx;
 	if (hovered) return;
 	d->hover   = FLUX_CAL_NONE;
 	d->pressed = FLUX_CAL_NONE;
@@ -449,45 +449,45 @@ static void calendar_hover_changed(void *ctx, bool hovered) {
 
 static void calendar_press(void *ctx, float x, float y, int clicks) {
 	( void ) clicks;
-	FluxCalendarData *d = ctx;
-	d->pressed          = calendar_hit(d, x, y);
-	d->hover            = d->pressed >= 0 && calendar_touch(d) ? FLUX_CAL_NONE : d->pressed;
+	FluxCalendarState *d = ctx;
+	d->pressed           = calendar_hit(d, x, y);
+	d->hover             = d->pressed >= 0 && calendar_touch(d) ? FLUX_CAL_NONE : d->pressed;
 }
 
-static int calendar_hit_pointer(FluxCalendarData const *d) {
-	FluxNodeData const *nd = flux_store_find(d->store, d->node);
+static int calendar_hit_pointer(FluxCalendarState const *d) {
+	FluxNodeRec const *nd = flux_store_find(d->store, d->node);
 	return nd && nd->hover_local_x >= 0.0f ? calendar_hit(d, nd->hover_local_x, nd->hover_local_y) : FLUX_CAL_NONE;
 }
 
 static void calendar_click(void *ctx) {
-	FluxCalendarData *d    = ctx;
-	int               part = d->pressed;
-	d->pressed             = FLUX_CAL_NONE;
+	FluxCalendarState *d    = ctx;
+	int                part = d->pressed;
+	d->pressed              = FLUX_CAL_NONE;
 	if (!xent_sem_enabled(d->ctx, d->node) || part == FLUX_CAL_NONE || part != calendar_hit_pointer(d)) return;
 	if (part >= 0) {
-		d->displayed    = flux_calendar_date_at(d, d->view, part);
+		d->displayed    = flux_calendar_dateat(d, d->view, part);
 		d->focus        = part;
 		d->focus_visual = false;
 	}
 	calendar_invoke(d, part, false);
 }
 
-static void calendar_cancel(void *ctx) { (( FluxCalendarData * ) ctx)->pressed = FLUX_CAL_NONE; }
+static void calendar_cancel(void *ctx) { (( FluxCalendarState * ) ctx)->pressed = FLUX_CAL_NONE; }
 
 static bool calendar_wheel_step(void *ctx, unsigned long now_ms) {
 	( void ) now_ms;
-	FluxCalendarData *d = ctx;
+	FluxCalendarState *d = ctx;
 	if (!d->wheel_free) return false;
 	double now = calendar_now();
 	if (now - d->wheel_last < CAL_WHEEL_IDLE_S) return true;
 	int scope [2];
 	calendar_scope(d, d->view, d->row [d->view], scope);
 	d->wheel_free = false;
-	calendar_scroll_to(d, ( float ) calendar_row_of(d, d->view, flux_calendar_index_of(d, d->view, scope [0])), true);
+	calendar_scroll_to(d, ( float ) calendar_row_of(d, d->view, flux_calendar_indexof(d, d->view, scope [0])), true);
 	return false;
 }
 
-static void calendar_wheel_pan(FluxCalendarData *d, float wheel_y) {
+static void calendar_wheel_pan(FluxCalendarState *d, float wheel_y) {
 	double now = calendar_now();
 	calendar_scroll_settle(d, now);
 	float at = flux_calendar_rowpos(d, d->view, now);
@@ -510,8 +510,8 @@ static void calendar_wheel_pan(FluxCalendarData *d, float wheel_y) {
 	flux_anim_register(d, calendar_wheel_step);
 }
 
-bool flux_calendar_handle_wheel(FluxStore *store, XentNodeId node, float wheel_y) {
-	FluxCalendarData *d = calendar_data(store, node);
+bool flux_calendar_handlewheel(FluxStore *store, XentNodeId node, float wheel_y) {
+	FluxCalendarState *d = calendar_data(store, node);
 	if (!d || wheel_y == 0.0f) return false;
 	if (d->wheel_free || fabsf(wheel_y - roundf(wheel_y)) > 0.001f) {
 		calendar_wheel_pan(d, wheel_y);
@@ -524,7 +524,7 @@ bool flux_calendar_handle_wheel(FluxStore *store, XentNodeId node, float wheel_y
 	return true;
 }
 
-static int calendar_arrow_target(FluxCalendarData const *d, int index, FluxKey key) {
+static int calendar_arrow_target(FluxCalendarState const *d, int index, FluxKey key) {
 	int cols, rows;
 	calendar_dims(d, d->view, &cols, &rows);
 	int step = 0;
@@ -536,16 +536,16 @@ static int calendar_arrow_target(FluxCalendarData const *d, int index, FluxKey k
 	return step != 0 && to >= 0 && to < flux_calendar_size(d, d->view) ? to : index;
 }
 
-static int calendar_nav_target(FluxCalendarData *d, FluxKey key) {
-	int index = flux_calendar_index_of(d, d->view, d->displayed);
+static int calendar_nav_target(FluxCalendarState *d, FluxKey key) {
+	int index = flux_calendar_indexof(d, d->view, d->displayed);
 	int scope [2];
 	if (key == FLUX_KEY_HOME || key == FLUX_KEY_END) {
 		calendar_scope(d, d->view, flux_calendar_rowpos(d, d->view, calendar_now()), scope);
-		return flux_calendar_index_of(d, d->view, scope [key == FLUX_KEY_END]);
+		return flux_calendar_indexof(d, d->view, scope [key == FLUX_KEY_END]);
 	}
 	if (key == FLUX_KEY_PAGE_UP || key == FLUX_KEY_PAGE_DOWN) {
 		int date = calendar_add_scopes(d->view, d->displayed, key == FLUX_KEY_PAGE_UP ? -1 : 1);
-		return flux_calendar_index_of(d, d->view, calendar_coerce(d, date));
+		return flux_calendar_indexof(d, d->view, calendar_coerce(d, date));
 	}
 	return calendar_arrow_target(d, index, key);
 }
@@ -561,7 +561,7 @@ static bool calendar_is_nav_key(FluxKey key) {
 	    || key == FLUX_KEY_DOWN;
 }
 
-static bool calendar_key_mode(FluxCalendarData *d, FluxKey key) {
+static bool calendar_key_mode(FluxCalendarState *d, FluxKey key) {
 	if (key != FLUX_KEY_UP && key != FLUX_KEY_DOWN) return false;
 	int view = d->view + (key == FLUX_KEY_UP ? 1 : -1);
 	if (view < FLUX_CAL_MONTH || view > FLUX_CAL_DECADE) return false;
@@ -569,21 +569,21 @@ static bool calendar_key_mode(FluxCalendarData *d, FluxKey key) {
 	return true;
 }
 
-static bool calendar_key_items(FluxCalendarData *d, FluxKey key) {
+static bool calendar_key_items(FluxCalendarState *d, FluxKey key) {
 	if (flux_key_held(FLUX_KEY_CONTROL)) return calendar_key_mode(d, key);
 	if (key == FLUX_KEY_SPACE || key == FLUX_KEY_ENTER) {
 		d->focus_visual = true;
-		calendar_activate(d, flux_calendar_index_of(d, d->view, d->displayed), true);
+		calendar_activate(d, flux_calendar_indexof(d, d->view, d->displayed), true);
 		return true;
 	}
 	if (!calendar_is_nav_key(key) || flux_key_held(FLUX_KEY_SHIFT) || flux_key_held(FLUX_KEY_ALT)) return false;
 	int to = calendar_nav_target(d, key);
-	if (to != flux_calendar_index_of(d, d->view, d->displayed)) calendar_focus_index(d, to);
+	if (to != flux_calendar_indexof(d, d->view, d->displayed)) calendar_focus_index(d, to);
 	return true;
 }
 
 static bool calendar_key(void *ctx, FluxKey key, bool down) {
-	FluxCalendarData *d = ctx;
+	FluxCalendarState *d = ctx;
 	if (!down) return false;
 	bool handled = false;
 	if (d->focus >= 0) handled = calendar_key_items(d, key);
@@ -594,10 +594,10 @@ static bool calendar_key(void *ctx, FluxKey key, bool down) {
 	return handled;
 }
 
-static int calendar_tab_stop(FluxCalendarData const *d, int slot) {
+static int calendar_tab_stop(FluxCalendarState const *d, int slot) {
 	static int const parts [3] = {FLUX_CAL_HEADER, FLUX_CAL_PREV, FLUX_CAL_NEXT};
 	if (slot < 3) return parts [slot];
-	return flux_calendar_index_of(d, d->view, d->displayed);
+	return flux_calendar_indexof(d, d->view, d->displayed);
 }
 
 static int calendar_tab_slot(int part) {
@@ -606,9 +606,9 @@ static int calendar_tab_slot(int part) {
 }
 
 static bool calendar_on_tab(void *ctx, bool shift, bool entering) {
-	FluxCalendarData *d    = ctx;
-	double            now  = calendar_now();
-	int               slot = entering ? (shift ? 4 : -1) : calendar_tab_slot(d->focus);
+	FluxCalendarState *d    = ctx;
+	double             now  = calendar_now();
+	int                slot = entering ? (shift ? 4 : -1) : calendar_tab_slot(d->focus);
 	for (slot += shift ? -1 : 1; slot >= 0 && slot <= 3; slot += shift ? -1 : 1) {
 		int part = calendar_tab_stop(d, slot);
 		if (!calendar_part_enabled(d, part, now)) continue;
@@ -620,8 +620,8 @@ static bool calendar_on_tab(void *ctx, bool shift, bool entering) {
 }
 
 static void calendar_on_blur(void *ctx) {
-	FluxCalendarData *d = ctx;
-	d->focus_visual     = false;
+	FluxCalendarState *d = ctx;
+	d->focus_visual      = false;
 }
 
 static float calendar_line(XentCtx *ctx, float size, uint16_t weight) {
@@ -640,7 +640,7 @@ static void calendar_grow_item(XentSize *item, XentCtx *ctx, char const *text) {
 	item->h = fmaxf(item->h, ceilf(metrics.height) + 2.0f * FLUX_CAL_YD_MARGIN);
 }
 
-static void calendar_measure_items(FluxCalendarData *d) {
+static void calendar_measure_items(FluxCalendarState *d) {
 	char text [32];
 	d->item [FLUX_CAL_YEAR] = d->item [FLUX_CAL_DECADE] = (XentSize) {0};
 	for (int m = 1; m <= 12; ++m) {
@@ -651,7 +651,7 @@ static void calendar_measure_items(FluxCalendarData *d) {
 	calendar_grow_item(&d->item [FLUX_CAL_DECADE], d->ctx, text);
 }
 
-static void calendar_measure(FluxCalendarData *d) {
+static void calendar_measure(FluxCalendarState *d) {
 	calendar_measure_items(d);
 	d->header_line  = calendar_line(d->ctx, 14.0f, 600u);
 	d->caption_line = calendar_line(d->ctx, 12.0f, 600u);
@@ -662,13 +662,13 @@ static void calendar_measure(FluxCalendarData *d) {
 }
 
 static void calendar_destroy(void *ctx) {
-	FluxCalendarData *d = ctx;
+	FluxCalendarState *d = ctx;
 	flux_anim_unregister(d);
 	free(d->selected);
 	free(d);
 }
 
-static void calendar_bind(FluxNodeData *nd, FluxCalendarData *d) {
+static void calendar_bind(FluxNodeRec *nd, FluxCalendarState *d) {
 	nd->component_data                = d;
 	nd->destroy_component_data        = calendar_destroy;
 	nd->behavior.on_pointer_down      = calendar_press;
@@ -694,15 +694,15 @@ static int calendar_default_min(void) { return flux_date_pack(flux_date_year(flu
 static int calendar_default_max(void) { return flux_date_pack(flux_date_year(flux_date_today()) + 100, 12, 31); }
 
 XentNodeId flux_calendar_init(XentCtx *ctx, FluxStore *store) {
-	XentNodeId node = flux_factory_create_node(ctx, store, XENT_NODE_INVALID, FLUX_CONTROL_CALENDAR_VIEW);
+	XentNodeId node = flux_factory_createnode(ctx, store, XENT_NODE_INVALID, FLUX_CONTROL_CALENDAR_VIEW);
 	if (node == XENT_NODE_INVALID) return node;
-	FluxNodeData     *nd = flux_store_find(store, node);
-	FluxCalendarData *d  = calloc(1, sizeof(*d));
+	FluxNodeRec       *nd = flux_store_find(store, node);
+	FluxCalendarState *d  = calloc(1, sizeof(*d));
 	if (!d || !nd) {
 		free(d);
-		return flux_factory_fail_node(ctx, store, node);
+		return flux_factory_failnode(ctx, store, node);
 	}
-	*d = (FluxCalendarData) {
+	*d = (FluxCalendarState) {
 	  .ctx                  = ctx,
 	  .store                = store,
 	  .node                 = node,
@@ -720,7 +720,7 @@ XentNodeId flux_calendar_init(XentCtx *ctx, FluxStore *store) {
 	  .pressed              = FLUX_CAL_NONE,
 	  .focus                = FLUX_CAL_HEADER};
 	calendar_bind(nd, d);
-	xent_set_focusable(ctx, node, true);
+	xent_setfocusable(ctx, node, true);
 	xent_setself(ctx, node, XENT_FLEX_ALIGN_START);
 	xent_sem_setlabel(ctx, node, "calendar");
 	xent_sem_setrole(ctx, node, XENT_SEM_ROLE_CONTAINER);
@@ -730,14 +730,14 @@ XentNodeId flux_calendar_init(XentCtx *ctx, FluxStore *store) {
 }
 
 void flux_calendar_retarget(XentCtx *ctx, FluxStore *store, XentNodeId node) {
-	FluxCalendarData *d = calendar_data(store, node);
+	FluxCalendarState *d = calendar_data(store, node);
 	if (!d) return;
 	d->ctx   = ctx;
 	d->store = store;
 	d->node  = node;
 }
 
-static void calendar_range_changed(FluxCalendarData *d) {
+static void calendar_range_changed(FluxCalendarState *d) {
 	size_t kept = 0;
 	for (size_t i = 0; i < d->selected_count; ++i)
 		if (d->selected [i] >= d->min_date && d->selected [i] <= d->max_date) d->selected [kept++] = d->selected [i];
@@ -746,13 +746,13 @@ static void calendar_range_changed(FluxCalendarData *d) {
 	calendar_bring_into_view(d);
 }
 
-static void calendar_set_mode(FluxCalendarData *d, int mode) {
+static void calendar_set_mode(FluxCalendarState *d, int mode) {
 	d->mode = mode;
 	if (mode == XTK_CALENDAR_NONE) d->selected_count = 0;
 	if (mode == XTK_CALENDAR_SINGLE && d->selected_count > 1) d->selected_count = 1;
 }
 
-static void calendar_set_date(FluxCalendarData *d, int date) {
+static void calendar_set_date(FluxCalendarState *d, int date) {
 	d->selected_count = 0;
 	if (d->mode == XTK_CALENDAR_NONE || !flux_date_valid(date) || date < d->min_date || date > d->max_date) return;
 	if (!calendar_append(d, date)) return;
@@ -760,7 +760,7 @@ static void calendar_set_date(FluxCalendarData *d, int date) {
 	calendar_bring_into_view(d);
 }
 
-static void calendar_set_range(FluxCalendarData *d, XtkPropertyId property, int value) {
+static void calendar_set_range(FluxCalendarState *d, XtkPropertyId property, int value) {
 	if (property == XTK_PROP_MIN_DATE) d->min_date = value ? value : calendar_default_min();
 	if (property == XTK_PROP_MAX_DATE) d->max_date = value ? value : calendar_default_max();
 	if (property == XTK_PROP_FIRST_DAY) d->first_day = value ? (value - 1) % 7 : flux_locale_firstday();
@@ -768,7 +768,7 @@ static void calendar_set_range(FluxCalendarData *d, XtkPropertyId property, int 
 }
 
 bool flux_calendar_set(FluxStore *store, XentNodeId node, XtkPropertyId property, XtkValue const *value) {
-	FluxCalendarData *d = calendar_data(store, node);
+	FluxCalendarState *d = calendar_data(store, node);
 	if (!d) return false;
 	switch (property) {
 	case XTK_PROP_DATE           : calendar_set_date(d, value->u.i32); return true;
@@ -780,9 +780,9 @@ bool flux_calendar_set(FluxStore *store, XentNodeId node, XtkPropertyId property
 	}
 }
 
-void flux_calendar_snapshot(FluxCalendarSnapshot *out, FluxCalendarData const *data) { out->data = data; }
+void flux_calendar_snapshot(FluxCalendarSnap *out, FluxCalendarState const *data) { out->data = data; }
 
-static FluxCalendarGeom calendar_geom_at(FluxCalendarData const *d, XentRect const *rect) {
+static FluxCalendarGeom calendar_geom_at(FluxCalendarState const *d, XentRect const *rect) {
 	FluxRect bounds = {rect->x, rect->y, rect->w, rect->h};
 	return flux_calendar_layout(d, d->view, &bounds);
 }
@@ -797,10 +797,10 @@ static int       calendar_button_of(int sub) {
 	                                                                                 : FLUX_CAL_NONE;
 }
 
-int flux_calendar_uia_kind(FluxStore *store, XentNodeId node, int sub, unsigned *patterns) {
-	FluxCalendarData *d     = calendar_data(store, node);
-	bool              month = d && d->view == FLUX_CAL_MONTH;
-	*patterns               = 0u;
+int flux_calendar_uiakind(FluxStore *store, XentNodeId node, int sub, unsigned *patterns) {
+	FluxCalendarState *d     = calendar_data(store, node);
+	bool               month = d && d->view == FLUX_CAL_MONTH;
+	*patterns                = 0u;
 	if (sub >= FLUX_UIA_SUB_LONE) return FLUX_UIA_CUSTOM;
 	if (calendar_button_of(sub) != FLUX_CAL_NONE) *patterns = FLUX_UIA_P_INVOKE;
 	if (calendar_button_of(sub) != FLUX_CAL_NONE) return FLUX_UIA_BUTTON;
@@ -813,29 +813,29 @@ int flux_calendar_uia_kind(FluxStore *store, XentNodeId node, int sub, unsigned 
 	return month ? FLUX_UIA_DATAITEM : FLUX_UIA_BUTTON;
 }
 
-bool flux_calendar_uia_span(FluxStore *store, XentNodeId node, int *first, int *last) {
-	FluxCalendarData *d = calendar_data(store, node);
+bool flux_calendar_uiaspan(FluxStore *store, XentNodeId node, int *first, int *last) {
+	FluxCalendarState *d = calendar_data(store, node);
 	if (!d) return false;
 	calendar_visible(d, d->view, flux_calendar_rowpos(d, d->view, calendar_now()), first, last);
 	return true;
 }
 
-static bool calendar_button_rect(FluxCalendarData const *d, int part, XentRect *rect) {
+static bool calendar_button_rect(FluxCalendarState const *d, int part, XentRect *rect) {
 	FluxCalendarGeom g = calendar_geom_at(d, rect);
 	FluxRect         r = part == FLUX_CAL_HEADER ? g.header : (part == FLUX_CAL_PREV ? g.prev : g.next);
 	*rect              = (XentRect) {r.x, r.y, r.w, r.h};
 	return true;
 }
 
-static bool calendar_head_rect(FluxCalendarData const *d, int head, XentRect *rect) {
+static bool calendar_head_rect(FluxCalendarState const *d, int head, XentRect *rect) {
 	FluxCalendarGeom g = calendar_geom_at(d, rect);
 	float            w = g.weekdays.w / 7.0f;
 	*rect              = (XentRect) {g.weekdays.x + ( float ) head * w, g.weekdays.y, w, g.weekdays.h};
 	return true;
 }
 
-bool flux_calendar_uia_rect(FluxStore *store, XentNodeId node, int sub, XentRect *rect) {
-	FluxCalendarData *d = calendar_data(store, node);
+bool flux_calendar_uiarect(FluxStore *store, XentNodeId node, int sub, XentRect *rect) {
+	FluxCalendarState *d = calendar_data(store, node);
 	if (!d || sub >= FLUX_UIA_SUB_LONE) return false;
 	if (calendar_button_of(sub) != FLUX_CAL_NONE) return calendar_button_rect(d, calendar_button_of(sub), rect);
 	if (sub >= FLUX_UIA_SUB_HEAD) return calendar_head_rect(d, sub - FLUX_UIA_SUB_HEAD - CAL_BUTTONS, rect);
@@ -847,10 +847,10 @@ bool flux_calendar_uia_rect(FluxStore *store, XentNodeId node, int sub, XentRect
 	return true;
 }
 
-bool flux_calendar_uia_text(FluxStore *store, XentNodeId node, int sub, FluxUiaTextView *out) {
-	FluxCalendarData *d    = calendar_data(store, node);
-	int               head = sub - FLUX_UIA_SUB_HEAD - CAL_BUTTONS;
-	XentRect          r    = {0};
+bool flux_calendar_uiatext(FluxStore *store, XentNodeId node, int sub, FluxUiaTextView *out) {
+	FluxCalendarState *d    = calendar_data(store, node);
+	int                head = sub - FLUX_UIA_SUB_HEAD - CAL_BUTTONS;
+	XentRect           r    = {0};
 	if (!d || sub >= FLUX_UIA_SUB_LONE || head < 0 || head >= 7) return false;
 	xent_layout_rect(flux_store_ctx(store), node, &r);
 	calendar_head_rect(d, head, &r);
@@ -872,15 +872,15 @@ static void calendar_lone_name(int key, char *out, size_t size) {
 	else flux_locale_formattemplate(key, L"month year", out, size);
 }
 
-static void calendar_uia_date_name(FluxCalendarData const *d, int sub, char *out, size_t size) {
-	int date = flux_calendar_date_at(d, d->view, sub);
+static void calendar_uia_date_name(FluxCalendarState const *d, int sub, char *out, size_t size) {
+	int date = flux_calendar_dateat(d, d->view, sub);
 	if (d->view == FLUX_CAL_MONTH) snprintf(out, size, "%d", flux_date_day(date));
 	else if (d->view == FLUX_CAL_YEAR) flux_locale_formatdate(date, L"MMMM", out, size);
 	else snprintf(out, size, "%d", flux_date_year(date));
 }
 
-void flux_calendar_uia_name(FluxStore *store, XentNodeId node, int sub, char *out, size_t size) {
-	FluxCalendarData *d = calendar_data(store, node);
+void flux_calendar_uianame(FluxStore *store, XentNodeId node, int sub, char *out, size_t size) {
+	FluxCalendarState *d = calendar_data(store, node);
 	if (!d) return;
 	if (sub >= FLUX_UIA_SUB_LONE) {
 		calendar_lone_name(sub - FLUX_UIA_SUB_LONE, out, size);
@@ -898,22 +898,22 @@ void flux_calendar_uia_name(FluxStore *store, XentNodeId node, int sub, char *ou
 	calendar_uia_date_name(d, sub, out, size);
 }
 
-bool flux_calendar_uia_focused(FluxStore *store, XentNodeId node, int sub) {
-	FluxCalendarData *d    = calendar_data(store, node);
-	int               part = calendar_button_of(sub);
+bool flux_calendar_uiafocused(FluxStore *store, XentNodeId node, int sub) {
+	FluxCalendarState *d    = calendar_data(store, node);
+	int                part = calendar_button_of(sub);
 	if (d && part != FLUX_CAL_NONE) return d->focus == part;
 	return d && sub < FLUX_UIA_SUB_HEAD && d->focus == sub;
 }
 
-bool flux_calendar_uia_enabled(FluxStore *store, XentNodeId node, int sub) {
-	FluxCalendarData *d    = calendar_data(store, node);
-	int               part = calendar_button_of(sub);
+bool flux_calendar_uiaenabled(FluxStore *store, XentNodeId node, int sub) {
+	FluxCalendarState *d    = calendar_data(store, node);
+	int                part = calendar_button_of(sub);
 	return !d || part == FLUX_CAL_NONE || calendar_part_enabled(d, part, calendar_now());
 }
 
-void flux_calendar_uia_focus(FluxStore *store, XentNodeId node, int sub) {
-	FluxCalendarData *d    = calendar_data(store, node);
-	int               part = calendar_button_of(sub);
+void flux_calendar_uiafocus(FluxStore *store, XentNodeId node, int sub) {
+	FluxCalendarState *d    = calendar_data(store, node);
+	int                part = calendar_button_of(sub);
 	if (d && part != FLUX_CAL_NONE && calendar_part_enabled(d, part, calendar_now())) {
 		d->focus        = part;
 		d->focus_visual = true;
@@ -922,9 +922,9 @@ void flux_calendar_uia_focus(FluxStore *store, XentNodeId node, int sub) {
 	if (d && sub >= 0 && sub < flux_calendar_size(d, d->view)) calendar_focus_index(d, sub);
 }
 
-bool flux_calendar_uia_invoke(FluxStore *store, XentNodeId node, int sub) {
-	FluxCalendarData *d    = calendar_data(store, node);
-	int               part = calendar_button_of(sub);
+bool flux_calendar_uiainvoke(FluxStore *store, XentNodeId node, int sub) {
+	FluxCalendarState *d    = calendar_data(store, node);
+	int                part = calendar_button_of(sub);
 	if (d && part != FLUX_CAL_NONE) {
 		if (!calendar_part_enabled(d, part, calendar_now())) return false;
 		calendar_invoke(d, part, false);
@@ -935,51 +935,51 @@ bool flux_calendar_uia_invoke(FluxStore *store, XentNodeId node, int sub) {
 	return true;
 }
 
-bool flux_calendar_uia_selected(FluxStore *store, XentNodeId node, int sub) {
-	FluxCalendarData *d = calendar_data(store, node);
-	return d && d->view == FLUX_CAL_MONTH && flux_calendar_is_selected(d, flux_calendar_date_at(d, d->view, sub));
+bool flux_calendar_uiaselected(FluxStore *store, XentNodeId node, int sub) {
+	FluxCalendarState *d = calendar_data(store, node);
+	return d && d->view == FLUX_CAL_MONTH && flux_calendar_selected(d, flux_calendar_dateat(d, d->view, sub));
 }
 
-static void calendar_clear(FluxCalendarData *d) {
+static void calendar_clear(FluxCalendarState *d) {
 	while (d->selected_count > 0) {
 		int date = d->selected [--d->selected_count];
 		calendar_notify(d, date, false);
 	}
 }
 
-bool flux_calendar_uia_select(FluxStore *store, XentNodeId node, int sub, int op) {
-	FluxCalendarData *d = calendar_data(store, node);
+bool flux_calendar_uiaselect(FluxStore *store, XentNodeId node, int sub, int op) {
+	FluxCalendarState *d = calendar_data(store, node);
 	if (!d || d->view != FLUX_CAL_MONTH || sub < 0 || sub >= flux_calendar_size(d, d->view)) return false;
-	int  date    = flux_calendar_date_at(d, d->view, sub);
+	int  date    = flux_calendar_dateat(d, d->view, sub);
 	bool want    = op != FLUX_UIA_SEL_REMOVE;
 	int  removed = d->selected_count == 1 && d->selected [0] != date ? d->selected [0] : CAL_NO_DATE;
 	int  count   = removed != CAL_NO_DATE ? 1 : 0;
-	if (op == FLUX_UIA_SEL_SELECT && flux_calendar_is_selected(d, date) && d->selected_count == 1) return true;
+	if (op == FLUX_UIA_SEL_SELECT && flux_calendar_selected(d, date) && d->selected_count == 1) return true;
 	if (op == FLUX_UIA_SEL_SELECT) calendar_clear(d);
-	if (flux_calendar_is_selected(d, date) != want) calendar_select_from(d, date, removed, count);
+	if (flux_calendar_selected(d, date) != want) calendar_select_from(d, date, removed, count);
 	return true;
 }
 
-unsigned flux_calendar_uia_mode(FluxStore *store, XentNodeId node) {
-	FluxCalendarData *d = calendar_data(store, node);
+unsigned flux_calendar_uiamode(FluxStore *store, XentNodeId node) {
+	FluxCalendarState *d = calendar_data(store, node);
 	return d && d->mode == XTK_CALENDAR_MULTIPLE ? FLUX_UIA_SEL_MULTIPLE : 0u;
 }
 
-int flux_calendar_uia_heads(FluxStore *store, XentNodeId node) {
-	FluxCalendarData *d = calendar_data(store, node);
+int flux_calendar_uiaheads(FluxStore *store, XentNodeId node) {
+	FluxCalendarState *d = calendar_data(store, node);
 	if (!d) return 0;
 	return CAL_BUTTONS + (d->view == FLUX_CAL_MONTH ? 7 : 0);
 }
 
-bool flux_calendar_uia_grid(FluxStore *store, XentNodeId node, int *rows, int *cols) {
-	FluxCalendarData *d = calendar_data(store, node);
+bool flux_calendar_uiagrid(FluxStore *store, XentNodeId node, int *rows, int *cols) {
+	FluxCalendarState *d = calendar_data(store, node);
 	if (!d) return false;
 	calendar_dims(d, d->view, cols, rows);
 	return true;
 }
 
-bool flux_calendar_uia_cell(FluxStore *store, XentNodeId node, int sub, int *row, int *col) {
-	FluxCalendarData *d = calendar_data(store, node);
+bool flux_calendar_uiacell(FluxStore *store, XentNodeId node, int sub, int *row, int *col) {
+	FluxCalendarState *d = calendar_data(store, node);
 	if (!d || sub < 0 || sub >= flux_calendar_size(d, d->view)) return false;
 	int cols, rows;
 	calendar_dims(d, d->view, &cols, &rows);
@@ -991,23 +991,23 @@ bool flux_calendar_uia_cell(FluxStore *store, XentNodeId node, int sub, int *row
 	return *row >= 0;
 }
 
-int flux_calendar_uia_rowhead(FluxStore *store, XentNodeId node, int sub) {
-	FluxCalendarData *d = calendar_data(store, node);
+int flux_calendar_uiarowhead(FluxStore *store, XentNodeId node, int sub) {
+	FluxCalendarState *d = calendar_data(store, node);
 	if (!d || d->view == FLUX_CAL_DECADE || sub < 0 || sub >= flux_calendar_size(d, d->view)) return -1;
-	int date  = flux_calendar_date_at(d, d->view, sub);
+	int date  = flux_calendar_dateat(d, d->view, sub);
 	int month = d->view == FLUX_CAL_MONTH ? flux_date_month(date) : 0;
 	return FLUX_UIA_SUB_LONE + flux_date_pack(flux_date_year(date), month, month ? 1 : 0);
 }
 
-void flux_calendar_uia_scroll(FluxStore *store, XentNodeId node, int sub) {
-	FluxCalendarData *d = calendar_data(store, node);
+void flux_calendar_uiascroll(FluxStore *store, XentNodeId node, int sub) {
+	FluxCalendarState *d = calendar_data(store, node);
 	if (!d || sub < 0 || sub >= flux_calendar_size(d, d->view)) return;
-	d->displayed = flux_calendar_date_at(d, d->view, sub);
+	d->displayed = flux_calendar_dateat(d, d->view, sub);
 	calendar_bring_into_view(d);
 }
 
-char const *flux_calendar_uia_value(FluxStore *store, XentNodeId node) {
-	FluxCalendarData *d = calendar_data(store, node);
+char const *flux_calendar_uiavalue(FluxStore *store, XentNodeId node) {
+	FluxCalendarState *d = calendar_data(store, node);
 	if (!d) return NULL;
 	if (d->selected_count == 1)
 		flux_locale_formattemplate(d->selected [0], L"day month.full year", d->uia_value, sizeof(d->uia_value));

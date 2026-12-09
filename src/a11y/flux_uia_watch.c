@@ -1,7 +1,7 @@
 #include "a11y/flux_uia_doc.h"
 #include "a11y/flux_uia_ids.h"
 #include "a11y/flux_uia_tree.h"
-#include "store/flux_node_data.h"
+#include "store/flux_node_rec.h"
 #include "controls/flux_control_uia.h"
 #include "controls/flux_module.h"
 
@@ -184,7 +184,7 @@ static uint32_t watch_hash_utf8(char const *s) {
 static IRawElementProviderSimple *watch_simple(FluxUia *p) { return ( IRawElementProviderSimple * ) &p->lpVtblSimple; }
 
 static FluxUia                   *watch_live(FluxUiaContext const *info, WatchEntry const *n, FluxUia **slot) {
-	if (!*slot) *slot = n->sub < 0 ? flux_uia_alloc(info, n->node) : flux_uia_alloc_sub(info, n->node, n->sub);
+	if (!*slot) *slot = n->sub < 0 ? flux_uia_alloc(info, n->node) : flux_uia_allocsub(info, n->node, n->sub);
 	return *slot;
 }
 
@@ -230,7 +230,7 @@ static void watch_read_range(FluxUia *p, WatchEntry *e) {
 
 static void watch_read_value(FluxUia *p, WatchEntry *e) {
 	if (!watch_has_pattern(p, WATCH_PAT_VALUE)) return;
-	e->value  = watch_hash_utf8(flux_uia_value_utf8(p));
+	e->value  = watch_hash_utf8(flux_uia_valueutf8(p));
 	e->has   |= W_VALUE;
 }
 
@@ -263,7 +263,7 @@ static void watch_read_scroll(FluxUia *p, WatchEntry *e) {
 
 static void watch_read_text(FluxUia *p, WatchEntry *e) {
 	if (!watch_has_pattern(p, WATCH_PAT_TEXT)) return;
-	if (!flux_uia_doc_state(&p->info, p->node, &e->text, &e->tsel)) return;
+	if (!flux_uiadoc_state(&p->info, p->node, &e->text, &e->tsel)) return;
 	e->has |= watch_has_pattern(p, WATCH_PAT_TEXT2) ? W_TEXT | W_EDIT : W_TEXT;
 }
 
@@ -274,7 +274,7 @@ static uint32_t watch_entry_tag(XentNodeId node, int sub) {
 static uint32_t watch_kids_hash(FluxUiaContext const *info, XentNodeId node) {
 	uint32_t h     = 2166136261u;
 	int      first = 0, last = -1;
-	if (flux_uia_sub_range(info, node, &first, &last)) {
+	if (flux_uia_subrange(info, node, &first, &last)) {
 		for (int i = first; i <= last; i++) h = (h ^ watch_entry_tag(node, i)) * 16777619u;
 		return h;
 	}
@@ -285,8 +285,8 @@ static uint32_t watch_kids_hash(FluxUiaContext const *info, XentNodeId node) {
 
 static void watch_read(FluxUia *p, WatchEntry *e) {
 	char buf [256] = {0};
-	e->name        = watch_hash_utf8(flux_uia_name_utf8(p, buf, sizeof(buf)));
-	e->enabled     = flux_uia_enabled_bool(p) ? 1u : 0u;
+	e->name        = watch_hash_utf8(flux_uia_nameutf8(p, buf, sizeof(buf)));
+	e->enabled     = flux_uia_enabledbool(p) ? 1u : 0u;
 	watch_read_toggle(p, e);
 	watch_read_expand(p, e);
 	watch_read_range(p, e);
@@ -481,7 +481,7 @@ static void watch_walk_tree(
 
 	XentNodeId child_container = (now.has & W_SELECTION) ? node : container;
 	int        first = 0, last = -1;
-	if (flux_uia_sub_range(info, node, &first, &last)) {
+	if (flux_uia_subrange(info, node, &first, &last)) {
 		for (int i = first; i <= last; i++) watch_walk_tree(w, info, node, i, child_container, emit);
 		return;
 	}
@@ -507,7 +507,7 @@ static XentNodeId watch_find_container(FluxUiaWatch const *w, FluxUiaContext con
 static void
 watch_refresh_subitems(FluxUiaWatch *w, FluxUiaContext const *info, XentNodeId node, XentNodeId child_container) {
 	int  first = 0, last = -1;
-	bool has_subs = flux_uia_sub_range(info, node, &first, &last);
+	bool has_subs = flux_uia_subrange(info, node, &first, &last);
 	watch_remove_stale_subs(&w->table, node, has_subs, first, last);
 	if (!has_subs) return;
 	for (int i = first; i <= last; i++) {
@@ -546,14 +546,14 @@ static void watch_refresh_target(FluxUiaWatch *w, FluxUiaContext const *info, Xe
 
 static XentNodeId watch_visible_in_tree(FluxUiaContext const *info, XentNodeId node) {
 	for (XentNodeId cur = flux_uia_visible(info, node); cur != XENT_NODE_INVALID; cur = flux_uia_parent(info, cur)) {
-		if (flux_uia_exposed(info, cur) && flux_uia_in_tree(info, cur)) return cur;
+		if (flux_uia_exposed(info, cur) && flux_uia_intree(info, cur)) return cur;
 		if (cur == info->root) break;
 	}
 	return XENT_NODE_INVALID;
 }
 
 static void watch_process_dirty(FluxUiaWatch *w, FluxUiaContext const *info, XentNodeId node, uint8_t flags) {
-	if (!flux_uia_in_tree(info, node)) {
+	if (!flux_uia_intree(info, node)) {
 		watch_remove_node_all(&w->table, node);
 		if (xent_node_valid(info->ctx, node)) {
 			XentNodeId anc = watch_visible_in_tree(info, node);
@@ -562,11 +562,11 @@ static void watch_process_dirty(FluxUiaWatch *w, FluxUiaContext const *info, Xen
 		return;
 	}
 	XentNodeId target = flux_uia_visible(info, node);
-	if (target == XENT_NODE_INVALID || !flux_uia_in_tree(info, target)) return;
+	if (target == XENT_NODE_INVALID || !flux_uia_intree(info, target)) return;
 	watch_refresh_target(w, info, target, flags);
 	if (node != target || flux_node_type(info->store, node) == FLUX_CONTROL_TEXT) {
 		XentNodeId parent = flux_uia_parent(info, target);
-		if (parent != XENT_NODE_INVALID && flux_uia_in_tree(info, parent)) watch_refresh_target(w, info, parent, flags);
+		if (parent != XENT_NODE_INVALID && flux_uia_intree(info, parent)) watch_refresh_target(w, info, parent, flags);
 	}
 }
 
@@ -584,7 +584,7 @@ static void watch_flush_sel_containers(FluxUiaWatch *w, FluxUiaContext const *in
 		for (uint32_t i = 0u; i < w->table.cap; i++) {
 			WatchEntry *e = &w->table.e [i];
 			if (e->slot_state != WATCH_OCCUPIED || e->container != cont || e->stamp == w->pump_gen) continue;
-			if (!flux_uia_in_tree(info, e->node)) continue;
+			if (!flux_uia_intree(info, e->node)) continue;
 			watch_refresh_inplace(w, info, e);
 		}
 	}
@@ -594,12 +594,12 @@ static void watch_prune_table(FluxUiaWatch *w, FluxUiaContext const *info, bool 
 	for (uint32_t i = 0u; i < w->table.cap; i++) {
 		WatchEntry const *e = &w->table.e [i];
 		if (e->slot_state != WATCH_OCCUPIED || e->stamp == w->pump_gen) continue;
-		if (!check_tree || !flux_uia_in_tree(info, e->node)) watch_remove_slot(&w->table, i);
+		if (!check_tree || !flux_uia_intree(info, e->node)) watch_remove_slot(&w->table, i);
 	}
 }
 
 static void watch_raise_item(FluxUiaContext const *info, WatchChange const *c, int event_id) {
-	FluxUia *p = c->sub < 0 ? flux_uia_alloc(info, c->node) : flux_uia_alloc_sub(info, c->node, c->sub);
+	FluxUia *p = c->sub < 0 ? flux_uia_alloc(info, c->node) : flux_uia_allocsub(info, c->node, c->sub);
 	if (!p) return;
 	UiaRaiseAutomationEvent(watch_simple(p), event_id);
 	flux_uia_release(p);
@@ -680,7 +680,7 @@ static void watch_raise_notification(IRawElementProviderSimple *provider, FluxUi
 
 static void watch_raise_note(FluxUiaContext const *info, FluxUiaNote const *n) {
 	if (!xent_node_valid(info->ctx, n->node)) return;
-	FluxUia *p = n->sub < 0 ? flux_uia_alloc(info, n->node) : flux_uia_alloc_sub(info, n->node, n->sub);
+	FluxUia *p = n->sub < 0 ? flux_uia_alloc(info, n->node) : flux_uia_allocsub(info, n->node, n->sub);
 	if (!p) return;
 	if (n->event < 0) {
 		VARIANT o = {.vt = VT_R8}, v = {.vt = VT_R8};
@@ -702,10 +702,10 @@ static void watch_notes(FluxUiaContext const *info, bool listening) {
 static void watch_drain_semantics(FluxUiaContext const *info, bool forward) {
 	XentNodeId sem_buf [256];
 	for (;;) {
-		uint32_t n = xent_sem_drain_dirty(info->ctx, sem_buf, 256u);
+		uint32_t n = xent_sem_drain(info->ctx, sem_buf, 256u);
 		if (forward)
 			for (uint32_t i = 0u; i < n; i++)
-				flux_uia_mark_dirty(info->store, sem_buf [i], FLUX_UIA_DIRTY_PROPS | FLUX_UIA_DIRTY_PATTERN);
+				flux_uia_markdirty(info->store, sem_buf [i], FLUX_UIA_DIRTY_PROPS | FLUX_UIA_DIRTY_PATTERN);
 		if (n < 256u) break;
 	}
 }
@@ -717,9 +717,9 @@ static void watch_reset(FluxUiaWatch *w) {
 	w->primed          = false;
 }
 
-FluxUiaWatch *flux_uia_watch_create(void) { return ( FluxUiaWatch * ) calloc(1, sizeof(FluxUiaWatch)); }
+FluxUiaWatch *flux_uiawatch_create(void) { return ( FluxUiaWatch * ) calloc(1, sizeof(FluxUiaWatch)); }
 
-void          flux_uia_watch_destroy(FluxUiaWatch *w) {
+void          flux_uiawatch_destroy(FluxUiaWatch *w) {
 	if (!w) return;
 	free(w->table.e);
 	free(w->changes);
@@ -728,7 +728,7 @@ void          flux_uia_watch_destroy(FluxUiaWatch *w) {
 	free(w);
 }
 
-void flux_uia_watch_flush(FluxUiaContext const *info) {
+void flux_uiawatch_flush(FluxUiaContext const *info) {
 	if (!info || !info->ctx || !info->store) return;
 	watch_notes(info, UiaClientsAreListening());
 }
@@ -751,7 +751,7 @@ static void watch_pump_dirty(FluxUiaWatch *w, FluxUiaContext const *info, uint32
 }
 
 static void watch_prime_tree(FluxUiaWatch *w, FluxUiaContext const *info) {
-	flux_uia_clear_dirty(info->store);
+	flux_uia_cleardirty(info->store);
 	watch_drain_semantics(info, false);
 	w->pump_gen++;
 	watch_walk_tree(w, info, info->root, -1, XENT_NODE_INVALID, false);
@@ -763,7 +763,7 @@ static bool watch_ensure_ready(FluxUiaWatch *w, FluxUiaContext const *info) {
 	watch_notes(info, listening);
 	if (!listening) {
 		if (w->primed) watch_reset(w);
-		flux_uia_clear_dirty(info->store);
+		flux_uia_cleardirty(info->store);
 		watch_drain_semantics(info, false);
 		return false;
 	}
@@ -774,12 +774,12 @@ static bool watch_ensure_ready(FluxUiaWatch *w, FluxUiaContext const *info) {
 	return true;
 }
 
-void flux_uia_watch_pump(FluxUiaWatch *w, FluxUiaContext const *info) {
+void flux_uiawatch_pump(FluxUiaWatch *w, FluxUiaContext const *info) {
 	if (!w || !info || !info->ctx || info->root == XENT_NODE_INVALID) return;
 	if (!watch_ensure_ready(w, info)) return;
 	watch_drain_semantics(info, true);
 	bool     all    = false;
-	uint32_t ndirty = flux_uia_drain_dirty(info->store, &w->dirty_buf, &w->dirty_cap, &all);
+	uint32_t ndirty = flux_uia_draindirty(info->store, &w->dirty_buf, &w->dirty_cap, &all);
 	if (!all && ndirty == 0u) return;
 	w->pump_gen++;
 	w->nsel_containers = 0u;

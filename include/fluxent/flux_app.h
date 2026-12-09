@@ -65,6 +65,15 @@ XentNodeId              flux_app_overlay(FluxApp *app);
 
 void                    flux_app_redraw(FluxApp *app);
 
+/** Switches the app theme immediately. Returns true if the mode or effective light/dark state changed. */
+bool                    flux_app_settheme(FluxApp *app, FluxThemeMode mode);
+
+/**
+ * Switches the app theme with a circular ripple transition expanding from `origin` (client DIPs).
+ * When `origin` is NULL, expands from the last pointer position (or window center if none).
+ */
+bool                    flux_app_setthemeripple(FluxApp *app, FluxThemeMode mode, FluxPoint const *origin);
+
 /** Borrows `ctx` until this callback is replaced or the app is destroyed. */
 void                    flux_app_onframe(FluxApp *app, void (*cb)(void *ctx), void *ctx);
 

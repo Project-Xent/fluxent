@@ -739,6 +739,11 @@ static void msg_backdrop(Model *m, XtkMsg msg) {
 	m->backdrop = msg.i;
 }
 
+static void msg_theme(Model *m, XtkMsg msg) {
+	if (msg.i < 0 || msg.i > 2) return;
+	m->theme_mode = msg.i;
+}
+
 static void msg_rtl(Model *m, XtkMsg msg) { m->rtl = msg.b; }
 
 static void msg_nav_style(Model *m, XtkMsg msg) { m->nav_style = msg.i > 0 || msg.b; }
@@ -914,6 +919,7 @@ static GalleryMsgFn const k_msg_fn [] = {
   [MSG_DD_TEXT]              = msg_dd_drop,
   [MSG_DD_DONE]              = msg_dd_done,
   [MSG_BACKDROP]             = msg_backdrop,
+  [MSG_THEME]                = msg_theme,
   [MSG_RTL]                  = msg_rtl,
   [MSG_NAV_STYLE]            = msg_nav_style,
   [MSG_NAV_DEMO]             = msg_nav_demo,

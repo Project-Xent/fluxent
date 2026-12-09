@@ -32,6 +32,7 @@
 #include "render/flux_lift.h"
 #include "motion/flux_motion_internal.h"
 #include "fluxent/flux_motion.h"
+#include "theme/flux_theme_ripple.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -70,6 +71,10 @@ struct FluxApp {
 	FluxTooltip             *auto_tooltip;
 	bool                     auto_tip_open;
 	bool                     motion_was_active;
+	FluxThemeRipple          theme_ripple;
+	float                    last_pointer_x;
+	float                    last_pointer_y;
+	bool                     has_last_pointer;
 
 	FluxDManip              *dmanip;
 
@@ -394,7 +399,9 @@ static void app_render_composition(FluxApp *app, FluxGfx *gfx, FluxDpi dpi) {
 	app_sync_tooltip_theme(app, &rc);
 	if (app->auto_tooltip) app_sync_auto_tooltip(app);
 
-	flux_compose_renderframe(app->compose, app_ctx(app), app_store(app), app_root(app), &rc, app_clear_color(app));
+	flux_compose_renderframe(
+	  app->compose, app_ctx(app), app_store(app), app_root(app), &rc, app_clear_color(app), &app->theme_ripple
+	);
 
 	if (anims_active) flux_app_redraw(app);
 	if (next_redraw > 0.0) flux_window_redrawafter(app->window, next_redraw);
@@ -441,13 +448,15 @@ static void app_render_classic(FluxApp *app, FluxGfx *gfx, FluxDpi dpi) {
 	app_sync_tooltip_theme(app, &rc);
 	if (app->auto_tooltip) app_sync_auto_tooltip(app);
 
-	FluxSize  dips     = app_client_dips(app, dpi);
-	float     scale    = app_dpi_scale(dpi);
-	uint64_t  env_hash = app_env_hash(app, dpi, &rc, dips);
-	FluxColor clear    = app_clear_color(app);
-	FluxRect  dirty    = {0};
-	bool      partial
-	  = flux_gfx_haspresented(gfx) && flux_engine_dirtyrect(app->engine, env_hash, dips.w, dips.h, true, &dirty);
+	FluxSize  dips          = app_client_dips(app, dpi);
+	float     scale         = app_dpi_scale(dpi);
+	uint64_t  env_hash      = app_env_hash(app, dpi, &rc, dips);
+	FluxColor clear         = app_clear_color(app);
+	FluxRect  dirty         = {0};
+	bool      ripple_active = flux_themeripple_active(&app->theme_ripple);
+	bool      partial       = !ripple_active
+	                       && flux_gfx_haspresented(gfx)
+	                       && flux_engine_dirtyrect(app->engine, env_hash, dips.w, dips.h, true, &dirty);
 
 	flux_gfx_begin(gfx);
 	if (app->xtk_backend) flux_xtk_setrc(app->xtk_backend, &rc);
@@ -471,6 +480,11 @@ static void app_render_classic(FluxApp *app, FluxGfx *gfx, FluxDpi dpi) {
 		flux_gfx_clear(gfx, clear);
 		flux_engine_execute(app->engine, &rc);
 		flux_accesskeys_paint(&app->input->access_keys, &info, app->input, &rc);
+		if (ripple_active
+		    && flux_themeripple_paint(
+			  &app->theme_ripple, rc.d2d, app->shared_brush, dips.w, dips.h, rc.now, rc.animations_enabled
+			))
+			anims_active = true;
 		flux_gfx_end(gfx);
 		flux_gfx_present(gfx, kFluxAppPresentUseVsync);
 	}
@@ -643,6 +657,11 @@ static void app_pointer(void *ctx, FluxPointerEvent const *ev) {
 	FluxApp *app = ( FluxApp * ) ctx;
 	if (!app || !app->input || app_root(app) == XENT_NODE_INVALID || !ev) return;
 
+	if (ev->kind == FLUX_POINTER_DOWN || ev->kind == FLUX_POINTER_UP || ev->kind == FLUX_POINTER_MOVE) {
+		app->last_pointer_x   = ev->x;
+		app->last_pointer_y   = ev->y;
+		app->has_last_pointer = true;
+	}
 	if (ev->kind == FLUX_POINTER_DOWN) app_cancel_access_keys(app);
 	bool const is_touch = (ev->device == FLUX_POINTER_TOUCH);
 	if (app_pointer_route(app, ev, is_touch)) flux_app_redraw(app);
@@ -651,6 +670,7 @@ static void app_pointer(void *ctx, FluxPointerEvent const *ev) {
 static void app_setting_changed(void *ctx) {
 	FluxApp *app = ( FluxApp * ) ctx;
 	if (!app) return;
+	flux_themeripple_reset(&app->theme_ripple);
 	if (app->theme) {
 		FluxThemeMode mode = flux_theme_mode(app->theme);
 		flux_theme_setmode(app->theme, mode);
@@ -964,6 +984,7 @@ static void app_release_shared_brush(FluxApp *app) {
 }
 
 static void app_destroy_render_state(FluxApp *app) {
+	flux_themeripple_reset(&app->theme_ripple);
 	if (app->compose) flux_compose_renderdestroy(app->compose);
 	app->compose = NULL;
 	app_release_shared_brush(app);
@@ -1033,6 +1054,48 @@ XentNodeId   flux_app_overlay(FluxApp *app) { return app ? flux_scene_overlay(ap
 void         flux_app_redraw(FluxApp *app) {
 	if (!app || !app->window) return;
 	flux_window_redraw(app->window);
+}
+
+bool flux_app_settheme(FluxApp *app, FluxThemeMode mode) {
+	if (!app || !app->theme) return false;
+	FluxThemeMode prev_mode = flux_theme_mode(app->theme);
+	bool          was_dark  = app_mode_dark(prev_mode);
+	bool          next_dark = app_mode_dark(mode);
+	if (prev_mode == mode && was_dark == next_dark) return false;
+
+	flux_themeripple_reset(&app->theme_ripple);
+	flux_theme_setmode(app->theme, mode);
+	if (app->window) flux_window_setdark(app->window, next_dark);
+	if (app->engine) flux_engine_invalidatefull(app->engine);
+	flux_app_redraw(app);
+	return true;
+}
+
+bool flux_app_setthemeripple(FluxApp *app, FluxThemeMode mode, FluxPoint const *origin) {
+	if (!app || !app->theme) return false;
+	FluxThemeMode prev_mode = flux_theme_mode(app->theme);
+	bool          was_dark  = app_mode_dark(prev_mode);
+	bool          next_dark = app_mode_dark(mode);
+	if (prev_mode == mode && was_dark == next_dark) return false;
+
+	bool anim_en = flux_theme_animated(app->theme);
+	if (anim_en && was_dark != next_dark && app->window) {
+		FluxDpi                dpi  = flux_window_dpi(app->window);
+		FluxSize               dips = app_client_dips(app, dpi);
+		float                  ox = origin ? origin->x : (app->has_last_pointer ? app->last_pointer_x : dips.w * 0.5f);
+		float                  oy = origin ? origin->y : (app->has_last_pointer ? app->last_pointer_y : dips.h * 0.5f);
+		FluxThemeColors const *cols = flux_theme_colors(app->theme);
+		FluxColor              acc  = cols ? cols->accent_default : flux_color_rgb(0, 120, 215);
+		double                 now  = flux_perf_seconds(flux_perf_now());
+		flux_themeripple_start(&app->theme_ripple, flux_window_hwnd(app->window), dips, ox, oy, next_dark, acc, now);
+	}
+	else { flux_themeripple_reset(&app->theme_ripple); }
+
+	flux_theme_setmode(app->theme, mode);
+	if (app->window) flux_window_setdark(app->window, next_dark);
+	if (app->engine) flux_engine_invalidatefull(app->engine);
+	flux_app_redraw(app);
+	return true;
 }
 
 void flux_app_onframe(FluxApp *app, void (*cb)(void *ctx), void *ctx) {

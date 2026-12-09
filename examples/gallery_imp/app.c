@@ -90,9 +90,10 @@ static void clear_control_search(GalleryApp *g) {
 static void apply_pending_message(GalleryApp *g, XtkMsg msg) {
 	gallery_model_update(&g->model, msg);
 	switch (msg.tag) {
-	case MSG_BACKDROP             : gallery_backdrop_apply(flux_app_window(g->flux), g->model.backdrop); break;
-	case MSG_RTL                  : apply_flow(g); break;
-	case MSG_CONTROL_SEARCH_TEXT  : sync_control_search(g); break;
+	case MSG_BACKDROP            : gallery_backdrop_apply(flux_app_window(g->flux), g->model.backdrop); break;
+	case MSG_THEME               : flux_app_setthemeripple(g->flux, ( FluxThemeMode ) g->model.theme_mode, NULL); break;
+	case MSG_RTL                 : apply_flow(g); break;
+	case MSG_CONTROL_SEARCH_TEXT : sync_control_search(g); break;
 	case MSG_CONTROL_SEARCH_QUERY : clear_control_search(g); break;
 	case MSG_NAV_STYLE :
 		xtk_nav_setdisplay(

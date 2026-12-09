@@ -7,15 +7,26 @@ static XtkNodeRef section(PageBuild *b, XtkNodeRef parent, char const *title, ch
 	return card;
 }
 
-bool page_settings_build(PageBuild *b) {
+static char const *const kThemeNames [] = {"System", "Light", "Dark"};
+
+bool                     page_settings_build(PageBuild *b) {
 	XtkNodeRef parent = xtk_ref_local(b->content);
 	page_header(b, parent, "Settings", "About this gallery and its environment.");
-	section(
+	XtkNodeRef theme = section(
 	  b, parent, "App theme",
 	  gallery_fmt(
-		b->app, "Following the system theme: %s (set at startup).", flux_theme_systemdark() ? "Dark" : "Light"
+		b->app, "Switch between Light, Dark, and System themes with a circular ripple transition (system: %s).",
+		flux_theme_systemdark() ? "Dark" : "Light"
 	  )
 	);
+	XtkLocalId theme_row = ui_row(b->txn, theme, 8.0f, false);
+	for (int i = 0; i < 3; i++) {
+		XtkLocalId btn = ui_button(
+		  b->txn, xtk_ref_local(theme_row), kThemeNames [i], NULL,
+		  b->app->model.theme_mode == i ? XTK_BUTTON_ACCENT : XTK_BUTTON_STANDARD
+		);
+		xtk_button_oninvoke(b->txn, xtk_ref_local(btn), page_post, page_bind_i(b, MSG_THEME, i));
+	}
 	XtkNodeRef flow
 	  = section(b, parent, "Layout direction", "Mirrors the whole window, as an Arabic or Hebrew UI would.");
 	page_checkbox(b, flow, "Right to left", b->app->model.rtl, MSG_RTL);

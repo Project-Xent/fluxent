@@ -198,6 +198,7 @@ enum
 	MSG_DD_TEXT,
 	MSG_DD_DONE,
 	MSG_BACKDROP,
+	MSG_THEME,
 	MSG_RTL,
 	MSG_NAV_STYLE,
 	MSG_NAV_DEMO,
@@ -234,6 +235,7 @@ typedef struct Model {
 	int         page;
 	char        control_query [128];
 	int         backdrop;
+	int         theme_mode;
 	bool        rtl;
 	int         nav_style;
 	int         clicks;

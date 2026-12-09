@@ -7,12 +7,14 @@
 
 #include <windows.h>
 
+static FluxApp    *g_app;
 static FluxWindow *g_window;
 
 void               gallery_decl_update(void *model, XtkMsg msg) {
 	Model *m = ( Model * ) model;
 	gallery_model_update(m, msg);
 	if (msg.tag == MSG_BACKDROP) gallery_backdrop_apply(g_window, m->backdrop);
+	if (msg.tag == MSG_THEME && g_app) flux_app_setthemeripple(g_app, ( FluxThemeMode ) m->theme_mode, NULL);
 	if (msg.tag == MSG_MOTION_REDUCED) flux_anim_override(m->motion_reduced_override);
 }
 
@@ -160,7 +162,10 @@ XtkEl *gallery_decl_view(XtkUi *ui, void *model) {
 }
 
 #ifdef GALLERY_HOT_MODULE
-static void gallery_load(void *app) { g_window = flux_app_window(( FluxApp * ) app); }
+static void gallery_load(void *app) {
+	g_app    = ( FluxApp * ) app;
+	g_window = flux_app_window(g_app);
+}
 
 XTK_HOT_EXPORT_MODULE(
   Model, GALLERY_MODEL_VERSION, 0u, .update = gallery_decl_update, .view = gallery_decl_view, .on_load = gallery_load
@@ -168,6 +173,7 @@ XTK_HOT_EXPORT_MODULE(
 #else
 static void gallery_on_start(FluxApp *app, void *user) {
 	( void ) user;
+	g_app    = app;
 	g_window = flux_app_window(app);
 }
 

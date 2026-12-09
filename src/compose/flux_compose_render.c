@@ -14,6 +14,7 @@
 #include "render/flux_engine.h"
 #include "fluxent/flux_node_store.h"
 #include "render/flux_render_internal.h"
+#include "theme/flux_theme_ripple.h"
 
 #include <cwinrt/cast.h>
 #include <cd2d.h>
@@ -346,7 +347,8 @@ static uint64_t compose_env_hash(int w, int h, float scale, FluxRenderCtx const 
 }
 
 static void frame_paint(
-  FluxComposeRender *r, XentCtx *ctx, XentNodeId root, FluxRenderCtx const *rc_tmpl, float scale, FluxColor clear
+  FluxComposeRender *r, XentCtx *ctx, XentNodeId root, FluxRenderCtx const *rc_tmpl, float scale, FluxColor clear,
+  FluxThemeRipple *ripple
 ) {
 	XentRect rect = {0};
 	xent_layout_rect(ctx, root, &rect);
@@ -355,9 +357,10 @@ static void frame_paint(
 	if (w < 1 || h < 1 || !frame_ensure(r, w, h)) return;
 
 	flux_engine_collect(r->engine, ctx, root);
-	uint64_t env_hash  = compose_env_hash(w, h, scale, rc_tmpl, clear);
-	FluxRect dirty_dip = {0};
-	bool     partial   = flux_engine_dirtyrect(r->engine, env_hash, rect.w, rect.h, false, &dirty_dip);
+	uint64_t env_hash      = compose_env_hash(w, h, scale, rc_tmpl, clear);
+	FluxRect dirty_dip     = {0};
+	bool     ripple_active = flux_themeripple_active(ripple);
+	bool     partial = !ripple_active && flux_engine_dirtyrect(r->engine, env_hash, rect.w, rect.h, false, &dirty_dip);
 	if (partial && (dirty_dip.w <= 0.0f || dirty_dip.h <= 0.0f)) {
 		flux_engine_finishframe(r->engine, env_hash);
 		return;
@@ -401,6 +404,10 @@ static void frame_paint(
 	rc.brush          = r->frame_brush;
 	FluxRect clip_dip = {clip.left, clip.top, clip.right - clip.left, clip.bottom - clip.top};
 	flux_engine_executeclipped(r->engine, &rc, full_surface ? NULL : &clip_dip);
+	if (ripple_active
+	    && flux_themeripple_paint(ripple, dc, r->frame_brush, rect.w, rect.h, rc.now, rc.animations_enabled)
+	    && rc.animations_active)
+		*rc.animations_active = true;
 	flux_engine_finishframe(r->engine, env_hash);
 
 	ID2D1RenderTarget_PopAxisAlignedClip(rt);
@@ -408,7 +415,8 @@ static void frame_paint(
 }
 
 void flux_compose_renderframe(
-  FluxComposeRender *r, XentCtx *ctx, FluxStore *store, XentNodeId root, FluxRenderCtx const *rc_tmpl, FluxColor clear
+  FluxComposeRender *r, XentCtx *ctx, FluxStore *store, XentNodeId root, FluxRenderCtx const *rc_tmpl, FluxColor clear,
+  FluxThemeRipple *ripple
 ) {
 	if (!r || !ctx || !rc_tmpl || root == XENT_NODE_INVALID) return;
 
@@ -418,5 +426,5 @@ void flux_compose_renderframe(
 	r->generation++;
 	compose_walk(r, ctx, store, root, scale, rc_tmpl);
 	content_sweep(r);
-	frame_paint(r, ctx, root, rc_tmpl, scale, clear);
+	frame_paint(r, ctx, root, rc_tmpl, scale, clear, ripple);
 }

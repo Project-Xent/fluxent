@@ -6,6 +6,7 @@
 
 typedef struct FluxRenderCtx     FluxRenderCtx;
 typedef struct FluxEngine        FluxEngine;
+typedef struct FluxThemeRipple   FluxThemeRipple;
 
 typedef struct FluxComposeRender FluxComposeRender;
 
@@ -15,7 +16,8 @@ flux_compose_rendercreate(FluxCompositor *c, WUC_CompositionGraphicsDevice *gdev
 void flux_compose_renderdestroy(FluxComposeRender *r);
 
 void flux_compose_renderframe(
-  FluxComposeRender *r, XentCtx *ctx, FluxStore *store, XentNodeId root, FluxRenderCtx const *rc_tmpl, FluxColor clear
+  FluxComposeRender *r, XentCtx *ctx, FluxStore *store, XentNodeId root, FluxRenderCtx const *rc_tmpl, FluxColor clear,
+  FluxThemeRipple *ripple
 );
 
 bool flux_compose_redirectscroll(FluxComposeRender *r, XentNodeId node, uint32_t pointer_id);

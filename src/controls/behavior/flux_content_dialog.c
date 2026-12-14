@@ -348,8 +348,7 @@ XentNodeId flux_dialog_init(FluxContentDialogDesc const *info) {
 	if (!info || !info->ctx || !info->store) return XENT_NODE_INVALID;
 	XentNodeId root = flux_factory_createnode(info->ctx, info->store, XENT_NODE_INVALID, FLUX_CONTROL_CONTENT_DIALOG);
 	if (root == XENT_NODE_INVALID) return XENT_NODE_INVALID;
-	FluxNodeRec *nd = flux_store_find(info->store, root);
-	if (!nd) return root;
+	if (!flux_store_find(info->store, root)) return root;
 	FluxDialogRuntime *rt = dialog_create_runtime(info, root);
 	if (!rt) return root;
 	xent_setcollapsed(info->ctx, root, true);
@@ -357,6 +356,9 @@ XentNodeId flux_dialog_init(FluxContentDialogDesc const *info) {
 	rt->content = flux_factory_createnode(info->ctx, info->store, rt->layer, FLUX_CONTROL_CONTAINER);
 	dialog_build_card(rt);
 
+	/* Creating the layer and card can rehash the store and move every record: look the root up again. */
+	FluxNodeRec *nd = flux_store_find(info->store, root);
+	if (!nd) return root;
 	nd->component_data         = rt;
 	nd->destroy_component_data = dialog_destroy;
 

@@ -597,6 +597,8 @@ XentNodeId flux_tree_init(FluxTreeViewDesc const *info) {
 	d->on_select               = info->on_select;
 	d->select_ctx              = info->select_ctx;
 
+	/* Creating child nodes above can rehash the store and move every record: look it up again. */
+	nd                         = flux_store_find(info->store, root);
 	nd->component_data         = d;
 	nd->destroy_component_data = tree_destroy;
 

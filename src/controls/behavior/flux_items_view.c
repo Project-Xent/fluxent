@@ -84,6 +84,8 @@ XentNodeId flux_itemsview_init(FluxItemsViewDesc const *info) {
 	d->layout                  = info->layout;
 	d->item_spacing            = info->item_spacing;
 
+	/* Creating child nodes above can rehash the store and move every record: look it up again. */
+	nd                         = flux_store_find(info->store, root);
 	nd->component_data         = d;
 	nd->destroy_component_data = items_view_data_destroy;
 

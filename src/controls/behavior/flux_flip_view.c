@@ -353,6 +353,8 @@ XentNodeId flux_flip_init(FluxFlipViewDesc const *info) {
 	fv->on_select                    = info->on_select;
 	fv->on_select_ctx                = info->userdata;
 
+	/* Creating child nodes above can rehash the store and move every record: look it up again. */
+	nd                               = flux_store_find(info->store, root);
 	nd->component_data               = fv;
 	nd->destroy_component_data       = free;
 	nd->clips_children               = true;

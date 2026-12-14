@@ -136,6 +136,8 @@ XentNodeId flux_menubar_init(FluxMenuBarDesc const *info) {
 		return flux_factory_failnode(info->ctx, info->store, node);
 	}
 
+	/* Creating child nodes above can rehash the store and move every record: look it up again. */
+	nd                         = flux_store_find(info->store, node);
 	nd->component_data         = d;
 	nd->destroy_component_data = menu_bar_destroy;
 

@@ -457,6 +457,8 @@ XentNodeId flux_list_init(FluxListViewDesc const *info) {
 	ld->on_select              = info->on_select;
 	ld->on_select_ctx          = info->userdata;
 
+	/* Creating child nodes above can rehash the store and move every record: look it up again. */
+	nd                         = flux_store_find(info->store, root);
 	nd->component_data         = ld;
 	nd->destroy_component_data = list_view_data_destroy;
 	if (info->realize_events) flux_list_emitrealize(ld);

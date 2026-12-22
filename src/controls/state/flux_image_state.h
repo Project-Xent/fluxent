@@ -6,8 +6,6 @@
 
 #include <stdint.h>
 
-struct FluxImage;
-
 typedef XtkImageStretch FluxImageStretch;
 
 #define FLUX_IMAGE_NONE            XTK_IMAGE_NONE
@@ -16,15 +14,14 @@ typedef XtkImageStretch FluxImageStretch;
 #define FLUX_IMAGE_UNIFORM_TO_FILL XTK_IMAGE_UNIFORM_TO_FILL
 
 typedef struct FluxImageState {
-	char const       *source;
-	FluxImageStretch  stretch;
-	XentInsets        nine;
-	struct FluxImage *image;
-	uint32_t          frame;
-	float             seen_w;
-	float             seen_h;
-	double            start;
-	uint8_t           reported;
+	char const      *source;
+	FluxImageStretch stretch;
+	XentInsets       nine;
+	uint32_t         frame;
+	float            seen_w;
+	float            seen_h;
+	double           start;
+	uint8_t          reported;
 } FluxImageState;
 
 #endif

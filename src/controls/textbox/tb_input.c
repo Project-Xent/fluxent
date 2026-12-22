@@ -55,15 +55,48 @@ static bool tb_show_trailing_button(
 	return allow_readonly || !tb->base.readonly;
 }
 
+static bool password_peek_blocked(void) {
+	static HKEY const roots [2] = {HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER};
+	static int        blocked   = -1;
+	if (blocked >= 0) return blocked != 0;
+	blocked = 0;
+	for (int r = 0; r < 2; r++) {
+		HKEY key = NULL;
+		if (RegOpenKeyExW(roots [r], L"SOFTWARE\\Policies\\Microsoft\\Windows\\CredUI", 0, KEY_READ, &key)
+		    != ERROR_SUCCESS)
+			continue;
+		DWORD value = 0, size = sizeof(value);
+		if (RegGetValueW(key, NULL, L"DisablePasswordReveal", RRF_RT_REG_DWORD, NULL, &value, &size) == ERROR_SUCCESS)
+			blocked = value != 0;
+		RegCloseKey(key);
+		break;
+	}
+	return blocked != 0;
+}
+
+bool flux_password_canpeek(XentCtx *ctx, FluxStore *store, XentNodeId node) {
+	FluxNodeRec const *nd = flux_store_find(store, node);
+	if (!nd || nd->component_type != FLUX_CONTROL_PASSWORD_BOX || !nd->component_data || !nd->state.focused)
+		return false;
+	FluxTextBoxState const *tb   = ( FluxTextBoxState const * ) nd->component_data;
+	XentRect                rect = {0};
+	xent_layout_rect(ctx, node, &rect);
+	float font = tb->font_size > 0.0f ? tb->font_size : FLUX_FONT_SIZE_DEFAULT;
+	return tb->reveal == FLUX_REVEAL_PEEK
+	    && tb->enabled
+	    && tb->typed_from_empty
+	    && rect.w > font * 5.0f
+	    && !password_peek_blocked();
+}
+
 static float tb_reserved_trailing_w(FluxTextBoxInputState const *tb, FluxControlType ct, FluxNodeRec const *nd) {
 	if (tb->base.combo_editor) return FLUX_COMBO_EDITOR_RESERVE;
 	bool show_clear  = tb_show_trailing_button(tb, ct, nd, false);
-	bool show_reveal = tb_show_trailing_button(tb, ct, nd, true);
+	bool show_reveal = flux_password_canpeek(tb->ctx, tb->store, tb->node);
 
 	if (ct == FLUX_CONTROL_NUMBER_BOX)
-		return (tb->nb->spin_placement == 2 ? FLUX_NUMBER_BOX_SPIN_W : 0.0f)
-		     + (show_clear ? FLUX_NUMBER_BOX_DELETE_BTN_W : 0.0f);
-	if (ct == FLUX_CONTROL_PASSWORD_BOX && show_reveal) return FLUX_PASSWORD_REVEAL_BTN_W;
+		return nb_trailing_w(tb->nb) + (show_clear ? FLUX_NUMBER_BOX_DELETE_BTN_W : 0.0f);
+	if (show_reveal) return FLUX_PASSWORD_REVEAL_BTN_W;
 	if (ct != FLUX_CONTROL_TEXT_INPUT) return 0.0f;
 	return tb->base.query_reserve + (show_clear ? tb_clear_button_width(tb->base.suggest_editor) : 0.0f);
 }
@@ -86,21 +119,6 @@ static void tb_set_cursor(FluxTextBoxInputState *tb, uint32_t pos, bool extend_s
 	}
 	tb->base.selection_start = pos;
 	tb->base.selection_end   = pos;
-}
-
-static void tb_enter_number_step(FluxTextBoxInputState *tb, double change) {
-	tb->nb->stepping         = true;
-	tb->base.readonly        = true;
-	tb->base.selection_start = 0;
-	tb->base.selection_end   = 0;
-	tb->base.cursor_position = 0;
-	nb_step_value(tb, change);
-}
-
-static void tb_leave_number_step(FluxTextBoxInputState *tb) {
-	if (!nb_is_number_box(tb) || !tb->nb->stepping) return;
-	tb->nb->stepping  = false;
-	tb->base.readonly = false;
 }
 
 static void tb_move_horizontal(FluxTextBoxInputState *tb, bool forward, bool ctrl, bool shift) {
@@ -190,6 +208,12 @@ static float tb_page_step(FluxTextBoxInputState *tb) {
 	return page > 0.0f ? page : 0.0f;
 }
 
+static bool tb_move_page(FluxTextBoxInputState *tb, bool down, bool shift) {
+	uint32_t from = tb->base.cursor_position;
+	tb_move_vertical(tb, down, tb_page_step(tb), shift);
+	return tb->base.cursor_position != from;
+}
+
 static void tb_delete_selection_or_cursor(FluxTextBoxInputState *tb, bool backward) {
 	if (tb_has_selection(tb)) {
 		tb_delete_selection(tb);
@@ -220,20 +244,19 @@ static void tb_delete_key(FluxTextBoxInputState *tb, bool backward) {
 static bool tb_handle_number_key(FluxTextBoxInputState *tb, FluxKey key) {
 	if (!nb_is_number_box(tb)) return false;
 	switch (key) {
-	case FLUX_KEY_UP        : tb_enter_number_step(tb, tb->nb->small_change); return true;
-	case FLUX_KEY_DOWN      : tb_enter_number_step(tb, -tb->nb->small_change); return true;
-	case FLUX_KEY_PAGE_UP   : tb_enter_number_step(tb, tb->nb->large_change); return true;
-	case FLUX_KEY_PAGE_DOWN : tb_enter_number_step(tb, -tb->nb->large_change); return true;
-	case FLUX_KEY_ENTER :
-		tb_leave_number_step(tb);
-		nb_validate_input(tb);
-		return true;
-	case FLUX_KEY_ESCAPE :
-		tb_leave_number_step(tb);
-		nb_update_text_to_value(tb);
-		return true;
-	default : return false;
+	case FLUX_KEY_UP        : nb_step_value(tb, tb->nb->small_change); return true;
+	case FLUX_KEY_DOWN      : nb_step_value(tb, -tb->nb->small_change); return true;
+	case FLUX_KEY_PAGE_UP   : nb_step_value(tb, tb->nb->large_change); return true;
+	case FLUX_KEY_PAGE_DOWN : nb_step_value(tb, -tb->nb->large_change); return true;
+	default                 : return false;
 	}
+}
+
+static bool tb_handle_number_keyup(FluxTextBoxInputState *tb, FluxKey key) {
+	if (!nb_is_number_box(tb) || (key != FLUX_KEY_ENTER && key != FLUX_KEY_ESCAPE)) return false;
+	if (key == FLUX_KEY_ENTER) nb_validate_input(tb);
+	else nb_update_text_to_value(tb);
+	return true;
 }
 
 static void tb_cut_selection(FluxTextBoxInputState *tb) {
@@ -245,19 +268,6 @@ static void tb_cut_selection(FluxTextBoxInputState *tb) {
 	tb_update_scroll(tb);
 	tb_update_ime_position(tb);
 	tb_notify_change(tb);
-}
-
-static bool tb_insert_would_fit(FluxTextBoxInputState *tb, int u8len) {
-	if (tb->base.max_length == 0) return true;
-	uint32_t after_len = tb->buf_len + ( uint32_t ) u8len;
-	if (tb_has_selection(tb)) {
-		uint32_t s
-		  = tb->base.selection_start < tb->base.selection_end ? tb->base.selection_start : tb->base.selection_end;
-		uint32_t e
-		  = tb->base.selection_start > tb->base.selection_end ? tb->base.selection_start : tb->base.selection_end;
-		after_len -= (e - s);
-	}
-	return after_len <= tb->base.max_length;
 }
 
 static void tb_prepare_typing_undo(FluxTextBoxInputState *tb, wchar_t ch) {
@@ -272,19 +282,16 @@ static void tb_prepare_typing_undo(FluxTextBoxInputState *tb, wchar_t ch) {
 	tb->last_op_was_typing = true;
 }
 
-static bool tb_use_password_mask(FluxTextBoxInputState *tb, FluxControlType ct) {
-	return ct == FLUX_CONTROL_PASSWORD_BOX && tb->buf_len > 0 && !xent_sem_checked(tb->ctx, tb->node);
-}
-
 static char const *tb_password_mask_text(FluxTextBoxInputState *tb, char stack [TB_MASK_STACK_BYTES], char **heap) {
 	*heap = NULL;
-	if (tb->buf_len > (UINT32_MAX - 1u) / 3u) return "";
-	size_t bytes = ( size_t ) tb->buf_len * 3u + 1u;
-	char  *dst   = bytes <= TB_MASK_STACK_BYTES ? stack : ( char * ) malloc(bytes);
+	if (tb->buf_len > (UINT32_MAX - 1u) / 4u) return "";
+	PbGlyph g     = pb_glyph(tb->base.mask_char);
+	size_t  bytes = ( size_t ) tb->buf_len * g.n + 1u;
+	char   *dst   = bytes <= TB_MASK_STACK_BYTES ? stack : ( char * ) malloc(bytes);
 	if (!dst) return "";
 
 	char const *content = tb_sync_content(tb);
-	pb_build_mask(content, tb->buf_len, dst, ( uint32_t ) bytes);
+	pb_build_mask(content, tb->buf_len, dst, ( uint32_t ) bytes, g);
 	if (dst != stack) *heap = dst;
 	return dst;
 }
@@ -297,7 +304,7 @@ tb_hit_test_byte_pos(FluxTextBoxInputState *tb, FluxText *tr, FluxControlType ct
 	FluxTextStyle ts       = tb_make_style(tb);
 	char const   *content  = tb_sync_content(tb);
 
-	bool          use_mask = tb_use_password_mask(tb, ct);
+	bool          use_mask = tb_password_masked(tb);
 	char          mask_buf [TB_MASK_STACK_BYTES];
 	char         *mask_heap = NULL;
 	char const   *hit_text  = content;
@@ -313,7 +320,7 @@ tb_hit_test_byte_pos(FluxTextBoxInputState *tb, FluxText *tr, FluxControlType ct
 
 	uint32_t mask_len  = ( uint32_t ) strlen(hit_text);
 	uint32_t mask_byte = flux_utf16_toutf8offset(hit_text, mask_len, ( uint32_t ) u16_pos);
-	uint32_t original  = pb_mask_offset_to_original(content, tb->buf_len, mask_byte);
+	uint32_t original  = pb_mask_offset_to_original(content, tb->buf_len, mask_byte, pb_glyph(tb->base.mask_char));
 	free(mask_heap);
 	return original;
 }
@@ -329,7 +336,6 @@ static void tb_apply_pointer_position(FluxTextBoxInputState *tb, uint32_t byte_p
 }
 
 static void tb_clear_text(FluxTextBoxInputState *tb) {
-	tb_leave_number_step(tb);
 	tb_push_undo(tb);
 	tb->last_op_was_typing = false;
 	tb_replace_text(tb, "");
@@ -343,11 +349,10 @@ static bool tb_handle_delete_button(FluxTextBoxInputState *tb, FluxControlType c
 
 	float del_w
 	  = ct == FLUX_CONTROL_NUMBER_BOX ? FLUX_NUMBER_BOX_DELETE_BTN_W : tb_clear_button_width(tb->base.suggest_editor);
-	float del_right_offset
-	  = (ct == FLUX_CONTROL_NUMBER_BOX && tb->nb->spin_placement == 2) ? FLUX_NUMBER_BOX_SPIN_W : 0.0f;
-	del_right_offset      += tb->base.query_reserve;
-	FluxNodeRec *nd        = flux_store_find(tb->store, tb->node);
-	bool         show_del  = tb->buffer && tb->buf_len > 0 && nd && nd->state.focused && !tb->base.readonly;
+	float del_right_offset  = ct == FLUX_CONTROL_NUMBER_BOX ? nb_trailing_w(tb->nb) : 0.0f;
+	del_right_offset       += tb->base.query_reserve;
+	FluxNodeRec *nd         = flux_store_find(tb->store, tb->node);
+	bool         show_del   = tb->buffer && tb->buf_len > 0 && nd && nd->state.focused && !tb->base.readonly;
 	if (!show_del) return false;
 
 	XentRect rect = {0};
@@ -358,25 +363,40 @@ static bool tb_handle_delete_button(FluxTextBoxInputState *tb, FluxControlType c
 	return true;
 }
 
+static void password_show(FluxTextBoxInputState *tb, bool plain) {
+	if ((xent_sem_checked(tb->ctx, tb->node) != 0) == plain) return;
+	xent_sem_setchecked(tb->ctx, tb->node, plain ? 1 : 0);
+	tb_scroll_to_end(tb);
+	tb_update_ime_position(tb);
+}
+
 static bool tb_handle_password_reveal(FluxTextBoxInputState *tb, FluxControlType ct, float local_x) {
-	if (ct != FLUX_CONTROL_PASSWORD_BOX) return false;
+	if (ct != FLUX_CONTROL_PASSWORD_BOX || !flux_password_canpeek(tb->ctx, tb->store, tb->node)) return false;
 
 	XentRect rect = {0};
 	xent_layout_rect(tb->ctx, tb->node, &rect);
-	FluxNodeRec *nd       = flux_store_find(tb->store, tb->node);
-	bool         show_rev = tb->buffer && tb->buf_len > 0 && nd && nd->state.focused;
-	if (!show_rev || local_x < rect.w - FLUX_PASSWORD_REVEAL_BTN_W) return false;
+	if (local_x < rect.w - FLUX_PASSWORD_REVEAL_BTN_W) return false;
 
-	xent_sem_setchecked(tb->ctx, tb->node, 1);
-	tb_update_scroll(tb);
-	tb_update_ime_position(tb);
+	tb->peeking = true;
+	password_show(tb, true);
 	return true;
 }
 
-static void tb_prepare_number_pointer(FluxTextBoxInputState *tb) {
-	if (!nb_is_number_box(tb)) return;
-	tb->nb->focus_from_click = true;
-	tb_leave_number_step(tb);
+static bool password_move_peek(FluxTextBoxInputState *tb, float x, float y) {
+	if (!tb->peeking) return false;
+	XentRect rect = {0};
+	xent_layout_rect(tb->ctx, tb->node, &rect);
+	password_show(tb, x >= rect.w - FLUX_PASSWORD_REVEAL_BTN_W && x < rect.w && y >= 0.0f && y < rect.h);
+	return true;
+}
+
+static bool password_key(FluxTextBoxInputState *tb, FluxKey key, bool down) {
+	if (key != FLUX_KEY_F8 || flux_node_type(tb->store, tb->node) != FLUX_CONTROL_PASSWORD_BOX) return false;
+	if (tb->base.reveal != FLUX_REVEAL_PEEK) return false;
+	bool show = down && flux_key_held(FLUX_KEY_ALT);
+	if (show && !flux_password_canpeek(tb->ctx, tb->store, tb->node)) return false;
+	password_show(tb, show);
+	return show;
 }
 
 void nb_finish_spin(FluxTextBoxInputState *tb) {
@@ -415,7 +435,6 @@ static bool nb_press_spin(FluxTextBoxInputState *tb, float x, float y) {
 	int direction = nb_pointer_spin(tb, x, y);
 	if (!direction) return false;
 	if (!nb_spin_enabled(tb->nb, direction > 0)) return true;
-	tb_leave_number_step(tb);
 	tb->dragging           = false;
 	tb->nb->spin_direction = direction;
 	nb_arm_spin(tb);
@@ -469,8 +488,8 @@ static bool tb_handle_vertical_key(FluxTextBoxInputState *tb, FluxKey key, bool 
 	switch (key) {
 	case FLUX_KEY_UP        : tb_move_vertical(tb, false, 0.0f, shift); return true;
 	case FLUX_KEY_DOWN      : tb_move_vertical(tb, true, 0.0f, shift); return true;
-	case FLUX_KEY_PAGE_UP   : tb_move_vertical(tb, false, tb_page_step(tb), shift); return true;
-	case FLUX_KEY_PAGE_DOWN : tb_move_vertical(tb, true, tb_page_step(tb), shift); return true;
+	case FLUX_KEY_PAGE_UP   : return tb_move_page(tb, false, shift);
+	case FLUX_KEY_PAGE_DOWN : return tb_move_page(tb, true, shift);
 	default                 : return false;
 	}
 }
@@ -508,8 +527,8 @@ static void tb_submit_if_needed(FluxTextBoxInputState *tb, FluxKey key) {
 }
 
 static bool tb_insert_newline(FluxTextBoxInputState *tb) {
-	if (!tb->base.multiline || tb->base.readonly) return false;
-	if (!tb_insert_would_fit(tb, 1)) return true;
+	if (!tb->base.accepts_return || tb->base.readonly) return false;
+	if (!tb_fits(tb, "\n", 1u)) return true;
 
 	tb_push_undo(tb);
 	tb->last_op_was_typing = false;
@@ -527,6 +546,8 @@ static bool tb_insert_newline(FluxTextBoxInputState *tb) {
 static bool tb_handle_submit_key(FluxTextBoxInputState *tb, FluxKey key) {
 	if (!tb_is_submit_key(key)) return false;
 	if (tb_handle_number_key(tb, key)) return true;
+	if (nb_is_number_box(tb)) return false;
+	if (key == FLUX_KEY_PAGE_UP || key == FLUX_KEY_PAGE_DOWN) return false;
 	if (key == FLUX_KEY_ENTER && tb_insert_newline(tb)) return true;
 	tb_submit_if_needed(tb, key);
 	return true;
@@ -560,15 +581,8 @@ static bool tb_handle_history_shortcut(FluxTextBoxInputState *tb, FluxKey key, b
 	}
 }
 
-bool tb_on_key(void *ctx, FluxKey key, bool down) {
-	if (!down) return false;
-	FluxTextBoxInputState *tb = ( FluxTextBoxInputState * ) ctx;
-	if (!tb->base.enabled) return false;
-
+static bool tb_dispatch_key(FluxTextBoxInputState *tb, FluxKey key, bool shift, bool ctrl) {
 	uint32_t old_cursor = tb->base.cursor_position;
-	bool     shift      = flux_key_held(FLUX_KEY_SHIFT);
-	bool     ctrl       = flux_key_held(FLUX_KEY_CONTROL);
-
 	if (tb_handle_history_shortcut(tb, key, ctrl)) return true;
 	if (tb_handle_navigation_key(tb, key, shift, ctrl)) {
 		if (tb->base.cursor_position != old_cursor) tb_update_ime_position(tb);
@@ -576,21 +590,31 @@ bool tb_on_key(void *ctx, FluxKey key, bool down) {
 	}
 	if (tb_handle_edit_key(tb, key)) return true;
 	if (tb_handle_submit_key(tb, key)) return true;
-	if (tb_handle_clipboard_shortcut(tb, key, ctrl)) return true;
-	return false;
+	return tb_handle_clipboard_shortcut(tb, key, ctrl);
+}
+
+bool tb_on_key(void *ctx, FluxKey key, bool down) {
+	FluxTextBoxInputState *tb = ( FluxTextBoxInputState * ) ctx;
+	if (!tb->base.enabled) return false;
+	if (password_key(tb, key, down)) return true;
+	if (!down) return tb_handle_number_keyup(tb, key);
+
+	bool handled = tb_dispatch_key(tb, key, flux_key_held(FLUX_KEY_SHIFT), flux_key_held(FLUX_KEY_CONTROL));
+	if (handled) tb_notify_selection(tb);
+	return handled;
 }
 
 void tb_on_char(void *ctx, wchar_t ch) {
 	FluxTextBoxInputState *tb = ( FluxTextBoxInputState * ) ctx;
 	if (!tb->base.enabled || tb->base.readonly) return;
 
-	tb_leave_number_step(tb);
 	if (ch < 0x20 || ch == 0x7f) return;
+	ch = tb_case_char(tb, ch);
 
 	char u8 [4];
 	int  u8len = 0;
 	if (!tb_encode_utf8(&tb->high_surrogate, ch, u8, &u8len)) return;
-	if (!tb_insert_would_fit(tb, u8len)) return;
+	if (!tb_fits(tb, u8, ( uint32_t ) u8len)) return;
 
 	tb_prepare_typing_undo(tb, ch);
 	if (tb_has_selection(tb)) tb_delete_selection(tb);
@@ -606,7 +630,7 @@ void tb_on_char(void *ctx, wchar_t ch) {
 
 void tb_on_pointer_move(void *ctx, float local_x, float local_y) {
 	FluxTextBoxInputState *tb = ( FluxTextBoxInputState * ) ctx;
-	if (nb_move_spin(tb, local_x, local_y)) return;
+	if (nb_move_spin(tb, local_x, local_y) || password_move_peek(tb, local_x, local_y)) return;
 	FluxText *tr = tb->app ? flux_app_text(tb->app) : NULL;
 	if (!tb->base.enabled || !tr) return;
 
@@ -618,6 +642,7 @@ void tb_on_pointer_move(void *ctx, float local_x, float local_y) {
 		tb_update_scroll(tb);
 		tb_update_ime_position(tb);
 	}
+	if (tb->dragging) tb_notify_selection(tb);
 }
 
 void tb_on_pointer_down(void *ctx, float local_x, float local_y, int click_count) {
@@ -632,12 +657,11 @@ void tb_on_pointer_down(void *ctx, float local_x, float local_y, int click_count
 	if (tb_handle_delete_button(tb, ct, local_x)) return;
 	if (tb_handle_password_reveal(tb, ct, local_x)) return;
 
-	tb_prepare_number_pointer(tb);
-
 	uint32_t byte_pos = tb_hit_test_byte_pos(tb, tr, ct, local_x, local_y);
 	tb_apply_click_selection(tb, byte_pos, click_count);
 
 	if (tb->base.cursor_position != old_cursor) tb_update_ime_position(tb);
+	tb_notify_selection(tb);
 }
 
 void tb_on_pointer_finish(void *ctx) {
@@ -645,8 +669,10 @@ void tb_on_pointer_finish(void *ctx) {
 	if (!tb) return;
 	nb_finish_spin(tb);
 	tb->dragging = false;
-	if (flux_node_type(tb->store, tb->node) == FLUX_CONTROL_PASSWORD_BOX) {
-		tb_clamp_scroll(tb);
+	if (tb->peeking) {
+		tb->peeking = false;
+		xent_sem_setchecked(tb->ctx, tb->node, 0);
+		tb_scroll_to_end(tb);
 		tb_update_ime_position(tb);
 	}
 }
@@ -729,8 +755,11 @@ static void tb_context_dispatch(FluxTextBoxInputState *tb, int cmd) {
 	case TB_CM_PASTE :
 		if (!tb->base.readonly) tb_perform_paste(tb);
 		return;
-	case TB_CM_SELALL : tb_select_all(tb); return;
-	default           : return;
+	case TB_CM_SELALL :
+		tb_select_all(tb);
+		tb_notify_selection(tb);
+		return;
+	default : return;
 	}
 }
 
@@ -755,22 +784,13 @@ void tb_on_focus(void *ctx) {
 	FluxTextBoxInputState *tb = ( FluxTextBoxInputState * ) ctx;
 	FluxNodeRec           *nd = flux_store_find(tb->store, tb->node);
 	if (nd) nd->state.focused = 1;
+	tb->base.typed_from_empty = false;
+	tb_sync_ime_enabled(tb);
 	tb_update_ime_position(tb);
 
 	if (!nb_is_number_box(tb)) return;
-	if (tb->nb->focus_from_click) {
-		tb->nb->focus_from_click = false;
-		tb->base.selection_start = 0;
-		tb->base.selection_end   = tb->buf_len;
-		tb->base.cursor_position = tb->buf_len;
-		return;
-	}
-
-	tb->nb->stepping         = true;
-	tb->base.readonly        = true;
-	tb->base.selection_start = 0;
-	tb->base.selection_end   = 0;
-	tb->base.cursor_position = 0;
+	nb_popup_sync(tb);
+	tb_select_all(tb);
 }
 
 void tb_on_blur(void *ctx) {
@@ -778,14 +798,19 @@ void tb_on_blur(void *ctx) {
 	nb_finish_spin(tb);
 	FluxNodeRec *nd = flux_store_find(tb->store, tb->node);
 	if (nd) nd->state.focused = 0;
-	tb->base.selection_start    = tb->base.cursor_position;
-	tb->base.selection_end      = tb->base.cursor_position;
+	tb->base.selection_start = tb->base.cursor_position;
+	tb->base.selection_end   = tb->base.cursor_position;
+	tb_notify_selection(tb);
 	tb->base.composition_text   = NULL;
 	tb->base.composition_length = 0;
 	tb->base.composition_cursor = 0;
 	tb->dragging                = false;
 
+	tb->peeking                 = false;
+
 	if (flux_node_type(tb->store, tb->node) == FLUX_CONTROL_PASSWORD_BOX) xent_sem_setchecked(tb->ctx, tb->node, 0);
 
-	if (nb_is_number_box(tb)) nb_validate_input(tb);
+	if (!nb_is_number_box(tb)) return;
+	nb_validate_input(tb);
+	nb_popup_sync(tb);
 }

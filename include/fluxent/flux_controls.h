@@ -7,7 +7,11 @@
   #define FLUX_DATA
 #endif
 
+#include <stdbool.h>
+#include <xent/xent.h>
+
 typedef struct FluxControlModule         FluxControlModule;
+typedef struct FluxStore                 FluxStore;
 
 void                                     flux_controls_use(FluxControlModule const *module);
 void                                     flux_controls_all(void);
@@ -95,6 +99,7 @@ extern FLUX_DATA FluxControlModule const flux_ctrl_commandbar;
 extern FLUX_DATA FluxControlModule const flux_ctrl_appbarbutton;
 extern FLUX_DATA FluxControlModule const flux_ctrl_appbartoggle;
 extern FLUX_DATA FluxControlModule const flux_ctrl_appbarsep;
+extern FLUX_DATA FluxControlModule const flux_ctrl_appbarelement;
 extern FLUX_DATA FluxControlModule const flux_ctrl_cmdmore;
 extern FLUX_DATA FluxControlModule const flux_ctrl_colbutton;
 extern FLUX_DATA FluxControlModule const flux_ctrl_groupheader;
@@ -113,5 +118,8 @@ extern FLUX_DATA FluxControlModule const flux_ctrl_line;
 extern FLUX_DATA FluxControlModule const flux_ctrl_polyline;
 extern FLUX_DATA FluxControlModule const flux_ctrl_polygon;
 extern FLUX_DATA FluxControlModule const flux_ctrl_path;
+
+bool                                     flux_textbox_canundo(FluxStore *store, XentNodeId node);
+bool                                     flux_textbox_canredo(FluxStore *store, XentNodeId node);
 
 #endif

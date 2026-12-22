@@ -20,10 +20,9 @@ typedef struct ActivationState {
 	bool       handled;
 } ActivationState;
 
-void flux_input_routeevent(
-  XtkHost *host, XentNodeId node, XtkEventId id, XtkEventPayload payload, XtkEventCause cause
-) {
-	if (!host || node == XENT_NODE_INVALID) return;
+uint32_t
+flux_input_routeevent(XtkHost *host, XentNodeId node, XtkEventId id, XtkEventPayload payload, XtkEventCause cause) {
+	if (!host || node == XENT_NODE_INVALID) return XTK_EVENT_CONTINUE;
 	XtkEvent event = {
 	  .id             = id,
 	  .target         = ( XtkCtrl ) node,
@@ -33,7 +32,7 @@ void flux_input_routeevent(
 	  .cause          = cause,
 	  .payload        = payload,
 	};
-	flux_host_route(host, &event);
+	return flux_host_route(host, &event);
 }
 
 static void route_check_activation(XtkHost *host, XentNodeId node, FluxNodeRec *data, XtkEventCause cause) {

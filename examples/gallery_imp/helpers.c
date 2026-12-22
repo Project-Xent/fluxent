@@ -44,26 +44,37 @@ XtkLocalId ui_row(XtkTxn *txn, XtkNodeRef parent, float gap, bool wrap) {
 	);
 }
 
+static XtkContainerProps padded_props(float gap, uint32_t align, float pad) {
+	return (XtkContainerProps) {
+	  .set   = XTK_CONTAINER_DIR_MASK
+	         | XTK_CONTAINER_ITEMS_MASK
+	         | XTK_CONTAINER_GAP_MASK
+	         | XTK_CONTAINER_PL_MASK
+	         | XTK_CONTAINER_PT_MASK
+	         | XTK_CONTAINER_PR_MASK
+	         | XTK_CONTAINER_PB_MASK,
+	  .dir   = XTK_STACK_COLUMN,
+	  .items = align,
+	  .gap   = gap,
+	  .pl    = pad,
+	  .pt    = pad,
+	  .pr    = pad,
+	  .pb    = pad,
+	};
+}
+
 XtkLocalId ui_card(XtkTxn *txn, XtkNodeRef parent, float gap, uint32_t align, float pad) {
-	return xtk_card_create(
-	  txn, parent,
-	  &(XtkContainerProps) {
-		.set   = XTK_CONTAINER_DIR_MASK
-	           | XTK_CONTAINER_ITEMS_MASK
-	           | XTK_CONTAINER_GAP_MASK
-	           | XTK_CONTAINER_PL_MASK
-	           | XTK_CONTAINER_PT_MASK
-	           | XTK_CONTAINER_PR_MASK
-	           | XTK_CONTAINER_PB_MASK,
-		.dir   = XTK_STACK_COLUMN,
-		.items = align,
-		.gap   = gap,
-		.pl    = pad,
-		.pt    = pad,
-		.pr    = pad,
-		.pb    = pad,
-	  }
-	);
+	XtkContainerProps props = padded_props(gap, align, pad);
+	return xtk_card_create(txn, parent, &props);
+}
+
+XtkLocalId ui_padded(XtkTxn *txn, XtkNodeRef parent, float gap, uint32_t align, float pad) {
+	XtkContainerProps props = padded_props(gap, align, pad);
+	return xtk_container_create(txn, parent, &props);
+}
+
+void ui_color(XtkTxn *t, XtkNodeRef r, XtkPropertyId id, XtkColor v) {
+	xtk_txn_set(t, r, id, (XtkValue) {.kind = XTK_VALUE_COLOR, .u.color = v}, (XtkChangeStamp) {0});
 }
 
 XtkLocalId ui_button(XtkTxn *txn, XtkNodeRef parent, char const *text, char const *icon, uint32_t style) {

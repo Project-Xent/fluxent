@@ -16,7 +16,7 @@ typedef struct FluxTrayDesc {
 	void              *ctx;
 } FluxTrayDesc;
 
-/** Copies icon and tooltip. Borrows menu and ctx until update, removal or window destruction. */
+/** Copies icon and tooltip. Borrows menu and ctx until update, removal or window destruction, which also frees every icon of the window. */
 HRESULT flux_tray_create(FluxWindow *win, FluxTrayDesc const *desc, FluxTrayIcon **out);
 HRESULT flux_tray_update(FluxTrayIcon *tray, FluxTrayDesc const *desc);
 void    flux_tray_destroy(FluxTrayIcon *tray);

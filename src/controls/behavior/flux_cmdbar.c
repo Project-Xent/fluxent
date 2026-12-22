@@ -1,7 +1,9 @@
 #include "a11y/flux_uia_app.h"
 #include "a11y/flux_uia_ids.h"
 #include "controls/flux_control_uia.h"
+#include "controls/flux_module.h"
 #include "controls/behavior/flux_cmdbar_internal.h"
+#include "controls/behavior/flux_host_menu.h"
 #include "controls/factory/flux_control_build.h"
 #include "controls/factory/flux_factory.h"
 #include "bridge/flux_internal.h"
@@ -34,7 +36,10 @@ typedef struct PrimaryList {
 } PrimaryList;
 
 static bool is_item_type(FluxControlType t) {
-	return t == FLUX_CONTROL_APPBARBUTTON || t == FLUX_CONTROL_APPBARTOGGLE || t == FLUX_CONTROL_APPBARSEP;
+	return t == FLUX_CONTROL_APPBARBUTTON
+	    || t == FLUX_CONTROL_APPBARTOGGLE
+	    || t == FLUX_CONTROL_APPBARSEP
+	    || t == FLUX_CONTROL_APPBARELEMENT;
 }
 
 FluxAppBarItemState *flux_cmdbar_item(FluxStore *store, XentNodeId node) {
@@ -92,10 +97,20 @@ static uint8_t item_view(FluxCmdBarState const *b, FluxAppBarItemState const *d)
 	return label_view(pos, compact);
 }
 
+static bool has_attached_flyout(FluxAppBarItemState const *d) {
+	return d && d->fly_node != XENT_NODE_INVALID && xent_node_valid(d->ctx, d->fly_node);
+}
+
 static float right_width(FluxAppBarItemState const *d) {
 	if (!isnan(d->user_w)) return d->user_w;
-	float tw = ceilf(text_size(d->text, d->label, FLUX_ABB_LABEL_SIZE, FLT_MAX, false).w);
-	return FLUX_ABB_ICON_RIGHT_LEFT + FLUX_ABB_ICON + FLUX_ABB_RIGHT_LABEL_LEFT + tw + FLUX_ABB_RIGHT_LABEL_RIGHT;
+	float tw   = ceilf(text_size(d->text, d->label, FLUX_ABB_LABEL_SIZE, FLT_MAX, false).w);
+	float chev = has_attached_flyout(d) && !item_bar(d) ? 13.0f : 0.0f;
+	return FLUX_ABB_ICON_RIGHT_LEFT
+	     + FLUX_ABB_ICON
+	     + FLUX_ABB_RIGHT_LABEL_LEFT
+	     + tw
+	     + FLUX_ABB_RIGHT_LABEL_RIGHT
+	     + chev;
 }
 
 static void measure_full(FluxAppBarItemState *d, float w) {
@@ -115,8 +130,25 @@ static void measure_button(FluxAppBarItemState *d) {
 	else d->height = d->view == FLUX_APPBAR_VIEW_COMPACT ? FLUX_APPBAR_MIN_H : FLUX_APPBAR_COMPACT_H;
 }
 
+static void measure_element(FluxAppBarItemState *d) {
+	XentRect br = {0};
+	if (d->content_box != XENT_NODE_INVALID) {
+		xent_layout_rect(d->ctx, d->content_box, &br);
+		if (br.w <= 0.0f && xent_node_first(d->ctx, d->content_box) != XENT_NODE_INVALID) {
+			xent_layout(d->ctx, d->content_box, FLUX_CMDBAR_OVF_MAX_W, 600.0f);
+			xent_layout_rect(d->ctx, d->content_box, &br);
+		}
+	}
+	d->width  = isnan(d->user_w) ? br.w : d->user_w;
+	d->height = fmaxf(FLUX_APPBAR_COMPACT_H, br.h);
+}
+
 static void item_measure(FluxAppBarItemState *d) {
 	d->mdirty = false;
+	if (d->kind == FLUX_APPBAR_ELEMENT) {
+		measure_element(d);
+		return;
+	}
 	if (d->kind != FLUX_APPBAR_SEPARATOR) {
 		measure_button(d);
 		return;
@@ -126,6 +158,12 @@ static void item_measure(FluxAppBarItemState *d) {
 }
 
 static bool item_update(FluxCmdBarState const *b, FluxAppBarItemState *d) {
+	if (d->kind == FLUX_APPBAR_ELEMENT) {
+		if (d->content_box == XENT_NODE_INVALID || xent_node_parent(d->ctx, d->content_box) != d->node) return false;
+		float ow = d->width, oh = d->height;
+		item_measure(d);
+		return fabsf(d->width - ow) >= 0.01f || fabsf(d->height - oh) >= 0.01f;
+	}
 	uint8_t view = item_view(b, d);
 	if (view == d->view && !d->mdirty) return false;
 	d->view = view;
@@ -294,7 +332,23 @@ static float content_natural(FluxCmdBarState const *b) {
 	return FLUX_CMDBAR_PAD_LEFT + right;
 }
 
+static bool overflow_announced(FluxCmdBarState *b, int32_t action) {
+	if (b->overflow_announced) return true;
+	b->overflow_pending = true;
+	b->overflow_action  = action;
+	return false;
+}
+
+static bool restorable(FluxCmdBarState const *b, float width, float desired) {
+	return desired <= width
+	    && width > b->last_avail
+	    && b->nmoved > 0
+	    && b->restore_min >= 0.0f
+	    && width - desired > b->restore_min * ( float ) restore_count(b);
+}
+
 static bool sync_overflow(FluxCmdBarState *b, float width) {
+	b->overflow_pending = false;
 	if (!b->dynamic) {
 		bool had  = b->nmoved > 0;
 		b->nmoved = 0;
@@ -306,14 +360,16 @@ static bool sync_overflow(FluxCmdBarState *b, float width) {
 	float content = content_natural(b);
 	float desired = content + l.total + more;
 	bool  changed = false;
-	if (desired > width && l.count > 0) changed = move_primary(b, &l, width - content - more);
-	else if (width > b->last_avail
-	         && b->nmoved > 0
-	         && b->restore_min >= 0.0f
-	         && width - desired > b->restore_min * ( float ) restore_count(b))
-	{
+	if (restorable(b, width, desired)) {
+		if (!overflow_announced(b, XTK_OVERFLOW_REMOVING)) return false;
 		b->nmoved = 0;
 		changed   = true;
+		list_primary(b, &l);
+		desired = content + l.total + more;
+	}
+	if (desired > width && l.count > 0 && b->nmoved < FLUX_CMDBAR_MAX_ROWS) {
+		if (!overflow_announced(b, XTK_OVERFLOW_ADDING)) return changed;
+		changed |= move_primary(b, &l, width - content - more);
 	}
 	b->last_avail = width;
 	return changed;
@@ -322,7 +378,7 @@ static bool sync_overflow(FluxCmdBarState *b, float width) {
 static bool has_label_at(FluxCmdBarState const *b, uint8_t view) {
 	for (XentNodeId c = xent_node_first(b->ctx, b->primary); c != XENT_NODE_INVALID; c = xent_node_next(b->ctx, c)) {
 		FluxAppBarItemState *d = flux_cmdbar_item(b->store, c);
-		if (!d || in_overflow(b, d) || d->kind == FLUX_APPBAR_SEPARATOR || !d->label) continue;
+		if (!d || in_overflow(b, d) || d->kind >= FLUX_APPBAR_SEPARATOR || !d->label) continue;
 		bool bottom = d->view == FLUX_APPBAR_VIEW_FULL || d->view == FLUX_APPBAR_VIEW_COMPACT;
 		if (view == FLUX_APPBAR_VIEW_RIGHT ? d->view == FLUX_APPBAR_VIEW_RIGHT : bottom) return true;
 	}
@@ -377,10 +433,26 @@ static void sync_heights(FluxCmdBarState *b) {
 
 static bool reachable(FluxCmdBarState const *b) { return b->open || b->animating || b->mode == XTK_APPBAR_COMPACT; }
 
+static bool place_element_item(FluxCmdBarState const *b, XentNodeId c, FluxAppBarItemState *d, float *x) {
+	FluxNodeRec *box = d->content_box != XENT_NODE_INVALID ? flux_store_find(b->store, d->content_box) : NULL;
+	if (d->hidden) {
+		if (!b->open && box) box->tab_inert = true;
+		return place(b->ctx, c, (FluxRect) {0});
+	}
+	if (d->content_box != XENT_NODE_INVALID && xent_node_parent(b->ctx, d->content_box) != c)
+		xent_node_reparent(b->ctx, c, d->content_box, XENT_NODE_INVALID);
+	if (box) box->tab_inert = !d->enabled || !reachable(b);
+	if (d->content_box != XENT_NODE_INVALID) xent_setpos(b->ctx, d->content_box, (XentPoint) {0.0f, 0.0f});
+	bool ch  = place(b->ctx, c, (FluxRect) {*x, 0.0f, d->width, b->content_h});
+	*x      += d->width;
+	return ch;
+}
+
 static bool place_item(FluxCmdBarState const *b, XentNodeId c, float *x) {
 	FluxAppBarItemState *d = flux_cmdbar_item(b->store, c);
 	if (!d) return false;
 	d->hidden = in_overflow(b, d);
+	if (d->kind == FLUX_APPBAR_ELEMENT) return place_element_item(b, c, d, x);
 	xent_setfocusable(b->ctx, c, !d->hidden && d->enabled && d->kind != FLUX_APPBAR_SEPARATOR && reachable(b));
 	if (d->hidden) return place(b->ctx, c, (FluxRect) {0});
 	float h   = isnan(d->height) ? b->content_h : d->height;
@@ -392,7 +464,10 @@ static bool place_item(FluxCmdBarState const *b, XentNodeId c, float *x) {
 static void set_opacity(FluxCmdBarState const *b, float opacity) {
 	FluxNodeRec *content = flux_store_find(b->store, b->content);
 	FluxNodeRec *primary = flux_store_find(b->store, b->primary);
-	if (content) content->render_opacity = opacity;
+	if (content) {
+		content->render_opacity = opacity;
+		content->tab_inert      = !reachable(b);
+	}
 	if (primary) primary->render_opacity = opacity;
 }
 
@@ -422,6 +497,7 @@ static bool place_parts(FluxCmdBarState *b, float width) {
 	);
 	xent_setfocusable(b->ctx, b->more, b->more_shown && b->enabled && (b->open || b->mode != XTK_APPBAR_HIDDEN));
 	set_opacity(b, b->mode == XTK_APPBAR_MINIMAL && !b->open ? 0.0f : 1.0f);
+	xent_setfit(b->ctx, b->content, b->dynamic, true);
 	xent_setpos(b->ctx, b->content, (XentPoint) {FLUX_CMDBAR_PAD_LEFT, 0.0f});
 	if (b->dynamic) xent_setw(b->ctx, b->content, NAN);
 	else xent_setw(b->ctx, b->content, fmaxf(0.0f, px - FLUX_CMDBAR_PAD_LEFT));
@@ -453,7 +529,21 @@ uint32_t flux_cmdbar_frame(XentCtx *ctx, FluxStore *store, XentNodeId node, Flux
 	( void ) node;
 	FluxCmdBarState *b = ( FluxCmdBarState * ) nd->component_data;
 	if (b && cmdbar_sync(b)) flux_cmdbar_repaint(b);
-	return 0u;
+	return b && b->overflow_pending ? FLUX_FRAME_NOTIFY : 0u;
+}
+
+void flux_cmdbar_report(FluxStore *store, XentNodeId node) {
+	FluxCmdBarState *b = bar_data(store, node);
+	if (!b || !b->overflow_pending) return;
+	int32_t act         = b->overflow_action;
+	b->overflow_pending = false;
+	route(store, node, XTK_EVENT_OVERFLOW_CHANGING, (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_I32, .u.i32 = act});
+	b = bar_data(store, node);
+	if (!b) return;
+	b->overflow_announced = true;
+	bool changed          = cmdbar_sync(b);
+	b->overflow_announced = false;
+	if (changed) flux_cmdbar_repaint(b);
 }
 
 static bool anim_step(void *ctx, unsigned long now) {
@@ -466,6 +556,7 @@ static bool anim_step(void *ctx, unsigned long now) {
 	if (t < 1.0f) return true;
 	b->animating = false;
 	if (!b->open && b->popup) flux_popup_dismiss(b->popup);
+	route(b->store, b->node, b->open ? XTK_EVENT_OPENED : XTK_EVENT_CLOSED, (XtkEventPayload) {0});
 	return false;
 }
 
@@ -493,6 +584,7 @@ void flux_cmdbar_open(FluxCmdBarState *b, bool open, bool user, bool keyboard) {
 	b->open      = open;
 	b->keyboard  = keyboard;
 	b->focus_row = -1;
+	route(b->store, b->node, open ? XTK_EVENT_OPENING : XTK_EVENT_CLOSING, (XtkEventPayload) {0});
 	flux_uia_note(b->store, b->node, -1, open ? FLUX_UIA_EVT_MENU_OPENED : FLUX_UIA_EVT_MENU_CLOSED);
 	( void ) cmdbar_sync(b);
 	if (open) {
@@ -506,8 +598,31 @@ void flux_cmdbar_open(FluxCmdBarState *b, bool open, bool user, bool keyboard) {
 	if (user) route(b->store, b->node, XTK_EVENT_OPEN, (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_BOOL, .u.b = open});
 }
 
-void flux_cmdbar_execute(FluxAppBarItemState *d) {
-	if (!d->enabled || d->kind == FLUX_APPBAR_SEPARATOR) return;
+bool flux_appbar_flyoutopen(FluxAppBarItemState const *d) {
+	if (!has_attached_flyout(d)) return false;
+	if (flux_node_type(d->store, d->fly_node) == FLUX_CONTROL_MENU_FLYOUT)
+		return flux_host_menuflyvisible(d->store, d->fly_node);
+	return flux_host_flyoutvisible(d->store, d->fly_node);
+}
+
+void flux_appbar_flyouttoggle(
+  FluxAppBarItemState *d, HWND anchor_hwnd, XentNodeId anchor_node, FluxPlacement place, bool keyboard
+) {
+	if (!has_attached_flyout(d)) return;
+	bool is_menu = flux_node_type(d->store, d->fly_node) == FLUX_CONTROL_MENU_FLYOUT;
+	if (flux_appbar_flyoutopen(d)) {
+		if (is_menu) flux_host_menuflydismiss(d->store, d->fly_node);
+		else flux_host_flyoutdismiss(d->store, d->fly_node);
+		return;
+	}
+	if (is_menu) flux_host_menuflyshowat(d->store, d->fly_node, anchor_hwnd, anchor_node, place, keyboard);
+	else flux_host_flyoutshowat(d->store, d->fly_node, anchor_hwnd, anchor_node);
+}
+
+void flux_cmdbar_executeat(
+  FluxAppBarItemState *d, HWND anchor_hwnd, XentNodeId anchor_node, FluxPlacement place, bool keyboard
+) {
+	if (!d->enabled || d->kind >= FLUX_APPBAR_SEPARATOR) return;
 	FluxCmdBarState *b = item_bar(d);
 	if (d->kind == FLUX_APPBAR_TOGGLE) {
 		d->checked = !d->checked;
@@ -518,16 +633,41 @@ void flux_cmdbar_execute(FluxAppBarItemState *d) {
 		);
 	}
 	else route(d->store, d->node, XTK_EVENT_INVOKE, (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_NONE});
+	if (has_attached_flyout(d)) {
+		flux_appbar_flyouttoggle(d, anchor_hwnd, anchor_node, place, keyboard);
+		return;
+	}
 	if (b && b->open) flux_cmdbar_open(b, false, true, false);
 }
 
-static void item_click(void *ctx) { flux_cmdbar_execute(( FluxAppBarItemState * ) ctx); }
+void flux_cmdbar_execute(FluxAppBarItemState *d) {
+	flux_cmdbar_executeat(d, NULL, d ? d->node : XENT_NODE_INVALID, FLUX_PLACEMENT_BOTTOM, false);
+}
 
-static int  bar_stops(FluxCmdBarState const *b, XentNodeId *stops) {
+static void       item_click(void *ctx) { flux_cmdbar_execute(( FluxAppBarItemState * ) ctx); }
+
+static XentNodeId first_focusable_within(XentCtx *ctx, XentNodeId root) {
+	if (root == XENT_NODE_INVALID || xent_collapsed(ctx, root)) return XENT_NODE_INVALID;
+	if (xent_focusable(ctx, root)) return root;
+	for (XentNodeId c = xent_node_first(ctx, root); c != XENT_NODE_INVALID; c = xent_node_next(ctx, c)) {
+		XentNodeId hit = first_focusable_within(ctx, c);
+		if (hit != XENT_NODE_INVALID) return hit;
+	}
+	return XENT_NODE_INVALID;
+}
+
+static int bar_stops(FluxCmdBarState const *b, XentNodeId *stops) {
 	int n = 0;
 	for (XentNodeId c = xent_node_first(b->ctx, b->primary); c != XENT_NODE_INVALID && n < FLUX_CMDBAR_MAX_ROWS;
 	  c               = xent_node_next(b->ctx, c))
-		if (xent_focusable(b->ctx, c)) stops [n++] = c;
+	{
+		FluxAppBarItemState const *d = flux_cmdbar_item(b->store, c);
+		if (d && d->kind == FLUX_APPBAR_ELEMENT && !d->hidden && d->enabled && reachable(b)) {
+			XentNodeId sub = first_focusable_within(b->ctx, d->content_box);
+			if (sub != XENT_NODE_INVALID) stops [n++] = sub;
+		}
+		else if (xent_focusable(b->ctx, c)) stops [n++] = c;
+	}
 	if (xent_focusable(b->ctx, b->more)) stops [n++] = b->more;
 	return n;
 }
@@ -594,6 +734,10 @@ static void more_blur(void *ctx) {
 static void appbar_destroy(void *data) {
 	FluxAppBarItemState *d = ( FluxAppBarItemState * ) data;
 	if (!d) return;
+	if (d->content_box != XENT_NODE_INVALID
+	    && xent_node_valid(d->ctx, d->content_box)
+	    && xent_node_parent(d->ctx, d->content_box) != d->node)
+		xent_node_destroy(d->ctx, d->content_box);
 	flux_str_free(d->label);
 	flux_str_free(d->icon);
 	flux_str_free(d->accel);
@@ -609,7 +753,23 @@ static void cmdbar_destroy(void *data) {
 }
 
 static FluxControlType const kind_type []
-  = {FLUX_CONTROL_APPBARBUTTON, FLUX_CONTROL_APPBARTOGGLE, FLUX_CONTROL_APPBARSEP};
+  = {FLUX_CONTROL_APPBARBUTTON, FLUX_CONTROL_APPBARTOGGLE, FLUX_CONTROL_APPBARSEP, FLUX_CONTROL_APPBARELEMENT};
+
+static FluxUiaHooks const appbar_uia_hidden = {.role = FLUX_UIA_HIDDEN};
+
+static bool               init_appbarelement_box(FluxAppBarItemState *d) {
+	d->content_box   = flux_factory_createnode(d->ctx, d->store, d->node, FLUX_CONTROL_CONTAINER);
+	FluxNodeRec *box = d->content_box != XENT_NODE_INVALID ? flux_store_find(d->store, d->content_box) : NULL;
+	if (!box) return false;
+	box->uia = &appbar_uia_hidden;
+	xent_setproto(d->ctx, d->node, XENT_PROTOCOL_ABSOLUTE);
+	xent_setproto(d->ctx, d->content_box, XENT_PROTOCOL_FLEX);
+	xent_setflexdir(d->ctx, d->content_box, XENT_FLEX_ROW);
+	xent_setitems(d->ctx, d->content_box, XENT_FLEX_ALIGN_CENTER);
+	xent_setfit(d->ctx, d->content_box, true, true);
+	xent_setminsize(d->ctx, d->content_box, (XentSize) {0.0f, FLUX_APPBAR_COMPACT_H});
+	return true;
+}
 
 XentNodeId flux_appbar_init(XentCtx *ctx, FluxStore *store, FluxText *text, FluxAppBarKind kind) {
 	XentNodeId           node = flux_factory_createnode(ctx, store, XENT_NODE_INVALID, kind_type [kind]);
@@ -617,22 +777,25 @@ XentNodeId flux_appbar_init(XentCtx *ctx, FluxStore *store, FluxText *text, Flux
 	FluxAppBarItemState *d    = nd ? ( FluxAppBarItemState * ) calloc(1, sizeof(*d)) : NULL;
 	if (!d) return node == XENT_NODE_INVALID ? node : flux_factory_failnode(ctx, store, node);
 	*d = (FluxAppBarItemState) {
-	  .ctx     = ctx,
-	  .store   = store,
-	  .text    = text,
-	  .node    = node,
-	  .kind    = ( uint8_t ) kind,
-	  .enabled = true,
-	  .user_w  = NAN,
-	  .view    = 0xffu};
+	  .ctx         = ctx,
+	  .store       = store,
+	  .text        = text,
+	  .node        = node,
+	  .content_box = XENT_NODE_INVALID,
+	  .fly_node    = XENT_NODE_INVALID,
+	  .kind        = ( uint8_t ) kind,
+	  .enabled     = true,
+	  .user_w      = NAN,
+	  .view        = 0xffu};
 	nd->component_data         = d;
 	nd->destroy_component_data = appbar_destroy;
-	if (kind != FLUX_APPBAR_SEPARATOR) {
+	if (kind == FLUX_APPBAR_ELEMENT && !init_appbarelement_box(d)) return flux_factory_failnode(ctx, store, node);
+	if (kind < FLUX_APPBAR_SEPARATOR) {
 		nd->behavior
 		  = (FluxNodeBehavior) {.on_click = item_click, .on_click_ctx = d, .on_key = item_key, .on_key_ctx = d};
 		xent_setfocusable(ctx, node, true);
 	}
-	xent_sem_setrole(ctx, node, kind == FLUX_APPBAR_SEPARATOR ? XENT_SEM_ROLE_CONTAINER : XENT_SEM_ROLE_BUTTON);
+	xent_sem_setrole(ctx, node, kind >= FLUX_APPBAR_SEPARATOR ? XENT_SEM_ROLE_CONTAINER : XENT_SEM_ROLE_BUTTON);
 	xent_setshrink(ctx, node, 0.0f);
 	item_refresh(d);
 	return node;
@@ -656,6 +819,8 @@ static bool make_parts(FluxCmdBarState *b) {
 		return false;
 	xent_setflexdir(b->ctx, b->content, XENT_FLEX_ROW);
 	xent_setitems(b->ctx, b->content, XENT_FLEX_ALIGN_CENTER);
+	xent_setfit(b->ctx, b->content, false, true);
+	xent_setminsize(b->ctx, b->content, (XentSize) {0.0f, FLUX_APPBAR_COMPACT_H});
 	FluxNodeRec *root = flux_store_find(b->store, b->root);
 	FluxNodeRec *more = flux_store_find(b->store, b->more);
 	if (!root || !more) return false;
@@ -728,6 +893,11 @@ XentNodeId flux_cmdbar_content(FluxStore *store, XentNodeId bar) {
 	return b ? b->content : XENT_NODE_INVALID;
 }
 
+XentNodeId flux_appbarelement_content(FluxStore *store, XentNodeId node) {
+	FluxAppBarItemState *d = flux_cmdbar_item(store, node);
+	return d && d->content_box != XENT_NODE_INVALID ? d->content_box : node;
+}
+
 static void bar_changed(FluxCmdBarState *b) {
 	b->dirty = true;
 	for (XentNodeId c = xent_node_first(b->ctx, b->primary); c != XENT_NODE_INVALID; c = xent_node_next(b->ctx, c)) {
@@ -767,6 +937,13 @@ void flux_cmdbar_setmore(FluxStore *store, XentNodeId node, uint32_t visibility)
 	FluxCmdBarState *b = bar_data(store, node);
 	if (!b) return;
 	b->more_vis = ( uint8_t ) visibility;
+	bar_changed(b);
+}
+
+void flux_cmdbar_setflat(FluxStore *store, XentNodeId node, bool flat) {
+	FluxCmdBarState *b = bar_data(store, node);
+	if (!b) return;
+	b->flat = flat;
 	bar_changed(b);
 }
 
@@ -849,6 +1026,28 @@ void flux_appbar_setwidth(FluxStore *store, XentNodeId node, float width) {
 	item_refresh(d);
 }
 
+void flux_appbar_setpad(FluxStore *store, XentNodeId node, XentInsets pad) {
+	FluxAppBarItemState *d = flux_cmdbar_item(store, node);
+	if (!d || d->content_box == XENT_NODE_INVALID) return;
+	d->pad = pad;
+	xent_setp(d->ctx, d->content_box, pad);
+	item_refresh(d);
+}
+
+void flux_appbar_bindflyout(FluxStore *store, XentNodeId node, XentNodeId fly, bool attach) {
+	FluxAppBarItemState *d = flux_cmdbar_item(store, node);
+	if (!d) return;
+	if (attach) d->fly_node = fly;
+	else if (d->fly_node == fly) d->fly_node = XENT_NODE_INVALID;
+	item_refresh(d);
+}
+
+void flux_appbar_onmenuinvoked(FluxStore *store, XentNodeId node) {
+	FluxAppBarItemState *d = flux_cmdbar_item(store, node);
+	FluxCmdBarState     *b = d ? item_bar(d) : NULL;
+	if (b && b->open) flux_cmdbar_open(b, false, true, false);
+}
+
 static FluxAppBarSnap snap_item(FluxAppBarItemState const *d) {
 	return (FluxAppBarSnap) {
 	  .label   = d->label,
@@ -856,6 +1055,7 @@ static FluxAppBarSnap snap_item(FluxAppBarItemState const *d) {
 	  .kind    = d->kind,
 	  .view    = d->view,
 	  .checked = d->checked,
+	  .chevron = has_attached_flyout(d) && !item_bar(d),
 	  .label_h = d->label_h,
 	};
 }
@@ -869,7 +1069,7 @@ void flux_snap_cmdbar(FluxSnapCtx const *ctx) {
 	ctx->snap->u.cmd_bar     = (FluxCmdBarSnap) {
 	  .open      = b->open,
 	  .bg_y      = b->shift,
-	  .bg_h      = b->visible_h,
+	  .bg_h      = b->flat ? 0.0f : b->visible_h,
 	  .more_open = b->open || b->animating,
 	  .minimal   = b->mode == XTK_APPBAR_MINIMAL,
 	};
@@ -910,6 +1110,22 @@ bool flux_appbar_uiaconcealed(FluxStore *store, XentNodeId node) {
 	FluxAppBarItemState *d = flux_cmdbar_item(store, node);
 	FluxCmdBarState     *b = d ? item_bar(d) : NULL;
 	return b && in_overflow(b, d);
+}
+
+int flux_appbar_uiaexpand(FluxStore *store, XentNodeId node) {
+	FluxAppBarItemState *d = flux_cmdbar_item(store, node);
+	if (!has_attached_flyout(d)) return 3;
+	return flux_appbar_flyoutopen(d) ? 1 : 0;
+}
+
+void flux_appbar_uiatoggle(FluxStore *store, XentNodeId node) {
+	FluxAppBarItemState *d = flux_cmdbar_item(store, node);
+	if (has_attached_flyout(d)) flux_appbar_flyouttoggle(d, NULL, node, FLUX_PLACEMENT_BOTTOM, true);
+}
+
+unsigned flux_appbar_uialive(FluxStore *store, XentNodeId node) {
+	FluxAppBarItemState *d = flux_cmdbar_item(store, node);
+	return has_attached_flyout(d) ? ~0u : ~( unsigned ) FLUX_UIA_P_EXPAND;
 }
 
 bool flux_cmdmore_uiasetinfo(FluxStore *store, XentNodeId node, int *pos, int *size, int *level) {

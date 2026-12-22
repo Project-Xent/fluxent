@@ -134,10 +134,6 @@ static void txn_f32(XtkTxn *t, XtkNodeRef r, XtkPropertyId id, float v) {
 	xtk_txn_set(t, r, id, (XtkValue) {.kind = XTK_VALUE_F32, .u.f32 = v}, (XtkChangeStamp) {0});
 }
 
-static void txn_color(XtkTxn *t, XtkNodeRef r, XtkPropertyId id, XtkColor v) {
-	xtk_txn_set(t, r, id, (XtkValue) {.kind = XTK_VALUE_COLOR, .u.color = v}, (XtkChangeStamp) {0});
-}
-
 static void txn_str(XtkTxn *t, XtkNodeRef r, XtkPropertyId id, char const *s) {
 	uint32_t len = s ? ( uint32_t ) strlen(s) : 0u;
 	xtk_txn_set(
@@ -216,8 +212,8 @@ static ImpStyleTarget implicit_target_for(int step) {
 
 static void apply_implicit_style(XtkTxn *t, XtkNodeRef r, int step) {
 	ImpStyleTarget s = implicit_target_for(step);
-	txn_color(t, r, XTK_PROP_STYLE_BG, s.bg);
-	txn_color(t, r, XTK_PROP_STYLE_BORDER, s.border);
+	ui_color(t, r, XTK_PROP_STYLE_BG, s.bg);
+	ui_color(t, r, XTK_PROP_STYLE_BORDER, s.border);
 	txn_f32(t, r, XTK_PROP_STYLE_RADIUS, s.radius);
 	txn_f32(t, r, XTK_PROP_STYLE_OPACITY, s.opacity);
 	txn_f32(t, r, XTK_PROP_STYLE_TX, s.tx);
@@ -390,7 +386,7 @@ static XtkLocalId create_hero_card(XtkTxn *t, XtkNodeRef parent, int conn_kind, 
 		.pb  = 10.0f,
 	  }
 	);
-	txn_color(t, xtk_ref_local(hero), XTK_PROP_STYLE_BG, xtk_color_rgba(0x00, 0x78, 0xd4, 0xe0));
+	ui_color(t, xtk_ref_local(hero), XTK_PROP_STYLE_BG, xtk_color_rgba(0x00, 0x78, 0xd4, 0xe0));
 	txn_f32(t, xtk_ref_local(hero), XTK_PROP_STYLE_RADIUS, 10.0f);
 	ConnectedCfgWire cw = {.kind = ( uint32_t ) conn_kind, .shadow = 1u};
 	txn_bytes(t, xtk_ref_local(hero), XTK_PROP_CONNECTED_CONFIG, &cw, ( uint32_t ) sizeof(cw));

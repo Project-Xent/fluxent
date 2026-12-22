@@ -62,9 +62,10 @@ typedef struct FluxTitleBarState {
 	XentNodeId        node;
 	FluxWindow       *window;
 
-	char             *title;
-	char             *subtitle;
+	char const       *title;
+	char const       *subtitle;
 	char              icon_glyph [8];
+	char const       *icon_image;
 	bool              show_back;
 	bool              back_disabled;
 	bool              show_pane_toggle;

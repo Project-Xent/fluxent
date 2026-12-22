@@ -377,9 +377,10 @@ XentDl *flux_menupresenter_record(
 	c.presenter_bg             = flux_popup_acrylictint(m->popup, c.presenter_bg);
 	bool ok                    = true;
 	if (tr.active) {
-		float       cy    = bounds->y + tr.border_center_y;
-		XentAffine2 scale = {1.0f, 0.0f, 0.0f, 0.0f, tr.border_scale_y, cy * (1.0f - tr.border_scale_y)};
-		ok                = xent_dl_pushtransform(b, scale);
+		float       cy = bounds->y + tr.border_center_y;
+		XentAffine2 scale
+		  = {1.0f, 0.0f, 0.0f, 0.0f, tr.border_scale_y, cy * (1.0f - tr.border_scale_y) + tr.content_translate_y};
+		ok = xent_dl_pushtransform(b, scale);
 	}
 	ok              = ok && flux_rec_fillrounded(b, bounds, FLUX_MENU_PRESENTER_CORNER, c.presenter_bg);
 	float    stroke = c.contrast.active ? 2.0f : FLUX_MENU_PRESENTER_BORDER;

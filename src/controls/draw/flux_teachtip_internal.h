@@ -18,15 +18,15 @@ typedef struct FluxRenderCtx FluxRenderCtx;
 typedef struct FluxText      FluxText;
 
 typedef struct FluxTeachTipPaint {
-	FluxTeachingTipState const *model;
-	float                       tip_w, tip_h;
-	uint8_t                     tail_edge;
-	float                       tail_center;
-	FluxColor                   background;
+	uint32_t  glyph;
+	float     tip_w, tip_h;
+	uint8_t   tail_edge;
+	float     tail_center;
+	FluxColor background;
 } FluxTeachTipPaint;
 
-XentDl *flux_teachtip_recordsurface(FluxRenderCtx const *rc, FluxTeachTipPaint const *info);
+XentDl  *flux_teachtip_recordsurface(FluxRenderCtx const *rc, FluxTeachTipPaint const *info);
 
-float   flux_teachtip_textheight(FluxText *text, char const *s, bool title, float max_w);
+FluxSize flux_teachtip_textsize(FluxText *text, char const *s, bool title, float max_w);
 
 #endif

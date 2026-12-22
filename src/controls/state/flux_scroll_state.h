@@ -12,6 +12,13 @@ typedef enum FluxScrollBarVis
 	FLUX_SCROLL_NEVER,
 } FluxScrollBarVis;
 
+enum
+{
+	FLUX_SCROLL_INT_DRAG   = 1u << 0,
+	FLUX_SCROLL_INT_TOUCH  = 1u << 1,
+	FLUX_SCROLL_INT_DMANIP = 1u << 2,
+};
+
 typedef struct FluxScrollState {
 	float              scroll_x;
 	float              scroll_y;
@@ -24,6 +31,17 @@ typedef struct FluxScrollState {
 	float              content_h;
 	FluxScrollBarVis   h_vis;
 	FluxScrollBarVis   v_vis;
+	uint8_t            h_locked;
+	uint8_t            v_locked;
+	uint8_t            h_mode_raw;
+	uint8_t            v_mode_raw;
+	uint8_t            h_vis_raw;
+	uint8_t            v_vis_raw;
+	float              h_anchor;
+	float              v_anchor;
+	XentNodeId         anchor_node;
+	XentRect           anchor_bounds;
+	XentSize           anchor_viewport;
 
 	uint8_t            content_manual;
 
@@ -36,6 +54,9 @@ typedef struct FluxScrollState {
 	uint8_t            reports;
 	uint8_t            pin_end;
 	uint8_t            user_moved;
+	uint8_t            settle_pending;
+	uint8_t            report_scroll;
+	uint8_t            interacting;
 	float              reported_x;
 	float              reported_y;
 	float              max_x;

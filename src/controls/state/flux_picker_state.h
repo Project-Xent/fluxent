@@ -2,6 +2,7 @@
 #define FLUX_PICKER_DATA_H
 
 #include <fluxent/flux_types.h>
+#include "runtime/flux_date_wheel.h"
 #include "store/flux_node_rec.h"
 
 #include <stdbool.h>
@@ -58,7 +59,16 @@ typedef struct FluxDatePickerState {
 	int             date;
 	int             min_year;
 	int             max_year;
+	bool            visible [FLUX_PICKER_COLUMNS];
+	char            format [FLUX_PICKER_COLUMNS][64];
+	char            calendar_id [64];
 	int             order [FLUX_PICKER_COLUMNS];
+	int             cols [FLUX_PICKER_COLUMNS];
+	int             col_count;
+	FluxDateWheel  *wheel;
+	FluxWheelRow    months [FLUX_WHEEL_MONTHS];
+	FluxWheelRow    days [FLUX_WHEEL_DAYS];
+	int             month_count, day_count;
 	int             year, month, day;
 	bool            loading;
 } FluxDatePickerState;

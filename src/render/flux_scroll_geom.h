@@ -56,6 +56,8 @@ typedef struct FluxScrollGeomInput {
 	float           scroll_x;
 	float           scroll_y;
 	float           expanded;
+	bool            force_v;
+	bool            force_h;
 } FluxScrollGeomInput;
 
 static bool inline flux_rect_contains(FluxRect const *r, float x, float y) {
@@ -164,8 +166,8 @@ static void inline flux_scroll_geomcompute(FluxScrollBarGeom *g, FluxScrollGeomI
 	memset(g, 0, sizeof(*g));
 	g->expanded   = flux_scroll_clampf(input->expanded, 0.0f, 1.0f);
 	g->bar_w      = FLUX_SCROLLBAR_MINI_SIZE + (FLUX_SCROLLBAR_FULL_SIZE - FLUX_SCROLLBAR_MINI_SIZE) * g->expanded;
-	g->has_v      = (input->content_h > bounds->h) && (input->content_h > 0.0f) && (bounds->h > 0.0f);
-	g->has_h      = (input->content_w > bounds->w) && (input->content_w > 0.0f) && (bounds->w > 0.0f);
+	g->has_v      = ((input->content_h > bounds->h && input->content_h > 0.0f) || input->force_v) && (bounds->h > 0.0f);
+	g->has_h      = ((input->content_w > bounds->w && input->content_w > 0.0f) || input->force_h) && (bounds->w > 0.0f);
 
 	float v_bar_h = bounds->h - (g->has_h ? g->bar_w : 0.0f);
 	float h_bar_w = bounds->w - (g->has_v ? g->bar_w : 0.0f);

@@ -104,6 +104,7 @@ void tb_destroy(void *component_data) {
 	free(tb->flat_buffer);
 	free(tb->ime_buf);
 	nb_finish_spin(tb);
+	nb_popup_free(tb);
 	free(tb->nb);
 	free(tb);
 }
@@ -239,7 +240,10 @@ static FluxNBExt *tb_create_number_ext(TbNumberBoxSpec const *spec) {
 	nb->small_change        = spec->step;
 	nb->large_change        = spec->step * 10.0;
 	nb->value               = NAN;
-	nb->spin_placement      = 2;
+	nb->spin_placement      = FLUX_NB_SPIN_HIDDEN;
+	nb->pop_root            = XENT_NODE_INVALID;
+	nb->pop_up              = XENT_NODE_INVALID;
+	nb->pop_down            = XENT_NODE_INVALID;
 	nb->on_value_change     = spec->on_value_change;
 	nb->on_value_change_ctx = spec->userdata;
 	return nb;

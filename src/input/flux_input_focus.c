@@ -250,8 +250,45 @@ static XentNodeId input_tab_group(FluxInput *input, XentNodeId root, XentNodeId 
 	return XENT_NODE_INVALID;
 }
 
+static XentNodeId input_tab_within(FluxInput *input, XentNodeId root, XentNodeId to) {
+	for (XentNodeId node = to; node != XENT_NODE_INVALID; node = xent_node_parent(input->ctx, node)) {
+		FluxNodeRec const *nd = flux_store_find(input->store, node);
+		if (nd && nd->behavior.tab_within && input_within(input->ctx, input->focused, node)) {
+			XentNodeId land = nd->behavior.tab_within(nd->behavior.tab_entry_ctx, input->focused, to);
+			if (land != to) return land;
+		}
+		if (node == root) break;
+	}
+	return to;
+}
+
+static XentNodeId input_tab_outer(FluxInput *input, XentNodeId root, XentNodeId node) {
+	XentNodeId outer = XENT_NODE_INVALID;
+	for (XentNodeId at = input_tab_group(input, root, node); at != XENT_NODE_INVALID;) {
+		if (input_within(input->ctx, input->focused, at)) break;
+		outer = at;
+		at    = at == root ? XENT_NODE_INVALID : input_tab_group(input, root, xent_node_parent(input->ctx, at));
+	}
+	return outer;
+}
+
+static bool input_tab_steps(FluxInput *input, XentNodeId group) {
+	FluxNodeRec const *nd = group != XENT_NODE_INVALID ? flux_store_find(input->store, group) : NULL;
+	return nd && nd->behavior.tab_within;
+}
+
+static XentNodeId input_popup_root(FluxInput const *input) {
+	for (XentNodeId node = input->focused; node != XENT_NODE_INVALID; node = xent_node_parent(input->ctx, node)) {
+		FluxNodeRec const *nd = flux_store_find(input->store, node);
+		if (nd && nd->popup) return node;
+	}
+	return XENT_NODE_INVALID;
+}
+
 static XentNodeId input_tab_scope(FluxInput *input, XentNodeId root) {
-	if (input->modal_root != XENT_NODE_INVALID) root = input->modal_root;
+	XentNodeId popup = input_popup_root(input);
+	if (popup != XENT_NODE_INVALID) root = popup;
+	else if (input->modal_root != XENT_NODE_INVALID) root = input->modal_root;
 	if (!input_within(input->ctx, input->focused, root)) return root;
 	for (XentNodeId node = input->focused; node != root; node = xent_node_parent(input->ctx, node)) {
 		FluxNodeRec const *nd = flux_store_find(input->store, node);
@@ -277,7 +314,13 @@ input_next_tab(FluxInput *input, XentNodeId root, InputTabStop const *stops, uin
 		index                = input_next_tab_index(index, count, shift);
 		XentNodeId candidate = stops [index].node;
 		if (shift && candidate == origin && input->focused != origin) return candidate;
+		XentNodeId land = input_tab_within(input, root, candidate);
+		if (land == XENT_NODE_INVALID) continue;
+		if (land != candidate) return land;
+		XentNodeId outer = input_tab_outer(input, root, candidate);
+		if (outer != XENT_NODE_INVALID) return input_tab_entry(input, outer, candidate, stops, count);
 		XentNodeId group = input_tab_group(input, root, candidate);
+		if (input_tab_steps(input, group)) return candidate;
 		if (origin == XENT_NODE_INVALID || group != origin)
 			return input_tab_entry(input, group, candidate, stops, count);
 	}
@@ -297,9 +340,54 @@ void flux_input_tab(FluxInput *input, XentNodeId root, bool shift) {
 	input_tab_hook(input, next, shift, true);
 }
 
+static bool input_radio_edge(FluxInput *input, InputTabOrder const *tabs, int cur, XentNodeId group, int step) {
+	for (int i = cur + step; i >= 0 && i < ( int ) tabs->count; i += step)
+		if (input_within(input->ctx, tabs->stops [i].node, group)) return false;
+	return true;
+}
+
+static int input_radio_first(FluxInput *input, InputTabOrder const *tabs, XentNodeId group, int step) {
+	int i = step > 0 ? 0 : ( int ) tabs->count - 1;
+	while (!input_within(input->ctx, tabs->stops [i].node, group)) i += step;
+	return i;
+}
+
+static XentNodeId
+input_radio_next(FluxInput *input, InputTabOrder const *tabs, int cur, XentNodeId group, int step, bool cycle) {
+	int count = ( int ) tabs->count;
+	int i = input_radio_edge(input, tabs, cur, group, step) ? input_radio_first(input, tabs, group, step) : cur + step;
+	for (int seen = 0; seen < count; seen++, i += step) {
+		if (cycle) i = (i + count) % count;
+		if (i < 0 || i >= count || i == cur) break;
+		XentNodeId node = tabs->stops [i].node;
+		if (input_within(input->ctx, node, group) && flux_radio_samegroup(input->store, input->focused, node))
+			return node;
+	}
+	return XENT_NODE_INVALID;
+}
+
+static void input_radio_arrow(FluxInput *input, XentNodeId root, FluxKey direction) {
+	XentNodeId    focus = input->focused;
+	XentNodeId    scope = input_tab_scope(input, root);
+	XentNodeId    group = flux_radio_grouped(input->store, focus) ? scope : xent_node_parent(input->ctx, focus);
+	InputTabOrder tabs  = input_sorted_tab_order(input, scope);
+	int           cur   = input_find_tab_index(tabs.stops, tabs.count, focus);
+	int           step  = input_arrow_delta(direction);
+	bool          side  = direction == FLUX_KEY_LEFT || direction == FLUX_KEY_RIGHT;
+	if (side && xent_resolved_dir(input->ctx, focus) == XENT_DIRECTION_RTL) step = -step;
+	XentNodeId next
+	  = cur < 0 || !step ? XENT_NODE_INVALID : input_radio_next(input, &tabs, cur, group, step, scope != root);
+	free(tabs.stops);
+	if (next != XENT_NODE_INVALID) input_move_focus(input, next, false);
+}
+
 void flux_input_arrow(FluxInput *input, XentNodeId root, FluxKey direction) {
 	if (!input || root == XENT_NODE_INVALID) return;
 	if (input->focused == XENT_NODE_INVALID) return;
+	if (flux_node_type(input->store, input->focused) == FLUX_CONTROL_RADIO) {
+		input_radio_arrow(input, root, direction);
+		return;
+	}
 
 	XentNodeId parent = xent_node_parent(input->ctx, input->focused);
 	if (parent == XENT_NODE_INVALID) return;
@@ -333,12 +421,15 @@ void flux_input_activate(FluxInput *input) {
 }
 
 static bool input_buttonbase(FluxControlType ct, bool *accepts_return) {
-	*accepts_return = ct != FLUX_CONTROL_CHECKBOX && ct != FLUX_CONTROL_RADIO;
+	*accepts_return = ct != FLUX_CONTROL_CHECKBOX && ct != FLUX_CONTROL_RADIO && ct != FLUX_CONTROL_SWITCH;
 	return ct == FLUX_CONTROL_BUTTON
 	    || ct == FLUX_CONTROL_TOGGLE_BUTTON
 	    || ct == FLUX_CONTROL_CHECKBOX
 	    || ct == FLUX_CONTROL_RADIO
+	    || ct == FLUX_CONTROL_SWITCH
 	    || ct == FLUX_CONTROL_HYPERLINK
+	    || ct == FLUX_CONTROL_APPBARBUTTON
+	    || ct == FLUX_CONTROL_APPBARTOGGLE
 	    || ct == FLUX_CONTROL_DROPDOWN_BUTTON;
 }
 
@@ -371,13 +462,14 @@ static bool input_buttonkey_down(FluxInput *input, FluxNodeRec *nd, FluxKey key,
 		input->key_pressed   = input->focused;
 		input->key_press_key = key;
 		nd->state.pressed    = 1;
+		if (nd->click_mode == 1) flux_input_activate(input);
 	}
 	return true;
 }
 
 static bool input_buttonkey_up(FluxInput *input, FluxNodeRec *nd, FluxKey key) {
 	if (input->key_pressed == XENT_NODE_INVALID || key != input->key_press_key) return false;
-	bool click = input->key_pressed == input->focused && nd->state.pressed;
+	bool click = input->key_pressed == input->focused && nd->state.pressed && nd->click_mode != 1;
 	input_keypress_end(input);
 	if (click) flux_input_activate(input);
 	return true;
@@ -397,6 +489,7 @@ bool flux_input_buttonkey(FluxInput *input, FluxKey key, bool down) {
 	FluxNodeRec *nd = flux_store_find(input->store, input->focused);
 	bool         accepts_return;
 	if (!nd || !input_buttonbase(nd->component_type, &accepts_return)) return false;
+	if (nd->click_mode == 2) return false;
 	if (!xent_sem_enabled(input->ctx, input->focused)) return key == FLUX_KEY_SPACE || key == FLUX_KEY_ENTER;
 	if (down && nd->component_type == FLUX_CONTROL_CHECKBOX && (key == FLUX_KEY_ADD || key == FLUX_KEY_SUBTRACT))
 		return input_checkbox_numpad(input, nd, key);
@@ -411,6 +504,7 @@ void flux_input_escape(FluxInput *input) {
 		input->modal_escape(input->modal_escape_ctx);
 		return;
 	}
+	if (flux_node_type(input->store, input->focused) == FLUX_CONTROL_NUMBER_BOX) return;
 
 	input_blur_focused(input);
 	input->focused = XENT_NODE_INVALID;

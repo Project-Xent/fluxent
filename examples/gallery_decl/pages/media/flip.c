@@ -37,14 +37,50 @@ XtkEl *page_flipview(XtkUi *ui, Model const *m) {
 				560.0f, 300.0f
 			  ),
 			  xtk_pips(
-				ui, (XtkPipsDesc) {
-					  .nitem  = 5,
-					  .sel    = m->flip_page,
-					  .nav    = XTK_PIPS_NAV_ON_HOVER,
-					  .select = xtk_msg(MSG_FLIP_SELECT),
-					}
+				ui,
+				(XtkPipsDesc) {
+				  .nitem  = 5,
+				  .sel    = m->flip_page,
+				  .nav    = XTK_PIPS_NAV_ON_HOVER,
+				  .select = xtk_msg(MSG_FLIP_SELECT),
+				}
 			  )
 			)
+		  )
+		),
+		example(
+		  ui, "PipsPager with WrapMode=Wrap, Prev=Visible, Next=OnHover.",
+		  demo_card(
+			ui,
+			xtk_pips(
+			  ui,
+			  (XtkPipsDesc) {
+				.nitem  = 5,
+				.sel    = m->pips_wrap_sel,
+				.prev   = XTK_PIPS_NAV_VISIBLE,
+				.next   = XTK_PIPS_NAV_ON_HOVER,
+				.wrap   = XTK_PIPS_WRAP_WRAP,
+				.select = xtk_msg(MSG_PIPS_WRAP),
+			  }
+			),
+			xtk_fmt(ui, "Page %d of 5", m->pips_wrap_sel + 1), NULL
+		  )
+		),
+		example(
+		  ui, "PipsPager without a known page count: a negative count keeps adding pages.",
+		  demo_card(
+			ui,
+			xtk_pips(
+			  ui,
+			  (XtkPipsDesc) {
+				.nitem  = -1,
+				.sel    = m->pips_endless_sel,
+				.prev   = XTK_PIPS_NAV_VISIBLE,
+				.next   = XTK_PIPS_NAV_VISIBLE,
+				.select = xtk_msg(MSG_PIPS_ENDLESS),
+			  }
+			),
+			xtk_fmt(ui, "Page %d", m->pips_endless_sel + 1), NULL
 		  )
 		)
 	  )

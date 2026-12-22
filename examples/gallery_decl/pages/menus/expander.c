@@ -10,7 +10,12 @@ XtkEl *page_expander(XtkUi *ui, Model const *m) {
 		  ui, "An Expander with interactive content.",
 		  xtk_expander(
 			ui, "This Expander is bound to the model",
-			(XtkExpanderDesc) {.expanded = m->expanded, .toggle = xtk_msg(MSG_EXPAND)},
+			(XtkExpanderDesc) {
+			  .expanded  = m->expanded,
+			  .toggle    = xtk_msg(MSG_EXPAND),
+			  .expanding = xtk_msg(MSG_EXPAND_EXPANDING),
+			  .collapsed = xtk_msg(MSG_EXPAND_COLLAPSED),
+			},
 			xtk_kids(
 			  xtk_text(ui, "Anything can live in here — it is a normal container.", (XtkTextDesc) {0}),
 			  xtk_checkbox(
@@ -18,6 +23,24 @@ XtkEl *page_expander(XtkUi *ui, Model const *m) {
 				(XtkToggleDesc) {.checked = m->check_a, .change = xtk_msg(MSG_CHECK_A)}
 			  )
 			)
+		  )
+		),
+		example(
+		  ui, "ExpandDirection::Up with separate Expanding / Collapsed events.",
+		  demo_card(
+			ui,
+			xtk_expander(
+			  ui, "Expands upward above the header",
+			  (XtkExpanderDesc) {
+				.expanded  = m->expanded_up,
+				.direction = XTK_EXPAND_UP,
+				.toggle    = xtk_msg(MSG_EXPAND_UP),
+				.expanding = xtk_msg(MSG_EXPAND_EXPANDING),
+				.collapsed = xtk_msg(MSG_EXPAND_COLLAPSED),
+			  },
+			  xtk_kids(xtk_text(ui, "Upward content panel above the header.", (XtkTextDesc) {0}))
+			),
+			xtk_fmt(ui, "Expanding: %d | Collapsed: %d", m->expand_expanding, m->expand_collapsed), NULL
 		  )
 		)
 	  )

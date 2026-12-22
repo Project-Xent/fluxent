@@ -115,7 +115,10 @@ void flux_prop_checkboxlabel(FluxStore *store, XentNodeId id, char const *label)
 	flux_str_replace(&(( FluxCheckboxState * ) nd->component_data)->label, label);
 	label_sync(store, id, label);
 
-	if (nd->component_type == FLUX_CONTROL_SWITCH) return;
+	if (nd->component_type == FLUX_CONTROL_SWITCH) {
+		flux_switch_updatemetrics(store, id);
+		return;
+	}
 	XentCtx *ctx = flux_store_ctx(store);
 	xent_setsize(ctx, id, (XentSize) {NAN, NAN});
 	flux_toggle_applymetrics(ctx, id, nd->component_type, label);
@@ -148,27 +151,51 @@ void flux_prop_slidervalue(FluxStore *store, XentNodeId id, float value) {
 	if (!nd->state.pressed) sd->intermediate_value = value;
 }
 
+static void text_sync_runs(XentCtx *ctx, XentNodeId id, FluxTextState const *td) {
+	if (td->slant == XENT_FONT_SLANT_NORMAL || !td->content || !td->content [0]) {
+		xent_settextruns(ctx, id, NULL, 0u);
+		return;
+	}
+	XentTextRun run = {
+	  .offset      = 0u,
+	  .length      = ( uint32_t ) strlen(td->content),
+	  .font_family = td->font_family,
+	  .font_size   = td->font_size > 0.0f ? td->font_size : 14.0f,
+	  .font_weight = td->font_weight > 0 ? ( uint16_t ) td->font_weight : 400u,
+	  .slant       = td->slant,
+	};
+	xent_settextruns(ctx, id, &run, 1u);
+}
+
 void flux_prop_textcontent(FluxStore *store, XentNodeId id, char const *content) {
 	FluxNodeRec *nd = component_node(store, id);
 	if (!nd || !FLUX_EXPECT_TYPE(nd, FLUX_CONTROL_TEXT)) return;
-	flux_str_replace(&(( FluxTextState * ) nd->component_data)->content, content);
+	FluxTextState *td = ( FluxTextState * ) nd->component_data;
+	flux_str_replace(&td->content, content);
 	XentCtx *ctx = flux_store_ctx(store);
 	xent_settext(ctx, id, content ? content : "");
+	text_sync_runs(ctx, id, td);
 	xent_sem_setlabel(ctx, id, content ? content : "");
 }
 
 void flux_prop_textfontsize(FluxStore *store, XentNodeId id, float size) {
 	FluxNodeRec *nd = component_node(store, id);
 	if (!nd || !FLUX_EXPECT_TYPE(nd, FLUX_CONTROL_TEXT)) return;
-	(( FluxTextState * ) nd->component_data)->font_size = size > 0.0f ? size : 0.0f;
-	xent_setfontsize(flux_store_ctx(store), id, size > 0.0f ? size : NAN);
+	FluxTextState *td = ( FluxTextState * ) nd->component_data;
+	td->font_size     = size > 0.0f ? size : 0.0f;
+	XentCtx *ctx      = flux_store_ctx(store);
+	xent_setfontsize(ctx, id, size > 0.0f ? size : NAN);
+	if (td->slant != XENT_FONT_SLANT_NORMAL) text_sync_runs(ctx, id, td);
 }
 
 void flux_prop_textweight(FluxStore *store, XentNodeId id, FluxFontWeight weight) {
 	FluxNodeRec *nd = component_node(store, id);
 	if (!nd || !FLUX_EXPECT_TYPE(nd, FLUX_CONTROL_TEXT)) return;
-	(( FluxTextState * ) nd->component_data)->font_weight = weight;
-	xent_setfontweight(flux_store_ctx(store), id, ( uint16_t ) (weight > 0 ? weight : 0));
+	FluxTextState *td = ( FluxTextState * ) nd->component_data;
+	td->font_weight   = weight;
+	XentCtx *ctx      = flux_store_ctx(store);
+	xent_setfontweight(ctx, id, ( uint16_t ) (weight > 0 ? weight : 0));
+	if (td->slant != XENT_FONT_SLANT_NORMAL) text_sync_runs(ctx, id, td);
 }
 
 FLUX_PROP(text, FluxTextState, color, text_color, FluxColor, FLUX_EXPECT_TYPE(nd, FLUX_CONTROL_TEXT))
@@ -214,7 +241,29 @@ void flux_prop_textfontfamily(FluxStore *store, XentNodeId id, char const *famil
 	if (!td) return;
 	char const *val = (family && family [0]) ? family : NULL;
 	flux_str_replace(&td->font_family, val);
-	xent_setfontfamily(flux_store_ctx(store), id, val);
+	XentCtx *ctx = flux_store_ctx(store);
+	xent_setfontfamily(ctx, id, val);
+	if (td->slant != XENT_FONT_SLANT_NORMAL) text_sync_runs(ctx, id, td);
+}
+
+static XentFontSlant map_font_style(uint32_t font_style) {
+	if (font_style == 1u) return XENT_FONT_SLANT_OBLIQUE;
+	if (font_style == 2u) return XENT_FONT_SLANT_ITALIC;
+	return XENT_FONT_SLANT_NORMAL;
+}
+
+void flux_prop_textfontstyle(FluxStore *store, XentNodeId id, uint32_t font_style) {
+	FluxTextState *td = text_data(store, id);
+	if (!td) return;
+	XentFontSlant slant = map_font_style(font_style);
+	if (td->slant == slant) return;
+	td->slant = slant;
+	text_sync_runs(flux_store_ctx(store), id, td);
+}
+
+void flux_prop_textdecorations(FluxStore *store, XentNodeId id, int32_t decorations) {
+	FluxTextState *td = text_data(store, id);
+	if (td) td->decorations = ( uint8_t ) (( uint32_t ) decorations & 3u);
 }
 
 static FluxFontIconState *fonticon_data(FluxStore *store, XentNodeId id) {
@@ -305,13 +354,89 @@ void flux_prop_textboxenabled(FluxStore *store, XentNodeId id, bool enabled) {
 	prop_text_input_enabled(store, id, FLUX_CONTROL_TEXT_INPUT, enabled);
 }
 
-void flux_prop_textboxmultiline(FluxStore *store, XentNodeId id, bool multiline) {
-	FluxTextBoxInputState *tb = text_input_data(store, id, FLUX_CONTROL_TEXT_INPUT);
-	if (!tb || tb->base.multiline == multiline) return;
+static void textbox_relayout(FluxTextBoxInputState *tb) {
+	bool multiline = tb->base.accepts_return || tb->base.wrap;
+	if (tb->base.multiline == multiline) return;
 	tb->base.multiline       = multiline;
 	tb->base.scroll_offset_x = 0.0f;
 	tb->base.scroll_offset_y = 0.0f;
 	flux_textbox_syncheight(tb);
+}
+
+void flux_prop_textboxmultiline(FluxStore *store, XentNodeId id, bool multiline) {
+	FluxTextBoxInputState *tb = text_input_data(store, id, FLUX_CONTROL_TEXT_INPUT);
+	if (!tb) return;
+	tb->base.accepts_return = multiline;
+	tb->base.wrap           = multiline;
+	textbox_relayout(tb);
+}
+
+void flux_prop_textboxwrap(FluxStore *store, XentNodeId id, bool wrap) {
+	FluxTextBoxInputState *tb = text_input_data(store, id, FLUX_CONTROL_TEXT_INPUT);
+	if (!tb) return;
+	tb->base.wrap = wrap;
+	textbox_relayout(tb);
+}
+
+void flux_prop_textboxalign(FluxStore *store, XentNodeId id, uint32_t align) {
+	FluxTextBoxInputState *tb = text_input_data(store, id, FLUX_CONTROL_TEXT_INPUT);
+	if (!tb) tb = text_input_data(store, id, FLUX_CONTROL_NUMBER_BOX);
+	if (tb && align <= FLUX_TEXT_JUSTIFY) tb->base.text_align = ( uint8_t ) align;
+}
+
+void flux_prop_textboxcasing(FluxStore *store, XentNodeId id, uint32_t casing) {
+	FluxTextBoxInputState *tb = text_input_data(store, id, FLUX_CONTROL_TEXT_INPUT);
+	if (tb && casing <= FLUX_CASING_UPPER) tb->base.casing = ( uint8_t ) casing;
+}
+
+static void tb_apply_sel_bytes(FluxTextBoxInputState *tb, uint32_t byte_s, uint32_t byte_e) {
+	tb->caret_column_held    = false;
+	tb->base.selection_start = byte_s;
+	tb->base.selection_end   = byte_e;
+	tb->base.cursor_position = byte_e;
+	tb->sel_seen_start       = byte_s;
+	tb->sel_seen_end         = byte_e;
+	tb->sel_seen_init        = true;
+	tb_update_scroll(tb);
+	tb_update_ime_position(tb);
+}
+
+void flux_prop_textboxselstart(FluxStore *store, XentNodeId id, int32_t start) {
+	FluxTextBoxInputState *tb = text_input_data(store, id, FLUX_CONTROL_TEXT_INPUT);
+	if (!tb) return;
+	char const *c = tb_sync_content(tb);
+	uint32_t    cur_s
+	  = tb->base.selection_start < tb->base.selection_end ? tb->base.selection_start : tb->base.selection_end;
+	uint32_t cur_e
+	  = tb->base.selection_start > tb->base.selection_end ? tb->base.selection_start : tb->base.selection_end;
+	if (cur_s > tb->buf_len) cur_s = tb->buf_len;
+	if (cur_e > tb->buf_len) cur_e = tb->buf_len;
+	uint32_t cur_len = flux_utf8_toutf16offset(c, tb->buf_len, cur_e) - flux_utf8_toutf16offset(c, tb->buf_len, cur_s);
+	uint32_t u16_s   = start > 0 ? ( uint32_t ) start : 0u;
+	uint32_t u16_e   = cur_len <= UINT32_MAX - u16_s ? u16_s + cur_len : UINT32_MAX;
+	tb_apply_sel_bytes(
+	  tb, flux_utf16_toutf8offset(c, tb->buf_len, u16_s), flux_utf16_toutf8offset(c, tb->buf_len, u16_e)
+	);
+}
+
+void flux_prop_textboxsellength(FluxStore *store, XentNodeId id, int32_t length) {
+	FluxTextBoxInputState *tb = text_input_data(store, id, FLUX_CONTROL_TEXT_INPUT);
+	if (!tb) return;
+	char const *c = tb_sync_content(tb);
+	uint32_t    cur_s
+	  = tb->base.selection_start < tb->base.selection_end ? tb->base.selection_start : tb->base.selection_end;
+	if (cur_s > tb->buf_len) cur_s = tb->buf_len;
+	uint32_t u16_s   = flux_utf8_toutf16offset(c, tb->buf_len, cur_s);
+	uint32_t u16_len = length > 0 ? ( uint32_t ) length : 0u;
+	uint32_t u16_e   = u16_len <= UINT32_MAX - u16_s ? u16_s + u16_len : UINT32_MAX;
+	tb_apply_sel_bytes(tb, cur_s, flux_utf16_toutf8offset(c, tb->buf_len, u16_e));
+}
+
+void flux_prop_textmaxlength(FluxStore *store, XentNodeId id, int32_t max_length) {
+	FluxNodeRec *nd = component_node(store, id);
+	if (!nd || (nd->component_type != FLUX_CONTROL_TEXT_INPUT && nd->component_type != FLUX_CONTROL_PASSWORD_BOX))
+		return;
+	(( FluxTextBoxState * ) nd->component_data)->max_length = max_length > 0 ? ( uint32_t ) max_length : 0u;
 }
 
 void flux_prop_textboxreadonly(FluxStore *store, XentNodeId id, bool readonly) {
@@ -404,6 +529,26 @@ void flux_prop_passwordplaceholder(FluxStore *store, XentNodeId id, char const *
 	if (tb) flux_str_replace(&tb->base.placeholder, placeholder);
 }
 
+void flux_prop_passwordchar(FluxStore *store, XentNodeId id, char const *ch) {
+	FluxTextBoxInputState *tb = text_input_data(store, id, FLUX_CONTROL_PASSWORD_BOX);
+	if (!tb) return;
+	uint32_t cp = 0u;
+	if (ch && ch [0]) flux_utf8_decode(ch, ( uint32_t ) strlen(ch), 0u, &cp);
+	tb->base.mask_char = cp ? cp : 0x25cfu;
+	tb_update_scroll(tb);
+}
+
+void flux_prop_passwordreveal(FluxStore *store, XentNodeId id, uint32_t mode) {
+	FluxTextBoxInputState *tb = text_input_data(store, id, FLUX_CONTROL_PASSWORD_BOX);
+	if (!tb || mode > FLUX_REVEAL_VISIBLE) return;
+	tb->base.reveal = ( uint8_t ) mode;
+	if (mode != FLUX_REVEAL_PEEK) {
+		tb->password_show_plain = false;
+		xent_sem_setchecked(tb->ctx, tb->node, 0);
+	}
+	tb_update_scroll(tb);
+}
+
 void flux_prop_passwordenabled(FluxStore *store, XentNodeId id, bool enabled) {
 	prop_text_input_enabled(store, id, FLUX_CONTROL_PASSWORD_BOX, enabled);
 }
@@ -433,7 +578,45 @@ void flux_prop_numberboxstep(FluxStore *store, XentNodeId id, double step) {
 	FluxTextBoxInputState *tb = numberbox_data(store, id);
 	if (!tb) return;
 	tb->nb->small_change = step;
-	tb->nb->large_change = step * 10.0;
+}
+
+void flux_prop_numberboxlarge(FluxStore *store, XentNodeId id, double step) {
+	FluxTextBoxInputState *tb = numberbox_data(store, id);
+	if (tb) tb->nb->large_change = step;
+}
+
+void flux_prop_numberboxvalidation(FluxStore *store, XentNodeId id, uint32_t mode) {
+	FluxTextBoxInputState *tb = numberbox_data(store, id);
+	if (!tb || mode > FLUX_NB_VALIDATE_DISABLED) return;
+	tb->nb->validation = ( uint8_t ) mode;
+	nb_coerce_value(tb);
+	nb_popup_sync(tb);
+}
+
+void flux_prop_numberboxwrap(FluxStore *store, XentNodeId id, bool wrap) {
+	FluxTextBoxInputState *tb = numberbox_data(store, id);
+	if (!tb) return;
+	tb->nb->is_wrap_enabled = wrap;
+	nb_popup_sync(tb);
+}
+
+void flux_prop_numberboxexpression(FluxStore *store, XentNodeId id, bool accepts) {
+	FluxTextBoxInputState *tb = numberbox_data(store, id);
+	if (tb) tb->nb->accepts_expression = accepts;
+}
+
+void flux_prop_numberboxplaceholder(FluxStore *store, XentNodeId id, char const *placeholder) {
+	FluxTextBoxInputState *tb = numberbox_data(store, id);
+	if (tb) flux_str_replace(&tb->base.placeholder, placeholder);
+}
+
+void flux_prop_numberboxspin(FluxStore *store, XentNodeId id, uint32_t placement) {
+	FluxTextBoxInputState *tb = numberbox_data(store, id);
+	if (!tb || placement > FLUX_NB_SPIN_INLINE) return;
+	tb->nb->spin_placement = ( uint8_t ) placement;
+	nb_sync_semantics(tb);
+	nb_popup_sync(tb);
+	tb_update_scroll(tb);
 }
 
 void flux_prop_numberboxchanges(FluxStore *store, XentNodeId id, double small_step, double large_step) {
@@ -444,10 +627,7 @@ void flux_prop_numberboxchanges(FluxStore *store, XentNodeId id, double small_st
 }
 
 void flux_prop_numberboxspinenabled(FluxStore *store, XentNodeId id, bool enabled) {
-	FluxTextBoxInputState *tb = numberbox_data(store, id);
-	if (!tb) return;
-	tb->nb->spin_placement = enabled ? FLUX_NB_SPIN_INLINE : FLUX_NB_SPIN_HIDDEN;
-	xent_sem_setexpanded(tb->ctx, tb->node, enabled);
+	flux_prop_numberboxspin(store, id, enabled ? FLUX_NB_SPIN_INLINE : FLUX_NB_SPIN_HIDDEN);
 }
 
 void flux_prop_numberboxenabled(FluxStore *store, XentNodeId id, bool enabled) {
@@ -489,10 +669,19 @@ void flux_prop_repeatlabel(FluxStore *store, XentNodeId id, char const *label) {
 FLUX_PROP(
   repeat, FluxRepeatButtonState, style, style, FluxButtonStyle, FLUX_EXPECT_TYPE(nd, FLUX_CONTROL_REPEAT_BUTTON)
 )
-FLUX_PROP_2(
-  repeat, FluxRepeatButtonState, timing, repeat_delay_ms, repeat_interval_ms, uint32_t, uint32_t,
-  FLUX_EXPECT_TYPE(nd, FLUX_CONTROL_REPEAT_BUTTON)
-)
+
+void flux_prop_repeatdelay(FluxStore *store, XentNodeId id, int32_t delay_ms) {
+	FluxNodeRec *nd = component_node(store, id);
+	if (!nd || !FLUX_EXPECT_TYPE(nd, FLUX_CONTROL_REPEAT_BUTTON) || delay_ms < 0) return;
+	(( FluxRepeatButtonState * ) nd->component_data)->repeat_delay_ms = ( uint32_t ) delay_ms;
+}
+
+void flux_prop_repeatinterval(FluxStore *store, XentNodeId id, int32_t interval_ms) {
+	FluxNodeRec *nd = component_node(store, id);
+	if (!nd || !FLUX_EXPECT_TYPE(nd, FLUX_CONTROL_REPEAT_BUTTON) || interval_ms <= 0) return;
+	(( FluxRepeatButtonState * ) nd->component_data)->repeat_interval_ms = ( uint32_t ) interval_ms;
+}
+
 FLUX_PROP_ENABLED(repeat, FLUX_EXPECT_TYPE(nd, FLUX_CONTROL_REPEAT_BUTTON))
 
 void flux_prop_repeaticon(FluxStore *store, XentNodeId id, char const *icon_name) {

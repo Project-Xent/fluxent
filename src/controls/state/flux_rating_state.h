@@ -9,6 +9,17 @@
 
 #define FLUX_RATING_CAPTION_GAP 12.0f
 
+typedef enum FluxRatingIcon
+{
+	FLUX_RATING_SET,
+	FLUX_RATING_UNSET,
+	FLUX_RATING_PLACEHOLDER,
+	FLUX_RATING_HOVER,
+	FLUX_RATING_HOVER_PLACEHOLDER,
+	FLUX_RATING_DISABLED,
+	FLUX_RATING_ICONS,
+} FluxRatingIcon;
+
 typedef struct FluxRatingState {
 	FluxStore *store;
 	XentNodeId node;
@@ -20,8 +31,8 @@ typedef struct FluxRatingState {
 	bool       is_read_only;
 	double     item_spacing;
 	double     star_size;
-	uint32_t   set_glyph;
-	uint32_t   unset_glyph;
+	uint32_t   glyph [FLUX_RATING_ICONS];
+	char      *image [FLUX_RATING_ICONS];
 	char      *caption;
 	char       uia_value [64];
 

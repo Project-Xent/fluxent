@@ -1,4 +1,5 @@
 #include "a11y/flux_uia_app.h"
+#include <float.h>
 #include "controls/behavior/flux_list_internal.h"
 #include "controls/behavior/flux_nav_internal.h"
 #include "flux_host_internal.h"
@@ -23,8 +24,10 @@
 #include "controls/behavior/flux_cmdbar.h"
 #include "host/flux_prop_apply.h"
 #include "controls/textbox/tb_internal.h"
+#include "controls/flux_field.h"
 #include "motion/flux_motion_internal.h"
 #include "render/flux_resource_intern.h"
+#include "runtime/flux_str.h"
 #include <controls/state/flux_list_view_state.h>
 #include <controls/state/flux_pager_state.h>
 #include <controls/state/flux_person_picture_state.h>
@@ -59,9 +62,13 @@
 #define ON(id, kind, fn) {XTK_PROP_##id, XTK_VALUE_##kind, fn}
 #define END              {XTK_PROP_ID_INVALID, 0, NULL}
 
-static float stored_f32(FluxHostState const *R, XtkCtrl control, XtkPropertyId id) {
+static float stored_f32_or(FluxHostState const *R, XtkCtrl control, XtkPropertyId id, float fallback) {
 	PropEntry const *entry = flux_host_propfindc(R, control, id);
-	return entry && entry->value.kind == XTK_VALUE_F32 ? entry->value.u.f32 : 0.0f;
+	return entry && entry->value.kind == XTK_VALUE_F32 ? entry->value.u.f32 : fallback;
+}
+
+static float stored_f32(FluxHostState const *R, XtkCtrl control, XtkPropertyId id) {
+	return stored_f32_or(R, control, id, 0.0f);
 }
 
 static double stored_f64(FluxHostState const *R, XtkCtrl control, XtkPropertyId id, double fallback) {
@@ -231,7 +238,7 @@ HANDLER(prop_margin) {
 	XentInsets insets = {
 	  stored_f32(R, control, XTK_PROP_MARGIN_LEFT), stored_f32(R, control, XTK_PROP_MARGIN_TOP),
 	  stored_f32(R, control, XTK_PROP_MARGIN_RIGHT), stored_f32(R, control, XTK_PROP_MARGIN_BOTTOM)};
-	return xent_setm(R->ctx, node, insets);
+	return flux_field_setmargin(R->store, R->ctx, node, insets);
 }
 
 HANDLER(prop_padding) {
@@ -376,6 +383,10 @@ HANDLER(prop_style_rotation) {
 
 HANDLER(prop_motion_implicit) {
 	( void ) control;
+	if (!v->u.bytes.len) {
+		flux_motion_setimplicit(R->store, node, NULL);
+		return true;
+	}
 	if (!v->u.bytes.data || v->u.bytes.len != sizeof(MotionImplicitWire)) return false;
 	MotionImplicitWire wire;
 	memcpy(&wire, v->u.bytes.data, sizeof(wire));
@@ -406,9 +417,11 @@ HANDLER(prop_connected_key) {
 
 HANDLER(prop_connected_config) {
 	( void ) control;
-	if (!v->u.bytes.data || v->u.bytes.len != sizeof(ConnectedCfgWire)) return false;
-	ConnectedCfgWire cw;
-	memcpy(&cw, v->u.bytes.data, sizeof(cw));
+	ConnectedCfgWire cw = {.kind = FLUX_CONNECTED_GRAVITY, .shadow = 1u};
+	if (v->u.bytes.len) {
+		if (!v->u.bytes.data || v->u.bytes.len != sizeof(cw)) return false;
+		memcpy(&cw, v->u.bytes.data, sizeof(cw));
+	}
 	struct FluxMotionState *st = flux_motion_ensurestate(R->store, node);
 	if (!st) return false;
 	st->connected_cfg = (FluxConnectedCfg) {
@@ -525,16 +538,21 @@ FluxPropHandler const flux_props_togglesplit [] = {
   END,
 };
 
+
 SETTER(repeat_label, flux_prop_repeatlabel, str_or_empty(v))
 SETTER(repeat_icon, flux_prop_repeaticon, str_or_empty(v))
 SETTER(repeat_style, flux_prop_repeatstyle, ( FluxButtonStyle ) v->u.u32)
 SETTER(repeat_enabled, flux_prop_repeatenabled, v->u.b)
+SETTER(repeat_delay, flux_prop_repeatdelay, v->u.i32)
+SETTER(repeat_interval, flux_prop_repeatinterval, v->u.i32)
 
 FluxPropHandler const flux_props_repeat [] = {
   ON(TEXT, STRING, repeat_label),
   ON(ICON, STRING, repeat_icon),
   ON(BUTTON_STYLE, ENUM, repeat_style),
   ON(ENABLED, BOOL, repeat_enabled),
+  ON(REPEAT_DELAY, I32, repeat_delay),
+  ON(REPEAT_INTERVAL, I32, repeat_interval),
   END,
 };
 
@@ -588,16 +606,50 @@ FluxPropHandler const flux_props_checkbox [] = {
   END,
 };
 
+HANDLER(radio_group_name) {
+	( void ) control;
+	FluxCheckboxState *cd = component(R, node);
+	if (cd) flux_str_replace(&cd->group_name, str_or_empty(v));
+	return true;
+}
+
+HANDLER(switch_on_content) {
+	( void ) control;
+	FluxCheckboxState *cd = component(R, node);
+	if (!cd) return true;
+	cd->on_set = strcmp(str_or_empty(v), "On") != 0;
+	flux_str_replace(&cd->on_content, str_or_empty(v));
+	flux_switch_updatemetrics(R->store, node);
+	return true;
+}
+
+HANDLER(switch_off_content) {
+	( void ) control;
+	FluxCheckboxState *cd = component(R, node);
+	if (!cd) return true;
+	cd->off_set = strcmp(str_or_empty(v), "Off") != 0;
+	flux_str_replace(&cd->off_content, str_or_empty(v));
+	flux_switch_updatemetrics(R->store, node);
+	return true;
+}
+
 FluxPropHandler const flux_props_radio [] = {
   ON(TEXT, STRING, check_label),
   ON(ENABLED, BOOL, check_enabled),
   ON(CHECKED, BOOL, check_checked),
+  ON(GROUP_NAME, STRING, radio_group_name),
   END,
 };
+
+HANDLER(field_header);
+HANDLER(field_desc);
 
 FluxPropHandler const flux_props_switch [] = {
   ON(ENABLED, BOOL, check_enabled),
   ON(CHECKED, BOOL, check_checked),
+  ON(HEADER, STRING, field_header),
+  ON(ON_CONTENT, STRING, switch_on_content),
+  ON(OFF_CONTENT, STRING, switch_off_content),
   END,
 };
 
@@ -630,6 +682,9 @@ SETTER(slider_snaps_to, flux_prop_slidersnapsto, ( FluxSliderSnapsTo ) v->u.u32)
 SETTER(slider_small_change, flux_prop_slidersmallchange, v->u.f32)
 SETTER(slider_large_change, flux_prop_sliderlargechange, v->u.f32)
 SETTER(slider_is_range, flux_slider_setrange, v->u.b)
+SETTER(slider_reversed, flux_slider_setreversed, v->u.b)
+SETTER(slider_thumbtip, flux_slider_setthumbtip, v->u.b)
+SETTER(slider_vtip, flux_slider_setvtip, ( uint8_t ) v->u.u32)
 
 HANDLER(slider_range_start) {
 	( void ) control;
@@ -658,6 +713,10 @@ FluxPropHandler const flux_props_slider [] = {
   ON(IS_RANGE, BOOL, slider_is_range),
   ON(RANGE_START, F32, slider_range_start),
   ON(RANGE_END, F32, slider_range_end),
+  ON(DIRECTION_REVERSED, BOOL, slider_reversed),
+  ON(THUMB_TOOLTIP, BOOL, slider_thumbtip),
+  ON(VERTICAL_TIP_PLACEMENT, ENUM, slider_vtip),
+  ON(HEADER, STRING, field_header),
   END,
 };
 
@@ -666,6 +725,22 @@ SETTER(textbox_enabled, flux_prop_textboxenabled, v->u.b)
 SETTER(textbox_placeholder, flux_prop_textboxplaceholder, str_or_empty(v))
 SETTER(textbox_readonly, flux_prop_textboxreadonly, v->u.b)
 SETTER(textbox_multiline, flux_prop_textboxmultiline, v->u.b)
+SETTER(textbox_wrap, flux_prop_textboxwrap, v->u.b)
+SETTER(textbox_align, flux_prop_textboxalign, v->u.u32)
+SETTER(textbox_casing, flux_prop_textboxcasing, v->u.u32)
+SETTER(textbox_selstart, flux_prop_textboxselstart, v->u.i32)
+SETTER(textbox_sellength, flux_prop_textboxsellength, v->u.i32)
+SETTER(text_max_length, flux_prop_textmaxlength, v->u.i32)
+
+HANDLER(field_header) {
+	( void ) control;
+	return flux_field_setheader(R->store, R->ctx, node, v->u.string.data);
+}
+
+HANDLER(field_desc) {
+	( void ) control;
+	return flux_field_setdesc(R->store, R->ctx, node, v->u.string.data);
+}
 
 FluxPropHandler const flux_props_textbox [] = {
   ON(TEXT, STRING, textbox_content),
@@ -673,32 +748,54 @@ FluxPropHandler const flux_props_textbox [] = {
   ON(PLACEHOLDER, STRING, textbox_placeholder),
   ON(READ_ONLY, BOOL, textbox_readonly),
   ON(MULTILINE, BOOL, textbox_multiline),
+  ON(TEXT_WRAP, BOOL, textbox_wrap),
+  ON(TEXT_ALIGN, ENUM, textbox_align),
+  ON(CHARACTER_CASING, ENUM, textbox_casing),
+  ON(SELECTION_START, I32, textbox_selstart),
+  ON(SELECTION_LENGTH, I32, textbox_sellength),
+  ON(MAX_LENGTH, I32, text_max_length),
+  ON(HEADER, STRING, field_header),
+  ON(DESCRIPTION, STRING, field_desc),
   END,
 };
 
 SETTER(password_content, flux_prop_passwordcontent, str_or_empty(v))
 SETTER(password_enabled, flux_prop_passwordenabled, v->u.b)
 SETTER(password_placeholder, flux_prop_passwordplaceholder, str_or_empty(v))
+SETTER(password_char, flux_prop_passwordchar, str_or_empty(v))
+SETTER(password_reveal, flux_prop_passwordreveal, v->u.u32)
 
 FluxPropHandler const flux_props_password [] = {
   ON(TEXT, STRING, password_content),
   ON(ENABLED, BOOL, password_enabled),
   ON(PLACEHOLDER, STRING, password_placeholder),
+  ON(MAX_LENGTH, I32, text_max_length),
+  ON(PASSWORD_CHAR, STRING, password_char),
+  ON(REVEAL_MODE, ENUM, password_reveal),
+  ON(HEADER, STRING, field_header),
+  ON(DESCRIPTION, STRING, field_desc),
   END,
 };
 
 SETTER(number_enabled, flux_prop_numberboxenabled, v->u.b)
 SETTER(number_value, flux_prop_numberboxvalue, v->u.f64)
 SETTER(number_step, flux_prop_numberboxstep, v->u.f64)
-SETTER(number_hide_spin, flux_prop_numberboxspinenabled, !v->u.b)
+SETTER(number_spin, flux_prop_numberboxspin, v->u.u32)
+SETTER(number_large, flux_prop_numberboxlarge, v->u.f64)
+SETTER(number_validation, flux_prop_numberboxvalidation, v->u.u32)
+SETTER(number_wrap, flux_prop_numberboxwrap, v->u.b)
+SETTER(number_expression, flux_prop_numberboxexpression, v->u.b)
+SETTER(number_placeholder, flux_prop_numberboxplaceholder, str_or_empty(v))
 
 HANDLER(number_max) {
-	flux_prop_numberboxrange(R->store, node, stored_f64(R, control, XTK_PROP_MIN_F64, 0.0), v->u.f64);
+	double min = stored_f64(R, control, XTK_PROP_MIN_F64, -DBL_MAX);
+	flux_prop_numberboxrange(R->store, node, fmin(min, v->u.f64), v->u.f64);
 	return true;
 }
 
 HANDLER(number_min) {
-	flux_prop_numberboxrange(R->store, node, v->u.f64, stored_f64(R, control, XTK_PROP_MAX_F64, 100.0));
+	double max = stored_f64(R, control, XTK_PROP_MAX_F64, DBL_MAX);
+	flux_prop_numberboxrange(R->store, node, v->u.f64, fmax(max, v->u.f64));
 	return true;
 }
 
@@ -708,7 +805,15 @@ FluxPropHandler const flux_props_number [] = {
   ON(MAX_F64, F64, number_max),
   ON(MIN_F64, F64, number_min),
   ON(STEP_F64, F64, number_step),
-  ON(HIDE_SPIN, BOOL, number_hide_spin),
+  ON(SPIN_PLACEMENT, ENUM, number_spin),
+  ON(LARGE_STEP_F64, F64, number_large),
+  ON(VALIDATION_MODE, ENUM, number_validation),
+  ON(WRAP_ENABLED, BOOL, number_wrap),
+  ON(ACCEPTS_EXPRESSION, BOOL, number_expression),
+  ON(PLACEHOLDER, STRING, number_placeholder),
+  ON(TEXT_ALIGN, ENUM, textbox_align),
+  ON(HEADER, STRING, field_header),
+  ON(DESCRIPTION, STRING, field_desc),
   END,
 };
 
@@ -721,6 +826,8 @@ SETTER(text_max_lines, flux_prop_textmaxlines, v->u.i32 > 0 ? ( uint32_t ) v->u.
 SETTER(text_wrap, flux_prop_textwrap, v->u.b)
 SETTER(text_selectable, flux_prop_textselectable, v->u.b)
 SETTER(text_font_family, flux_prop_textfontfamily, str_or_empty(v))
+SETTER(text_font_style, flux_prop_textfontstyle, v->u.u32)
+SETTER(text_decorations, flux_prop_textdecorations, v->u.i32)
 
 HANDLER(text_trim) {
 	( void ) control;
@@ -733,6 +840,8 @@ FluxPropHandler const flux_props_text [] = {
   ON(FONT_FAMILY, STRING, text_font_family),
   ON(FONT_SIZE, F32, text_font_size),
   ON(FONT_WEIGHT, ENUM, text_font_weight),
+  ON(FONT_STYLE, ENUM, text_font_style),
+  ON(TEXT_DECORATIONS, I32, text_decorations),
   ON(TEXT_ALIGN, ENUM, text_align),
   ON(FOREGROUND, COLOR, text_foreground),
   ON(MAX_LINES, I32, text_max_lines),
@@ -771,9 +880,96 @@ HANDLER(scroll_y) {
 	return true;
 }
 
+static FluxScrollState *scroll_state_for(FluxStore *store, XentNodeId node) {
+	FluxNodeRec *nd = flux_store_find(store, node);
+	return nd && nd->component_type == FLUX_CONTROL_SCROLL ? ( FluxScrollState * ) nd->component_data : NULL;
+}
+
+static FluxScrollBarVis scroll_map_vis(uint32_t v) {
+	switch (( XtkScrollBarVis ) v) {
+	case XTK_SCROLLBAR_VIS_VISIBLE  : return FLUX_SCROLL_ALWAYS;
+	case XTK_SCROLLBAR_VIS_HIDDEN   :
+	case XTK_SCROLLBAR_VIS_DISABLED : return FLUX_SCROLL_NEVER;
+	default                         : return FLUX_SCROLL_AUTO;
+	}
+}
+
+static void scroll_update_locks(FluxScrollState *sd) {
+	sd->h_locked
+	  = ( uint8_t ) (sd->h_mode_raw == XTK_SCROLL_MODE_DISABLED || sd->h_vis_raw == XTK_SCROLLBAR_VIS_DISABLED);
+	sd->v_locked
+	  = ( uint8_t ) (sd->v_mode_raw == XTK_SCROLL_MODE_DISABLED || sd->v_vis_raw == XTK_SCROLLBAR_VIS_DISABLED);
+}
+
+static float scroll_clamp_anchor(float f) {
+	if (f < 0.0f) return 0.0f;
+	if (f > 1.0f) return 1.0f;
+	return f;
+}
+
+HANDLER(scroll_hbar_vis) {
+	( void ) control;
+	FluxScrollState *sd = scroll_state_for(R->store, node);
+	if (!sd) return false;
+	sd->h_vis_raw = ( uint8_t ) v->u.u32;
+	sd->h_vis     = scroll_map_vis(v->u.u32);
+	scroll_update_locks(sd);
+	return true;
+}
+
+HANDLER(scroll_vbar_vis) {
+	( void ) control;
+	FluxScrollState *sd = scroll_state_for(R->store, node);
+	if (!sd) return false;
+	sd->v_vis_raw = ( uint8_t ) v->u.u32;
+	sd->v_vis     = scroll_map_vis(v->u.u32);
+	scroll_update_locks(sd);
+	return true;
+}
+
+HANDLER(scroll_h_mode) {
+	( void ) control;
+	FluxScrollState *sd = scroll_state_for(R->store, node);
+	if (!sd) return false;
+	sd->h_mode_raw = ( uint8_t ) v->u.u32;
+	scroll_update_locks(sd);
+	return true;
+}
+
+HANDLER(scroll_v_mode) {
+	( void ) control;
+	FluxScrollState *sd = scroll_state_for(R->store, node);
+	if (!sd) return false;
+	sd->v_mode_raw = ( uint8_t ) v->u.u32;
+	scroll_update_locks(sd);
+	return true;
+}
+
+HANDLER(scroll_h_anchor) {
+	( void ) control;
+	FluxScrollState *sd = scroll_state_for(R->store, node);
+	if (!sd) return false;
+	sd->h_anchor = scroll_clamp_anchor(v->u.f32);
+	return true;
+}
+
+HANDLER(scroll_v_anchor) {
+	( void ) control;
+	FluxScrollState *sd = scroll_state_for(R->store, node);
+	if (!sd) return false;
+	sd->v_anchor = scroll_clamp_anchor(v->u.f32);
+	return true;
+}
+
 FluxPropHandler const flux_props_scroll [] = {
   ON(SCROLL_X, F32, scroll_x),
   ON(SCROLL_Y, F32, scroll_y),
+  ON(H_SCROLLBAR_VIS, ENUM, scroll_hbar_vis),
+  ON(V_SCROLLBAR_VIS, ENUM, scroll_vbar_vis),
+  ON(H_SCROLL_MODE, ENUM, scroll_h_mode),
+  ON(V_SCROLL_MODE, ENUM, scroll_v_mode),
+  ON(H_ANCHOR_RATIO, F32, scroll_h_anchor),
+  ON(V_ANCHOR_RATIO, F32, scroll_v_anchor),
   END,
 };
 
@@ -956,6 +1152,10 @@ SETTER(list_first, flux_list_stagefirst, v->u.i32)
 SETTER(list_mode, flux_list_setmode, ( XtkListSelMode ) v->u.u32)
 SETTER(list_content_w, flux_list_setcontentw, v->u.f32)
 
+SETTER(list_multicheck, flux_list_setmulticheck, v->u.b)
+SETTER(list_followfocus, flux_list_setfollowfocus, v->u.b)
+SETTER(list_cachelen, flux_list_setcachelen, v->u.f32)
+
 HANDLER(list_scroll_x) {
 	( void ) control;
 	flux_list_setscroll(R->store, node, v->u.f32, NAN);
@@ -980,6 +1180,9 @@ FluxPropHandler const flux_props_list [] = {
   ON(GROUPS, BYTES, list_groups),
   ON(ITEMS, BYTES, list_names),
   ON(RECTANGLE_SELECTION, BOOL, list_rectsel),
+  ON(MULTI_CHECKBOX, BOOL, list_multicheck),
+  ON(SELECTION_FOLLOWS_FOCUS, BOOL, list_followfocus),
+  ON(CACHE_LENGTH, F32, list_cachelen),
   ON(CONTENT_WIDTH, F32, list_content_w),
   ON(SCROLL_X, F32, list_scroll_x),
   ON(SCROLL_Y, F32, list_scroll_y),
@@ -996,6 +1199,9 @@ FluxPropHandler const flux_props_itemsview [] = {
   ON(COLUMN_COUNT, I32, list_columns),
   ON(SELECTION_MODE, ENUM, list_mode),
   ON(ITEM_INVOKED_ENABLED, BOOL, list_invoked),
+  ON(MULTI_CHECKBOX, BOOL, list_multicheck),
+  ON(SELECTION_FOLLOWS_FOCUS, BOOL, list_followfocus),
+  ON(CACHE_LENGTH, F32, list_cachelen),
   ON(CONTENT_WIDTH, F32, list_content_w),
   ON(SCROLL_X, F32, list_scroll_x),
   ON(SCROLL_Y, F32, list_scroll_y),
@@ -1070,14 +1276,7 @@ static void breadcrumb_items(FluxHostState *R, XtkCtrl control, XentNodeId node,
 
 static void tabs_items(FluxHostState *R, XtkCtrl control, XentNodeId node, FluxWireItems const *wire) {
 	( void ) control;
-	if ((wire->count & 1) != 0 || wire->count / 2 > FLUX_TAB_VIEW_MAX_TABS) return;
-	char const *icons [FLUX_TAB_VIEW_MAX_TABS];
-	char const *labels [FLUX_TAB_VIEW_MAX_TABS];
-	for (int i = 0; i < wire->count / 2; i++) {
-		icons [i]  = wire->items [i * 2][0] ? wire->items [i * 2] : NULL;
-		labels [i] = wire->items [i * 2 + 1];
-	}
-	flux_tabs_setitems(R->store, node, icons, labels, wire->count / 2);
+	if ((wire->count & 1) == 0) flux_tabs_setitems(R->store, node, wire->items, wire->count / 2);
 }
 
 static void selector_items(FluxHostState *R, XtkCtrl control, XentNodeId node, FluxWireItems const *wire) {
@@ -1106,6 +1305,9 @@ SETTER(combo_text, flux_prop_combotext, str_or_empty(v))
 SETTER(combo_placeholder, flux_prop_comboplaceholder, str_or_empty(v))
 SETTER(combo_editable, flux_prop_comboeditable, v->u.b)
 SETTER(combo_selected, flux_prop_comboselected, v->u.i32)
+SETTER(combo_open, flux_prop_comboopen, v->u.b)
+SETTER(combo_max_dropdown, flux_prop_combomaxdropdown, v->u.f32)
+SETTER(combo_text_search, flux_prop_combotextsearch, v->u.b)
 
 FluxPropHandler const flux_props_combo [] = {
   ON(TEXT, STRING, combo_text),
@@ -1113,6 +1315,11 @@ FluxPropHandler const flux_props_combo [] = {
   ON(IS_EDITABLE, BOOL, combo_editable),
   ON(ITEMS, BYTES, combo_items_prop),
   ON(SELECTED_INDEX, I32, combo_selected),
+  ON(OPEN, BOOL, combo_open),
+  ON(MAX_DROPDOWN_HEIGHT, F32, combo_max_dropdown),
+  ON(TEXT_SEARCH, BOOL, combo_text_search),
+  ON(HEADER, STRING, field_header),
+  ON(DESCRIPTION, STRING, field_desc),
   END,
 };
 
@@ -1136,6 +1343,9 @@ SETTER(suggest_content, flux_suggest_setcontent, str_or_empty(v))
 SETTER(suggest_icon, flux_suggest_setqueryicon, str_or_empty(v))
 SETTER(suggest_enabled, flux_suggest_setenabled, v->u.b)
 SETTER(suggest_placeholder, flux_suggest_setplaceholder, str_or_empty(v))
+SETTER(suggest_open, flux_suggest_setopen, v->u.b)
+SETTER(suggest_max_list, flux_suggest_setmaxlist, v->u.f32)
+SETTER(suggest_update_text, flux_suggest_setupdatetext, v->u.b)
 
 FluxPropHandler const flux_props_suggest [] = {
   ON(TEXT, STRING, suggest_content),
@@ -1143,6 +1353,11 @@ FluxPropHandler const flux_props_suggest [] = {
   ON(ENABLED, BOOL, suggest_enabled),
   ON(PLACEHOLDER, STRING, suggest_placeholder),
   ON(ITEMS, BYTES, suggest_items_prop),
+  ON(OPEN, BOOL, suggest_open),
+  ON(MAX_SUGGESTION_HEIGHT, F32, suggest_max_list),
+  ON(UPDATE_TEXT_ON_SELECT, BOOL, suggest_update_text),
+  ON(HEADER, STRING, field_header),
+  ON(DESCRIPTION, STRING, field_desc),
   END,
 };
 
@@ -1156,11 +1371,25 @@ FluxPropHandler const flux_props_breadcrumb [] = {
 
 SETTER(tabs_select, flux_tabs_select, v->u.i32)
 SETTER(tabs_add_visible, flux_tabs_setaddvisible, v->u.b)
+SETTER(tabs_width_mode, flux_tabs_setwidthmode, ( int ) v->u.u32)
+SETTER(tabs_close_overlay, flux_tabs_setcloseoverlay, ( int ) v->u.u32)
+
+HANDLER(tabs_closable) {
+	( void ) control;
+	flux_tabs_setclosable(R->store, node, v->u.bytes.data, v->u.bytes.len);
+	return true;
+}
+
+SETTER(tabs_can_reorder, flux_tabs_setcanreorder, v->u.b)
 
 FluxPropHandler const flux_props_tabs [] = {
   ON(ITEMS, BYTES, tabs_items_prop),
   ON(SELECTED_INDEX, I32, tabs_select),
   ON(ADD_VISIBLE, BOOL, tabs_add_visible),
+  ON(TAB_WIDTH_MODE, ENUM, tabs_width_mode),
+  ON(CLOSE_OVERLAY_MODE, ENUM, tabs_close_overlay),
+  ON(TAB_NOT_CLOSABLE, BYTES, tabs_closable),
+  ON(CAN_REORDER, BOOL, tabs_can_reorder),
   END,
 };
 
@@ -1196,12 +1425,47 @@ HANDLER(tree_selected) {
 }
 
 SETTER(tree_mode, flux_tree_setmode, ( XtkTreeSelMode ) v->u.u32)
+SETTER(tree_cells, flux_tree_setcells, v->u.i32)
+SETTER(tree_first, flux_tree_setrealizedfirst, v->u.i32)
+SETTER(tree_contentw, flux_tree_setcontentw, v->u.f32)
+
+HANDLER(tree_expanded_glyph) {
+	( void ) control;
+	flux_tree_setglyph(R->store, node, str_or_empty(v), true);
+	return true;
+}
+
+HANDLER(tree_collapsed_glyph) {
+	( void ) control;
+	flux_tree_setglyph(R->store, node, str_or_empty(v), false);
+	return true;
+}
+
+HANDLER(tree_scroll_x) {
+	( void ) control;
+	flux_tree_setscroll(R->store, node, v->u.f32, NAN);
+	return true;
+}
+
+HANDLER(tree_scroll_y) {
+	( void ) control;
+	flux_tree_setscroll(R->store, node, NAN, v->u.f32);
+	return true;
+}
 
 FluxPropHandler const flux_props_tree [] = {
   ON(ITEMS, BYTES, tree_items),
+  ON(ITEM_COUNT, I32, prop_none),
   ON(ITEM_HEIGHT, F32, tree_height),
   ON(SELECTED_INDEX, I32, tree_selected),
   ON(SELECTION_MODE, ENUM, tree_mode),
+  ON(COLUMN_COUNT, I32, tree_cells),
+  ON(REALIZED_FIRST, I32, tree_first),
+  ON(CONTENT_WIDTH, F32, tree_contentw),
+  ON(EXPANDED_GLYPH, STRING, tree_expanded_glyph),
+  ON(COLLAPSED_GLYPH, STRING, tree_collapsed_glyph),
+  ON(SCROLL_X, F32, tree_scroll_x),
+  ON(SCROLL_Y, F32, tree_scroll_y),
   END,
 };
 
@@ -1259,6 +1523,7 @@ FluxPropHandler const flux_props_badge [] = {
 SETTER(expander_width, flux_prop_expanderwidth, v->u.f32)
 SETTER(expander_header, flux_prop_expanderheader, str_or_empty(v))
 SETTER(expander_content_height, flux_prop_expandercontentheight, v->u.f32)
+SETTER(expander_direction, flux_prop_expanderdirection, v->u.u32)
 
 HANDLER(expander_expanded) {
 	( void ) control;
@@ -1271,6 +1536,7 @@ FluxPropHandler const flux_props_expander [] = {
   ON(TEXT, STRING, expander_header),
   ON(EXPANDED, BOOL, expander_expanded),
   ON(CONTENT_HEIGHT, F32, expander_content_height),
+  ON(EXPAND_DIRECTION, ENUM, expander_direction),
   END,
 };
 
@@ -1278,12 +1544,20 @@ SETTER(infobar_title, flux_prop_infobartitle, str_or_empty(v))
 SETTER(infobar_message, flux_prop_infobarmessage, str_or_empty(v))
 SETTER(infobar_severity, flux_prop_infobarseverity, ( FluxInfoBarSeverity ) v->u.u32)
 SETTER(infobar_closable, flux_prop_infobarclosable, v->u.b)
+SETTER(infobar_open, flux_prop_infobaropen, v->u.b)
+SETTER(infobar_icon, flux_infobar_seticon, str_or_empty(v))
+SETTER(infobar_icon_visible, flux_infobar_seticonvisible, v->u.b)
+SETTER(infobar_action, flux_infobar_setaction, str_or_empty(v))
 
 FluxPropHandler const flux_props_infobar [] = {
   ON(TEXT, STRING, infobar_title),
   ON(MESSAGE, STRING, infobar_message),
   ON(SEVERITY, ENUM, infobar_severity),
   ON(CLOSABLE, BOOL, infobar_closable),
+  ON(OPEN, BOOL, infobar_open),
+  ON(ICON, STRING, infobar_icon),
+  ON(ICON_VISIBLE, BOOL, infobar_icon_visible),
+  ON(ACTION_TEXT, STRING, infobar_action),
   END,
 };
 
@@ -1293,13 +1567,28 @@ static void dialog_config(FluxHostState *R, XtkCtrl control, XentNodeId node) {
 	flux_dialog_configure(
 	  R->store, node, stored_string(R, control, XTK_PROP_TEXT), stored_string(R, control, XTK_PROP_PRIMARY_TEXT),
 	  stored_string(R, control, XTK_PROP_SECONDARY_TEXT), stored_string(R, control, XTK_PROP_CLOSE_TEXT),
-	  width > 0.0f ? width : 400.0f, content > 0.0f ? content : 120.0f
+	  width > 0.0f ? width : 0.0f, content > 0.0f ? content : 0.0f
 	);
 }
 
 CONFIG(dialog_config_prop, dialog_config)
 SETTER(dialog_open, flux_dialog_synchost, v->u.b)
 SETTER(dialog_default_button, flux_dialog_setdefaultbutton, ( XtkDialogButton ) v->u.u32)
+SETTER(dialog_full_size, flux_dialog_setfullsize, v->u.b)
+SETTER(dialog_closable, flux_dialog_setclosable, v->u.b)
+SETTER(dialog_defer_close, flux_dialog_setdeferclose, v->u.b)
+
+HANDLER(dialog_primary_enabled) {
+	( void ) control;
+	flux_dialog_setbuttonenabled(R->store, node, 0, v->u.b);
+	return true;
+}
+
+HANDLER(dialog_secondary_enabled) {
+	( void ) control;
+	flux_dialog_setbuttonenabled(R->store, node, 1, v->u.b);
+	return true;
+}
 
 FluxPropHandler const flux_props_dialog [] = {
   ON(WIDTH, F32, dialog_config_prop),
@@ -1309,6 +1598,11 @@ FluxPropHandler const flux_props_dialog [] = {
   ON(SECONDARY_TEXT, STRING, dialog_config_prop),
   ON(CLOSE_TEXT, STRING, dialog_config_prop),
   ON(DIALOG_DEFAULT_BUTTON, ENUM, dialog_default_button),
+  ON(PRIMARY_ENABLED, BOOL, dialog_primary_enabled),
+  ON(SECONDARY_ENABLED, BOOL, dialog_secondary_enabled),
+  ON(FULL_SIZE, BOOL, dialog_full_size),
+  ON(CLOSABLE, BOOL, dialog_closable),
+  ON(DEFER_CLOSE, BOOL, dialog_defer_close),
   ON(OPEN, BOOL, dialog_open),
   END,
 };
@@ -1348,6 +1642,9 @@ HANDLER(teachtip_untargeted) {
 }
 
 SETTER(teachtip_placement, flux_teachtip_setplacement, ( FluxTeachingTipPlacement ) v->u.u32)
+SETTER(teachtip_target_id, flux_teachtip_settargetid, str_or_empty(v))
+SETTER(teachtip_constrain, flux_teachtip_setconstrain, v->u.b)
+SETTER(teachtip_hero_placement, flux_teachtip_setheroplacement, v->u.u32)
 
 FluxPropHandler const flux_props_teachtip [] = {
   ON(TEXT, STRING, teachtip_text),
@@ -1362,24 +1659,97 @@ FluxPropHandler const flux_props_teachtip [] = {
   ON(OPEN, BOOL, teachtip_open),
   ON(PLACEMENT, ENUM, teachtip_placement),
   ON(UNTARGETED, BOOL, teachtip_untargeted),
+  ON(TARGET_ID, STRING, teachtip_target_id),
+  ON(CONSTRAIN_TO_ROOT, BOOL, teachtip_constrain),
+  ON(HERO_PLACEMENT, ENUM, teachtip_hero_placement),
   END,
 };
 
 SETTER(menufly_text, flux_host_menuflysettext, str_or_empty(v))
+SETTER(menufly_placement, flux_host_menuflysetplacement, v->u.u32)
+SETTER(menufly_show_mode, flux_host_menuflysetshowmode, v->u.u32)
+SETTER(menufly_overlay, flux_host_menuflysetoverlay, v->u.u32)
+SETTER(menufly_open_anim, flux_host_menuflysetopenanim, v->u.b)
+SETTER(menufly_open, flux_host_menuflysetopen, v->u.b)
 
 FluxPropHandler const flux_props_menufly [] = {
   ON(TEXT, STRING, menufly_text),
+  ON(PLACEMENT, ENUM, menufly_placement),
+  ON(SHOW_MODE, ENUM, menufly_show_mode),
+  ON(OVERLAY_MODE, ENUM, menufly_overlay),
+  ON(OPEN_CLOSE_ANIM, BOOL, menufly_open_anim),
+  ON(OPEN, BOOL, menufly_open),
   END,
 };
 
 SETTER(menuitem_text, flux_host_menuitemsettext, str_or_empty(v))
 SETTER(menuitem_icon, flux_host_menuitemseticon, str_or_empty(v))
 SETTER(menuitem_enabled, flux_host_menuitemsetenabled, v->u.b)
+SETTER(menuitem_kind, flux_host_menuitemsetkind, v->u.u32)
+SETTER(menuitem_checked, flux_host_menuitemsetchecked, v->u.b)
+SETTER(menuitem_group, flux_host_menuitemsetgroup, str_or_empty(v))
+SETTER(menuitem_accel, flux_host_menuitemsetaccel, str_or_empty(v))
 
 FluxPropHandler const flux_props_menuitem [] = {
   ON(TEXT, STRING, menuitem_text),
   ON(ICON, STRING, menuitem_icon),
   ON(ENABLED, BOOL, menuitem_enabled),
+  ON(MENU_ITEM_KIND, ENUM, menuitem_kind),
+  ON(CHECKED, BOOL, menuitem_checked),
+  ON(GROUP_NAME, STRING, menuitem_group),
+  ON(ACCELERATOR_TEXT, STRING, menuitem_accel),
+  END,
+};
+
+SETTER(flyout_open, flux_host_flyoutsetopen, v->u.b)
+SETTER(flyout_enabled, flux_host_flyoutsetenabled, v->u.b)
+SETTER(flyout_placement, flux_host_flyoutsetplacement, v->u.u32)
+SETTER(flyout_show_mode, flux_host_flyoutsetshowmode, v->u.u32)
+SETTER(flyout_overlay, flux_host_flyoutsetoverlay, v->u.u32)
+SETTER(flyout_open_anim, flux_host_flyoutsetopenanim, v->u.b)
+SETTER(flyout_target_id, flux_host_flyoutsettargetid, str_or_empty(v))
+
+HANDLER(flyout_offset) {
+	( void ) v;
+	flux_host_flyoutsetoffset(
+	  R->store, node, stored_f32(R, control, XTK_PROP_OFFSET_X), stored_f32(R, control, XTK_PROP_OFFSET_Y)
+	);
+	return true;
+}
+
+FluxPropHandler const flux_props_flyout [] = {
+  ON(OPEN, BOOL, flyout_open),
+  ON(ENABLED, BOOL, flyout_enabled),
+  ON(PLACEMENT, ENUM, flyout_placement),
+  ON(SHOW_MODE, ENUM, flyout_show_mode),
+  ON(OVERLAY_MODE, ENUM, flyout_overlay),
+  ON(OPEN_CLOSE_ANIM, BOOL, flyout_open_anim),
+  ON(OFFSET_X, F32, flyout_offset),
+  ON(OFFSET_Y, F32, flyout_offset),
+  ON(TARGET_ID, STRING, flyout_target_id),
+  END,
+};
+
+SETTER(tooltip_text, flux_host_tooltipsettext, str_or_empty(v))
+SETTER(tooltip_enabled, flux_host_tooltipsetenabled, v->u.b)
+SETTER(tooltip_placement, flux_host_tooltipsetplacement, v->u.u32)
+SETTER(tooltip_target_id, flux_host_tooltipsettargetid, str_or_empty(v))
+
+HANDLER(tooltip_offset) {
+	( void ) v;
+	flux_host_tooltipsetoffset(
+	  R->store, node, stored_f32(R, control, XTK_PROP_OFFSET_X), stored_f32(R, control, XTK_PROP_OFFSET_Y)
+	);
+	return true;
+}
+
+FluxPropHandler const flux_props_tooltip [] = {
+  ON(TEXT, STRING, tooltip_text),
+  ON(ENABLED, BOOL, tooltip_enabled),
+  ON(PLACEMENT, ENUM, tooltip_placement),
+  ON(OFFSET_X, F32, tooltip_offset),
+  ON(OFFSET_Y, F32, tooltip_offset),
+  ON(TARGET_ID, STRING, tooltip_target_id),
   END,
 };
 
@@ -1400,8 +1770,14 @@ static bool nav_load(FluxHostState *R, XentNodeId node, XtkNavModelView const *m
 	if (!flux_nav_setchrome(R->store, node, model->flags, model->app_title)) return false;
 	for (uint32_t i = 0; i < model->count; i++) {
 		XtkNavModelItemView item;
-		if (!xtk_navmodel_item(model, i, &item) || nav_append(R, node, &item) < 0) return false;
+		int                 idx = xtk_navmodel_item(model, i, &item) ? nav_append(R, node, &item) : -1;
+		if (idx < 0) return false;
+		flux_nav_setitemmeta(
+		  R->store, node, idx, (item.flags & XTK_NAV_ITEM_UNREALIZED) != 0u, (item.flags & XTK_NAV_ITEM_EXPANDED) != 0u,
+		  (item.flags & XTK_NAV_ITEM_HAS_BADGE) != 0u, ( uint8_t ) item.badge_mode, item.badge_value, item.badge_icon
+		);
 	}
+	flux_nav_finishload(R->store, node);
 	return true;
 }
 
@@ -1418,6 +1794,12 @@ SETTER(nav_settings, flux_nav_setsettingsvisible, v->u.b)
 SETTER(nav_always_show_header, flux_nav_setalwaysshowheader, v->u.b)
 SETTER(nav_back_button, flux_nav_setbackbutton, v->u.u32)
 SETTER(nav_back_enabled, flux_nav_setbackenabled, v->u.b)
+SETTER(nav_show_toggle, flux_nav_setshowpanetoggle, v->u.b)
+SETTER(nav_open_len, flux_nav_setopenpanelength, v->u.f32)
+SETTER(nav_compact_len, flux_nav_setcompactpanelength, v->u.f32)
+SETTER(nav_compact_thresh, flux_nav_setcompactthreshold, v->u.f32)
+SETTER(nav_expanded_thresh, flux_nav_setexpandedthreshold, v->u.f32)
+SETTER(nav_follow_focus, flux_nav_setfollowfocus, v->u.b)
 
 HANDLER(nav_title) {
 	( void ) control;
@@ -1429,13 +1811,14 @@ HANDLER(navslot_slot) {
 	( void ) control;
 	FluxNodeRec *nd = flux_store_find(R->store, node);
 	if (!nd) return false;
-	nd->nav_slot = v->u.u32 <= XTK_NAV_SLOT_CONTENT_OVERLAY ? ( uint8_t ) v->u.u32 : XTK_NAV_SLOT_CONTENT;
+	nd->nav_slot = v->u.u32 <= XTK_TIP_SLOT_HERO ? ( uint8_t ) v->u.u32 : XTK_NAV_SLOT_CONTENT;
 	if (nd->component_type == FLUX_CONTROL_NAV_SLOT) {
 		bool stretch = nd->nav_slot == XTK_NAV_SLOT_SEARCH || nd->nav_slot >= XTK_NAV_SLOT_PAGE_HEADER;
 		xent_setfit(R->ctx, node, !stretch, true);
 		xent_setself(R->ctx, node, stretch ? XENT_FLEX_ALIGN_STRETCH : XENT_FLEX_ALIGN_START);
 	}
 	flux_nav_slotchanged(R->store, node);
+	flux_teachtip_slotchanged(R->store, node);
 	return true;
 }
 
@@ -1460,6 +1843,12 @@ FluxPropHandler const flux_props_nav [] = {
   ON(ALWAYS_SHOW_HEADER, BOOL, nav_always_show_header),
   ON(NAV_BACK_BUTTON, ENUM, nav_back_button),
   ON(NAV_BACK_ENABLED, BOOL, nav_back_enabled),
+  ON(SHOW_PANE_TOGGLE, BOOL, nav_show_toggle),
+  ON(OPEN_PANE_LENGTH, F32, nav_open_len),
+  ON(COMPACT_PANE_LENGTH, F32, nav_compact_len),
+  ON(COMPACT_THRESHOLD, F32, nav_compact_thresh),
+  ON(EXPANDED_THRESHOLD, F32, nav_expanded_thresh),
+  ON(SELECTION_FOLLOWS_FOCUS, BOOL, nav_follow_focus),
   END,
 };
 
@@ -1482,6 +1871,9 @@ SETTER(pips_count, flux_pips_setcount, v->u.i32)
 SETTER(pips_selected, flux_pips_setselected, v->u.i32)
 SETTER(pips_max_visible, flux_pips_setmaxvisible, v->u.i32)
 SETTER(pips_nav_visibility, flux_pips_setnavvisibility, ( int ) v->u.u32)
+SETTER(pips_prev_visibility, flux_pips_setprevvisibility, ( int ) v->u.u32)
+SETTER(pips_next_visibility, flux_pips_setnextvisibility, ( int ) v->u.u32)
+SETTER(pips_wrap, flux_pips_setwrap, ( int ) v->u.u32)
 
 FluxPropHandler const flux_props_pips [] = {
   ON(ORIENTATION, ENUM, pips_vertical),
@@ -1489,6 +1881,9 @@ FluxPropHandler const flux_props_pips [] = {
   ON(SELECTED_INDEX, I32, pips_selected),
   ON(MAX_VISIBLE, I32, pips_max_visible),
   ON(NAV_VISIBILITY, ENUM, pips_nav_visibility),
+  ON(PREV_VISIBILITY, ENUM, pips_prev_visibility),
+  ON(NEXT_VISIBILITY, ENUM, pips_next_visibility),
+  ON(WRAP_MODE, ENUM, pips_wrap),
   END,
 };
 
@@ -1505,6 +1900,26 @@ SETTER(rating_value, flux_rating_setvalue, v->u.f64)
 SETTER(rating_max, flux_rating_setmax, ( int ) v->u.f64)
 SETTER(rating_readonly, flux_rating_setreadonly, v->u.b)
 
+#define RATING_ICON(name, icon)                                                                           \
+	HANDLER(rating_##name##glyph) {                                                                       \
+		( void ) control;                                                                                 \
+		flux_rating_setglyph(R->store, node, str_or_empty(v), icon);                                      \
+		return true;                                                                                      \
+	}                                                                                                     \
+	HANDLER(rating_##name##image) {                                                                       \
+		( void ) control;                                                                                 \
+		flux_rating_setimage(R->store, node, flux_resource_path(( XentResourceId ) v->u.resource), icon); \
+		return true;                                                                                      \
+	}
+
+RATING_ICON(, FLUX_RATING_SET)
+RATING_ICON(unset_, FLUX_RATING_UNSET)
+RATING_ICON(placeholder_, FLUX_RATING_PLACEHOLDER)
+RATING_ICON(hover_, FLUX_RATING_HOVER)
+RATING_ICON(hover_placeholder_, FLUX_RATING_HOVER_PLACEHOLDER)
+RATING_ICON(disabled_, FLUX_RATING_DISABLED)
+#undef RATING_ICON
+
 FluxPropHandler const flux_props_rating [] = {
   ON(TEXT, STRING, rating_caption),
   ON(VALUE_F64, F64, rating_value),
@@ -1513,6 +1928,18 @@ FluxPropHandler const flux_props_rating [] = {
   ON(CLEAR_ENABLED, BOOL, rating_behavior_prop),
   ON(PLACEHOLDER_F64, F64, rating_behavior_prop),
   ON(INITIAL_VALUE, I32, rating_behavior_prop),
+  ON(RATING_GLYPH, STRING, rating_glyph),
+  ON(RATING_UNSET_GLYPH, STRING, rating_unset_glyph),
+  ON(RATING_IMAGE, RESOURCE, rating_image),
+  ON(RATING_UNSET_IMAGE, RESOURCE, rating_unset_image),
+  ON(RATING_PLACEHOLDER_GLYPH, STRING, rating_placeholder_glyph),
+  ON(RATING_PLACEHOLDER_IMAGE, RESOURCE, rating_placeholder_image),
+  ON(RATING_HOVER_GLYPH, STRING, rating_hover_glyph),
+  ON(RATING_HOVER_IMAGE, RESOURCE, rating_hover_image),
+  ON(RATING_HOVER_PLACEHOLDER_GLYPH, STRING, rating_hover_placeholder_glyph),
+  ON(RATING_HOVER_PLACEHOLDER_IMAGE, RESOURCE, rating_hover_placeholder_image),
+  ON(RATING_DISABLED_GLYPH, STRING, rating_disabled_glyph),
+  ON(RATING_DISABLED_IMAGE, RESOURCE, rating_disabled_image),
   END,
 };
 
@@ -1624,6 +2051,7 @@ static void splitview_config(FluxHostState *R, XtkCtrl control, XentNodeId node)
 
 CONFIG(splitview_config_prop, splitview_config)
 SETTER(splitview_open, flux_splitview_setopen, v->u.b)
+SETTER(splitview_overlay, flux_splitview_setoverlay, v->u.u32)
 
 FluxPropHandler const flux_props_splitview [] = {
   ON(OPEN, BOOL, splitview_open),
@@ -1631,6 +2059,7 @@ FluxPropHandler const flux_props_splitview [] = {
   ON(PANE_PLACEMENT, ENUM, splitview_config_prop),
   ON(OPEN_PANE_LENGTH, F32, splitview_config_prop),
   ON(COMPACT_PANE_LENGTH, F32, splitview_config_prop),
+  ON(OVERLAY_MODE, ENUM, splitview_overlay),
   END,
 };
 
@@ -1656,6 +2085,7 @@ HANDLER(titlebar_subtitle) {
 
 CONFIG(titlebar_back_prop, titlebar_back)
 SETTER(titlebar_icon, flux_titlebar_seticon, str_or_empty(v))
+SETTER(titlebar_icon_image, flux_titlebar_seticonimage, flux_resource_path(( XentResourceId ) v->u.resource))
 SETTER(titlebar_toggle, flux_titlebar_settoggle, v->u.b)
 SETTER(titlebar_integrate, flux_titlebar_setwindowintegration, v->u.b)
 
@@ -1663,6 +2093,7 @@ FluxPropHandler const flux_props_titlebar [] = {
   ON(TEXT, STRING, titlebar_title),
   ON(SUBTITLE, STRING, titlebar_subtitle),
   ON(ICON, STRING, titlebar_icon),
+  ON(IMAGE_SOURCE, RESOURCE, titlebar_icon_image),
   ON(CHECKED, BOOL, titlebar_toggle),
   ON(SHOW_PANE_TOGGLE, BOOL, titlebar_toggle),
   ON(SHOW_BACK, BOOL, titlebar_back_prop),
@@ -1707,9 +2138,46 @@ SETTER(picker_header, flux_picker_setheader, str_or_empty(v))
 SETTER(datepicker_date, flux_datepicker_setdate, v->u.i32)
 SETTER(datepicker_min_year, flux_datepicker_setminyear, v->u.i32)
 SETTER(datepicker_max_year, flux_datepicker_setmaxyear, v->u.i32)
+SETTER(datepicker_calendar, flux_datepicker_setcalendar, str_or_empty(v))
 SETTER(timepicker_time, flux_timepicker_settime, v->u.i32)
 SETTER(timepicker_clock, flux_timepicker_setclock, ( int ) v->u.u32)
 SETTER(timepicker_step, flux_timepicker_setstep, v->u.i32)
+
+HANDLER(datepicker_day_vis) {
+	( void ) control;
+	flux_datepicker_setvisible(R->store, node, 0, v->u.b);
+	return true;
+}
+
+HANDLER(datepicker_month_vis) {
+	( void ) control;
+	flux_datepicker_setvisible(R->store, node, 1, v->u.b);
+	return true;
+}
+
+HANDLER(datepicker_year_vis) {
+	( void ) control;
+	flux_datepicker_setvisible(R->store, node, 2, v->u.b);
+	return true;
+}
+
+HANDLER(datepicker_day_fmt) {
+	( void ) control;
+	flux_datepicker_setformat(R->store, node, 0, str_or_empty(v));
+	return true;
+}
+
+HANDLER(datepicker_month_fmt) {
+	( void ) control;
+	flux_datepicker_setformat(R->store, node, 1, str_or_empty(v));
+	return true;
+}
+
+HANDLER(datepicker_year_fmt) {
+	( void ) control;
+	flux_datepicker_setformat(R->store, node, 2, str_or_empty(v));
+	return true;
+}
 
 FluxPropHandler const flux_props_datepicker [] = {
   ON(ENABLED, BOOL, picker_enabled),
@@ -1717,6 +2185,13 @@ FluxPropHandler const flux_props_datepicker [] = {
   ON(DATE, I32, datepicker_date),
   ON(MIN_YEAR, I32, datepicker_min_year),
   ON(MAX_YEAR, I32, datepicker_max_year),
+  ON(DAY_VISIBLE, BOOL, datepicker_day_vis),
+  ON(MONTH_VISIBLE, BOOL, datepicker_month_vis),
+  ON(YEAR_VISIBLE, BOOL, datepicker_year_vis),
+  ON(DAY_FORMAT, STRING, datepicker_day_fmt),
+  ON(MONTH_FORMAT, STRING, datepicker_month_fmt),
+  ON(YEAR_FORMAT, STRING, datepicker_year_fmt),
+  ON(CALENDAR_ID, STRING, datepicker_calendar),
   END,
 };
 
@@ -1737,30 +2212,80 @@ FluxPropHandler const flux_props_timepicker [] = {
 	}
 
 FORWARD(calendar_mode, flux_calendar_set, XTK_PROP_SELECTION_MODE)
+FORWARD(calendar_display, flux_calendar_set, XTK_PROP_DISPLAY_MODE)
 FORWARD(calendar_date, flux_calendar_set, XTK_PROP_DATE)
 FORWARD(calendar_min_date, flux_calendar_set, XTK_PROP_MIN_DATE)
 FORWARD(calendar_max_date, flux_calendar_set, XTK_PROP_MAX_DATE)
 FORWARD(calendar_first_day, flux_calendar_set, XTK_PROP_FIRST_DAY)
+FORWARD(calendar_weeks, flux_calendar_set, XTK_PROP_WEEKS_IN_VIEW)
+FORWARD(calendar_out_of_scope, flux_calendar_set, XTK_PROP_OUT_OF_SCOPE_ENABLED)
+FORWARD(calendar_today_hl, flux_calendar_set, XTK_PROP_TODAY_HIGHLIGHTED)
+FORWARD(calendar_group_label, flux_calendar_set, XTK_PROP_GROUP_LABEL_VISIBLE)
+FORWARD(calendar_dow_format, flux_calendar_set, XTK_PROP_DAY_OF_WEEK_FORMAT)
+FORWARD(calendar_sel_dates, flux_calendar_set, XTK_PROP_SELECTED_DATES)
+FORWARD(calendar_blk_dates, flux_calendar_set, XTK_PROP_BLACKOUT_DATES)
+FORWARD(calendar_densities, flux_calendar_set, XTK_PROP_DENSITY_BARS)
 
 FluxPropHandler const flux_props_calendar [] = {
   ON(SELECTION_MODE, ENUM, calendar_mode),
+  ON(DISPLAY_MODE, ENUM, calendar_display),
   ON(DATE, I32, calendar_date),
   ON(MIN_DATE, I32, calendar_min_date),
   ON(MAX_DATE, I32, calendar_max_date),
   ON(FIRST_DAY, I32, calendar_first_day),
+  ON(WEEKS_IN_VIEW, I32, calendar_weeks),
+  ON(OUT_OF_SCOPE_ENABLED, BOOL, calendar_out_of_scope),
+  ON(TODAY_HIGHLIGHTED, BOOL, calendar_today_hl),
+  ON(GROUP_LABEL_VISIBLE, BOOL, calendar_group_label),
+  ON(DAY_OF_WEEK_FORMAT, STRING, calendar_dow_format),
+  ON(SELECTED_DATES, BYTES, calendar_sel_dates),
+  ON(BLACKOUT_DATES, BYTES, calendar_blk_dates),
+  ON(DENSITY_BARS, BYTES, calendar_densities),
   END,
 };
 
 FORWARD(colorpicker_color, flux_colorpicker_set, XTK_PROP_COLOR)
+FORWARD(colorpicker_prev_color, flux_colorpicker_set, XTK_PROP_PREV_COLOR)
+FORWARD(colorpicker_has_prev, flux_colorpicker_set, XTK_PROP_HAS_PREV_COLOR)
 FORWARD(colorpicker_alpha, flux_colorpicker_set, XTK_PROP_ALPHA_ENABLED)
 FORWARD(colorpicker_more, flux_colorpicker_set, XTK_PROP_MORE_BUTTON_VISIBLE)
 FORWARD(colorpicker_spectrum, flux_colorpicker_set, XTK_PROP_SPECTRUM)
+FORWARD(colorpicker_shape, flux_colorpicker_set, XTK_PROP_SPECTRUM_SHAPE)
+FORWARD(colorpicker_spec_vis, flux_colorpicker_set, XTK_PROP_SPECTRUM_VISIBLE)
+FORWARD(colorpicker_prev_vis, flux_colorpicker_set, XTK_PROP_COLOR_PREVIEW_VISIBLE)
+FORWARD(colorpicker_slider_vis, flux_colorpicker_set, XTK_PROP_COLOR_SLIDER_VISIBLE)
+FORWARD(colorpicker_aslider_vis, flux_colorpicker_set, XTK_PROP_ALPHA_SLIDER_VISIBLE)
+FORWARD(colorpicker_chan_vis, flux_colorpicker_set, XTK_PROP_CHANNEL_INPUT_VISIBLE)
+FORWARD(colorpicker_ainput_vis, flux_colorpicker_set, XTK_PROP_ALPHA_INPUT_VISIBLE)
+FORWARD(colorpicker_hex_vis, flux_colorpicker_set, XTK_PROP_HEX_INPUT_VISIBLE)
+FORWARD(colorpicker_min_hue, flux_colorpicker_set, XTK_PROP_MIN_HUE)
+FORWARD(colorpicker_max_hue, flux_colorpicker_set, XTK_PROP_MAX_HUE)
+FORWARD(colorpicker_min_sat, flux_colorpicker_set, XTK_PROP_MIN_SATURATION)
+FORWARD(colorpicker_max_sat, flux_colorpicker_set, XTK_PROP_MAX_SATURATION)
+FORWARD(colorpicker_min_val, flux_colorpicker_set, XTK_PROP_MIN_VALUE)
+FORWARD(colorpicker_max_val, flux_colorpicker_set, XTK_PROP_MAX_VALUE)
 
 FluxPropHandler const flux_props_colorpicker [] = {
   ON(COLOR, COLOR, colorpicker_color),
+  ON(PREV_COLOR, COLOR, colorpicker_prev_color),
+  ON(HAS_PREV_COLOR, BOOL, colorpicker_has_prev),
   ON(ALPHA_ENABLED, BOOL, colorpicker_alpha),
   ON(MORE_BUTTON_VISIBLE, BOOL, colorpicker_more),
   ON(SPECTRUM, ENUM, colorpicker_spectrum),
+  ON(SPECTRUM_SHAPE, ENUM, colorpicker_shape),
+  ON(SPECTRUM_VISIBLE, BOOL, colorpicker_spec_vis),
+  ON(COLOR_PREVIEW_VISIBLE, BOOL, colorpicker_prev_vis),
+  ON(COLOR_SLIDER_VISIBLE, BOOL, colorpicker_slider_vis),
+  ON(ALPHA_SLIDER_VISIBLE, BOOL, colorpicker_aslider_vis),
+  ON(CHANNEL_INPUT_VISIBLE, BOOL, colorpicker_chan_vis),
+  ON(ALPHA_INPUT_VISIBLE, BOOL, colorpicker_ainput_vis),
+  ON(HEX_INPUT_VISIBLE, BOOL, colorpicker_hex_vis),
+  ON(MIN_HUE, I32, colorpicker_min_hue),
+  ON(MAX_HUE, I32, colorpicker_max_hue),
+  ON(MIN_SATURATION, I32, colorpicker_min_sat),
+  ON(MAX_SATURATION, I32, colorpicker_max_sat),
+  ON(MIN_VALUE, I32, colorpicker_min_val),
+  ON(MAX_VALUE, I32, colorpicker_max_val),
   END,
 };
 
@@ -1780,6 +2305,16 @@ SETTER(colitem_sort, flux_colitem_setsort, v->u.u32)
 SETTER(colitem_sortable, flux_colitem_setsortable, v->u.b)
 SETTER(colitem_resizable, flux_colitem_setresizable, v->u.b)
 
+HANDLER(colitem_padding) {
+	( void ) v;
+	XentInsets pad = {
+	  stored_f32_or(R, control, XTK_PROP_PADDING_LEFT, FLUX_COL_PAD_H), stored_f32(R, control, XTK_PROP_PADDING_TOP),
+	  stored_f32_or(R, control, XTK_PROP_PADDING_RIGHT, FLUX_COL_PAD_H),
+	  stored_f32(R, control, XTK_PROP_PADDING_BOTTOM)};
+	flux_colitem_setpad(R->store, node, pad);
+	return true;
+}
+
 FluxPropHandler const flux_props_colitem [] = {
   ON(TEXT, STRING, colitem_text),
   ON(WIDTH, F32, colitem_width),
@@ -1789,6 +2324,10 @@ FluxPropHandler const flux_props_colitem [] = {
   ON(SORT_DIRECTION, ENUM, colitem_sort),
   ON(ENABLED, BOOL, colitem_sortable),
   ON(RESIZABLE, BOOL, colitem_resizable),
+  ON(PADDING_LEFT, F32, colitem_padding),
+  ON(PADDING_TOP, F32, colitem_padding),
+  ON(PADDING_RIGHT, F32, colitem_padding),
+  ON(PADDING_BOTTOM, F32, colitem_padding),
   END,
 };
 
@@ -1798,6 +2337,7 @@ SETTER(cmdbar_mode, flux_cmdbar_setmode, v->u.u32)
 SETTER(cmdbar_labels, flux_cmdbar_setlabels, v->u.u32)
 SETTER(cmdbar_more, flux_cmdbar_setmore, v->u.u32)
 SETTER(cmdbar_dynamic, flux_cmdbar_setdynamic, v->u.b)
+SETTER(cmdbar_flat, flux_cmdbar_setflat, v->u.b)
 SETTER(cmdbar_enabled, flux_cmdbar_setenabled, v->u.b)
 
 FluxPropHandler const flux_props_commandbar [] = {
@@ -1807,6 +2347,7 @@ FluxPropHandler const flux_props_commandbar [] = {
   ON(DEFAULT_LABEL_POSITION, ENUM, cmdbar_labels),
   ON(OVERFLOW_BUTTON_VISIBILITY, ENUM, cmdbar_more),
   ON(DYNAMIC_OVERFLOW, BOOL, cmdbar_dynamic),
+  ON(FLAT, BOOL, cmdbar_flat),
   ON(ENABLED, BOOL, cmdbar_enabled),
   END,
 };
@@ -1821,6 +2362,20 @@ SETTER(appbar_order, flux_appbar_setorder, v->u.i32)
 SETTER(appbar_labelpos, flux_appbar_setlabelpos, v->u.u32)
 SETTER(appbar_width, flux_appbar_setwidth, v->u.f32)
 
+HANDLER(appbar_padding) {
+	( void ) v;
+	flux_appbar_setpad(
+	  R->store, node,
+	  (XentInsets) {
+		stored_f32(R, control, XTK_PROP_PADDING_LEFT),
+		stored_f32(R, control, XTK_PROP_PADDING_TOP),
+		stored_f32(R, control, XTK_PROP_PADDING_RIGHT),
+		stored_f32(R, control, XTK_PROP_PADDING_BOTTOM),
+	  }
+	);
+	return true;
+}
+
 FluxPropHandler const flux_props_appbar [] = {
   ON(TEXT, STRING, appbar_text),
   ON(ICON, STRING, appbar_icon),
@@ -1831,8 +2386,19 @@ FluxPropHandler const flux_props_appbar [] = {
   ON(DYNAMIC_OVERFLOW_ORDER, I32, appbar_order),
   ON(LABEL_POSITION, ENUM, appbar_labelpos),
   ON(WIDTH, F32, appbar_width),
+  ON(PADDING_LEFT, F32, appbar_padding),
+  ON(PADDING_TOP, F32, appbar_padding),
+  ON(PADDING_RIGHT, F32, appbar_padding),
+  ON(PADDING_BOTTOM, F32, appbar_padding),
   END,
 };
+
+HANDLER(prop_click_mode) {
+	( void ) control;
+	FluxNodeRec *nd = flux_store_find(R->store, node);
+	if (nd) nd->click_mode = ( uint8_t ) v->u.u32;
+	return true;
+}
 
 static FluxPropHandler const core_props [] = {
   ON(WIDTH, F32, prop_width),
@@ -1978,7 +2544,24 @@ static FluxPropHandler const core_props [] = {
   ON(CLEAR_ENABLED, BOOL, prop_none),
   ON(BACK_DISABLED, BOOL, prop_none),
   ON(INTEGRATE_WINDOW, BOOL, prop_none),
-  ON(HIDE_SPIN, BOOL, prop_none),
+  ON(SPIN_PLACEMENT, ENUM, prop_none),
+  ON(DESCRIPTION, STRING, prop_none),
+  ON(MAX_LENGTH, I32, prop_none),
+  ON(CHARACTER_CASING, ENUM, prop_none),
+  ON(PASSWORD_CHAR, STRING, prop_none),
+  ON(REVEAL_MODE, ENUM, prop_none),
+  ON(LARGE_STEP_F64, F64, prop_none),
+  ON(VALIDATION_MODE, ENUM, prop_none),
+  ON(WRAP_ENABLED, BOOL, prop_none),
+  ON(ACCEPTS_EXPRESSION, BOOL, prop_none),
+  ON(SELECTION_START, I32, prop_none),
+  ON(SELECTION_LENGTH, I32, prop_none),
+  ON(FONT_STYLE, ENUM, prop_none),
+  ON(TEXT_DECORATIONS, I32, prop_none),
+  ON(MAX_DROPDOWN_HEIGHT, F32, prop_none),
+  ON(TEXT_SEARCH, BOOL, prop_none),
+  ON(MAX_SUGGESTION_HEIGHT, F32, prop_none),
+  ON(UPDATE_TEXT_ON_SELECT, BOOL, prop_none),
   ON(HIDE_ENDS, BOOL, prop_none),
   ON(SHOW_BACK, BOOL, prop_none),
   ON(SHOW_PANE_TOGGLE, BOOL, prop_none),
@@ -2020,6 +2603,7 @@ static FluxPropHandler const core_props [] = {
   ON(DEFAULT_LABEL_POSITION, ENUM, prop_none),
   ON(OVERFLOW_BUTTON_VISIBILITY, ENUM, prop_none),
   ON(DYNAMIC_OVERFLOW, BOOL, prop_none),
+  ON(FLAT, BOOL, prop_none),
   ON(SECONDARY, BOOL, prop_none),
   ON(DYNAMIC_OVERFLOW_ORDER, I32, prop_none),
   ON(LABEL_POSITION, ENUM, prop_none),
@@ -2084,6 +2668,93 @@ static FluxPropHandler const core_props [] = {
   ON(SHAPE_POINTS, BYTES, prop_none),
   ON(FILL_RULE, ENUM, prop_none),
   ON(PATH_DATA, STRING, prop_none),
+  ON(CLICK_MODE, ENUM, prop_click_mode),
+  ON(REPEAT_DELAY, I32, prop_none),
+  ON(REPEAT_INTERVAL, I32, prop_none),
+  ON(GROUP_NAME, STRING, prop_none),
+  ON(ON_CONTENT, STRING, prop_none),
+  ON(OFF_CONTENT, STRING, prop_none),
+  ON(DIRECTION_REVERSED, BOOL, prop_none),
+  ON(THUMB_TOOLTIP, BOOL, prop_none),
+  ON(VERTICAL_TIP_PLACEMENT, ENUM, prop_none),
+  ON(RATING_GLYPH, STRING, prop_none),
+  ON(RATING_UNSET_GLYPH, STRING, prop_none),
+  ON(RATING_IMAGE, RESOURCE, prop_none),
+  ON(RATING_UNSET_IMAGE, RESOURCE, prop_none),
+  ON(RATING_PLACEHOLDER_GLYPH, STRING, prop_none),
+  ON(RATING_PLACEHOLDER_IMAGE, RESOURCE, prop_none),
+  ON(RATING_HOVER_GLYPH, STRING, prop_none),
+  ON(RATING_HOVER_IMAGE, RESOURCE, prop_none),
+  ON(RATING_HOVER_PLACEHOLDER_GLYPH, STRING, prop_none),
+  ON(RATING_HOVER_PLACEHOLDER_IMAGE, RESOURCE, prop_none),
+  ON(RATING_DISABLED_GLYPH, STRING, prop_none),
+  ON(RATING_DISABLED_IMAGE, RESOURCE, prop_none),
+  ON(H_SCROLLBAR_VIS, ENUM, prop_none),
+  ON(V_SCROLLBAR_VIS, ENUM, prop_none),
+  ON(H_SCROLL_MODE, ENUM, prop_none),
+  ON(V_SCROLL_MODE, ENUM, prop_none),
+  ON(H_ANCHOR_RATIO, F32, prop_none),
+  ON(V_ANCHOR_RATIO, F32, prop_none),
+  ON(MULTI_CHECKBOX, BOOL, prop_none),
+  ON(SELECTION_FOLLOWS_FOCUS, BOOL, prop_none),
+  ON(CACHE_LENGTH, F32, prop_none),
+  ON(EXPANDED_GLYPH, STRING, prop_none),
+  ON(COLLAPSED_GLYPH, STRING, prop_none),
+  ON(TAB_WIDTH_MODE, ENUM, prop_none),
+  ON(CLOSE_OVERLAY_MODE, ENUM, prop_none),
+  ON(TAB_NOT_CLOSABLE, BYTES, prop_none),
+  ON(CAN_REORDER, BOOL, prop_none),
+  ON(WRAP_MODE, ENUM, prop_none),
+  ON(PREV_VISIBILITY, ENUM, prop_none),
+  ON(NEXT_VISIBILITY, ENUM, prop_none),
+  ON(COMPACT_THRESHOLD, F32, prop_none),
+  ON(EXPANDED_THRESHOLD, F32, prop_none),
+  ON(SHOW_MODE, ENUM, prop_none),
+  ON(OVERLAY_MODE, ENUM, prop_none),
+  ON(OPEN_CLOSE_ANIM, BOOL, prop_none),
+  ON(OFFSET_X, F32, prop_none),
+  ON(OFFSET_Y, F32, prop_none),
+  ON(TARGET_ID, STRING, prop_none),
+  ON(MENU_ITEM_KIND, ENUM, prop_none),
+  ON(PRIMARY_ENABLED, BOOL, prop_none),
+  ON(SECONDARY_ENABLED, BOOL, prop_none),
+  ON(FULL_SIZE, BOOL, prop_none),
+  ON(DEFER_CLOSE, BOOL, prop_none),
+  ON(CONSTRAIN_TO_ROOT, BOOL, prop_none),
+  ON(ICON_VISIBLE, BOOL, prop_none),
+  ON(EXPAND_DIRECTION, ENUM, prop_none),
+  ON(HERO_PLACEMENT, ENUM, prop_none),
+  ON(DAY_VISIBLE, BOOL, prop_none),
+  ON(MONTH_VISIBLE, BOOL, prop_none),
+  ON(YEAR_VISIBLE, BOOL, prop_none),
+  ON(DAY_FORMAT, STRING, prop_none),
+  ON(MONTH_FORMAT, STRING, prop_none),
+  ON(YEAR_FORMAT, STRING, prop_none),
+  ON(CALENDAR_ID, STRING, prop_none),
+  ON(WEEKS_IN_VIEW, I32, prop_none),
+  ON(OUT_OF_SCOPE_ENABLED, BOOL, prop_none),
+  ON(TODAY_HIGHLIGHTED, BOOL, prop_none),
+  ON(GROUP_LABEL_VISIBLE, BOOL, prop_none),
+  ON(DAY_OF_WEEK_FORMAT, STRING, prop_none),
+  ON(SELECTED_DATES, BYTES, prop_none),
+  ON(BLACKOUT_DATES, BYTES, prop_none),
+  ON(DENSITY_BARS, BYTES, prop_none),
+  ON(PREV_COLOR, COLOR, prop_none),
+  ON(HAS_PREV_COLOR, BOOL, prop_none),
+  ON(SPECTRUM_VISIBLE, BOOL, prop_none),
+  ON(COLOR_PREVIEW_VISIBLE, BOOL, prop_none),
+  ON(COLOR_SLIDER_VISIBLE, BOOL, prop_none),
+  ON(ALPHA_SLIDER_VISIBLE, BOOL, prop_none),
+  ON(CHANNEL_INPUT_VISIBLE, BOOL, prop_none),
+  ON(ALPHA_INPUT_VISIBLE, BOOL, prop_none),
+  ON(HEX_INPUT_VISIBLE, BOOL, prop_none),
+  ON(SPECTRUM_SHAPE, ENUM, prop_none),
+  ON(MIN_HUE, I32, prop_none),
+  ON(MAX_HUE, I32, prop_none),
+  ON(MIN_SATURATION, I32, prop_none),
+  ON(MAX_SATURATION, I32, prop_none),
+  ON(MIN_VALUE, I32, prop_none),
+  ON(MAX_VALUE, I32, prop_none),
   END,
 };
 

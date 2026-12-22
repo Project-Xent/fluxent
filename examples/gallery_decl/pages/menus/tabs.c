@@ -48,6 +48,31 @@ XtkEl *page_tabview(XtkUi *ui, Model const *m) {
 			),
 			NAN, 280
 		  )
+		),
+		example(
+		  ui, "Compact width mode, OnHover close buttons, non-closable first tab, reorder disabled.",
+		  xtk_sized(
+			xtk_tabs(
+			  ui,
+			  (XtkTabViewDesc) {
+				.tabs = (XtkTabDesc const []) {
+				  {.icon = "Pin", .label = "Pinned", .not_closable = true},
+				  {.icon = "Document", .label = "Alpha"},
+				  {.icon = "Document", .label = "Beta"},
+				},
+				.ntab          = 3,
+				.sel           = 0,
+				.width_mode    = XTK_TAB_WIDTH_COMPACT,
+				.close_overlay = XTK_TAB_CLOSE_ON_HOVER,
+				.no_reorder    = true,
+			  },
+			  xtk_kids(xtk_column(
+				ui, (XtkStackDesc) {.padding = {12, 12, 12, 12}},
+				xtk_kids(xtk_text(ui, "Compact + OnHover close + Pinned tab", (XtkTextDesc) {0}))
+			  ))
+			),
+			NAN, 160
+		  )
 		)
 	  )
 	);

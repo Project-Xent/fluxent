@@ -44,10 +44,13 @@ typedef struct FluxPipsPagerState {
 	XentNodeId  node;
 
 	int         count;
+	int         grown;
 	int         selected;
 	int         max_visible;
 	bool        vertical;
-	uint8_t     nav_vis;
+	uint8_t     prev_vis;
+	uint8_t     next_vis;
+	uint8_t     wrap;
 
 	int         window_start;
 	int         pressed_pip;
@@ -62,5 +65,17 @@ typedef struct FluxPipsPagerState {
 	void        (*on_select)(void *ctx, int index);
 	void       *on_select_ctx;
 } FluxPipsPagerState;
+
+typedef enum FluxPipsFocus
+{
+	FLUX_PIPS_FOCUS_NONE,
+	FLUX_PIPS_FOCUS_PIP,
+	FLUX_PIPS_FOCUS_PREV,
+	FLUX_PIPS_FOCUS_NEXT,
+} FluxPipsFocus;
+
+FluxPipsFocus flux_pips_focus(FluxPipsPagerState const *pd, int *index);
+int           flux_pips_visible(FluxPipsPagerState const *pd);
+bool          flux_pips_navenabled(FluxPipsPagerState const *pd, bool next);
 
 #endif

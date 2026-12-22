@@ -98,6 +98,13 @@ static void picker_on_click(void *ctx) {
 	if (pd->enabled && landed) picker_open(pd);
 }
 
+static bool picker_on_key(void *ctx, FluxKey key, bool down) {
+	FluxPickerState *pd = ( FluxPickerState * ) ctx;
+	if (!down || (key != FLUX_KEY_UP && key != FLUX_KEY_DOWN) || !flux_key_held(FLUX_KEY_ALT)) return false;
+	if (pd->enabled) picker_open(pd);
+	return true;
+}
+
 static FluxPickerState *picker_of_part(FluxStore *store, XentNodeId part) {
 	XentNodeId owner = flux_uia_partowner(store, part, NULL);
 	return owner != XENT_NODE_INVALID ? picker_data(store, owner) : NULL;
@@ -207,6 +214,8 @@ bool flux_picker_setup(
 	nd->behavior.on_click_ctx        = pd;
 	nd->behavior.on_cancel           = picker_on_cancel;
 	nd->behavior.on_cancel_ctx       = pd;
+	nd->behavior.on_key              = picker_on_key;
+	nd->behavior.on_key_ctx          = pd;
 
 	xent_setfocusable(ctx, root, true);
 	xent_sem_setrole(ctx, root, XENT_SEM_ROLE_BUTTON);

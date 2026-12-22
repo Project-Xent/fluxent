@@ -6,6 +6,10 @@
 #define DET_SLOT_ROW DET_COLS
 
 static int              det_built [DET_COLS];
+static bool             det_hidden_built [DET_COLS];
+static int              det_nvis;
+
+static XtkTextAlign     det_align(int col) { return col == 3 ? XTK_TEXT_RIGHT : XTK_TEXT_LEFT; }
 
 static XtkSortDirection det_sort(Model const *m, int col) {
 	return m->det_sort != col ? XTK_SORT_NONE : m->det_desc ? XTK_SORT_DESCENDING : XTK_SORT_ASCENDING;
@@ -22,10 +26,18 @@ static void det_column(PageBuild *b, XtkNodeRef header, int slot, int col) {
 	XtkLocalId   local = xtk_colitem_create(
 	  b->txn, header,
 	  &(XtkColumnProps) {
-		.set  = XTK_COLUMN_W_MASK | XTK_COLUMN_TEXT_MASK | XTK_COLUMN_SORT_MASK,
-		.w    = m->det_width [col],
-		.text = kDetHeaders [col],
-		.sort = det_sort(m, col),
+		.set   = XTK_COLUMN_W_MASK
+	           | XTK_COLUMN_MINW_MASK
+	           | XTK_COLUMN_MAXW_MASK
+	           | XTK_COLUMN_ALIGN_MASK
+	           | XTK_COLUMN_TEXT_MASK
+	           | XTK_COLUMN_SORT_MASK,
+		.w     = m->det_width [col],
+		.minw  = 80.0f,
+		.maxw  = 480.0f,
+		.align = det_align(col),
+		.text  = kDetHeaders [col],
+		.sort  = det_sort(m, col),
 	  }
 	);
 	XtkNodeRef ref = xtk_ref_local(local);
@@ -39,43 +51,85 @@ static void det_column(PageBuild *b, XtkNodeRef header, int slot, int col) {
 static void det_row(PageBuild *b, XtkNodeRef parent, int r, int const rows [DET_ROWS]) {
 	Model const *m   = &b->app->model;
 	XtkNodeRef   row = xtk_ref_local(ui_row(b->txn, parent, 0.0f, false));
+	int          vis = 0;
 	for (int p = 0; p < DET_COLS; p++) {
-		int        col  = m->det_order [p];
-		XtkLocalId cell = ui_text(b->txn, row, gallery_det_cell(rows [r], col), col ? 12.0f : 14.0f, FLUX_FONT_REGULAR);
-		ui_size(b->txn, cell, m->det_width [col] - DET_CELL_PAD, NAN);
-		xtk_txn_set(
-		  b->txn, xtk_ref_local(cell), XTK_PROP_MARGIN_LEFT, (XtkValue) {.kind = XTK_VALUE_F32, .u.f32 = DET_CELL_PAD},
-		  (XtkChangeStamp) {0}
+		int col = m->det_order [p];
+		if (m->det_hidden [col]) continue;
+		XtkLocalId cell = xtk_text_create(
+		  b->txn, row,
+		  &(XtkTextProps) {
+			.set       = XTK_TEXT_TEXT_MASK
+		               | XTK_TEXT_FONTSIZE_MASK
+		               | XTK_TEXT_TEXTALIGN_MASK
+		               | XTK_TEXT_TEXTWRAP_MASK
+		               | XTK_TEXT_TRIM_MASK
+		               | XTK_TEXT_W_MASK
+		               | XTK_TEXT_ML_MASK
+		               | XTK_TEXT_MR_MASK,
+			.text      = gallery_det_cell(rows [r], col),
+			.fontsize  = col ? 12.0f : 14.0f,
+			.textalign = det_align(col),
+			.textwrap  = false,
+			.trim      = XTK_TRIM_CHAR_ELLIPSIS,
+			.w         = m->det_width [col] - 2.0f * DET_CELL_PAD,
+			.ml        = DET_CELL_PAD,
+			.mr        = DET_CELL_PAD,
+		  }
 		);
-		page_keepx(b, DET_SLOT_ROW + r * DET_COLS + p, cell);
+		page_keepx(b, DET_SLOT_ROW + r * DET_COLS + vis, cell);
+		vis++;
 	}
 }
 
 static void det_sync_cells(GalleryApp *g, int const rows [DET_ROWS]) {
-	for (int r = 0; r < DET_ROWS; r++)
+	for (int r = 0; r < DET_ROWS; r++) {
+		int vis = 0;
 		for (int p = 0; p < DET_COLS; p++) {
-			XtkCtrl cell = g->live_extra [DET_SLOT_ROW + r * DET_COLS + p];
-			int     col  = g->model.det_order [p];
+			int col = g->model.det_order [p];
+			if (g->model.det_hidden [col]) continue;
+			XtkCtrl cell = g->live_extra [DET_SLOT_ROW + r * DET_COLS + vis];
 			gallery_settext(g, cell, gallery_det_cell(rows [r], col));
 			xtk_ctrl_setf32(
-			  &g->scene, cell, XTK_PROP_WIDTH, g->model.det_width [col] - DET_CELL_PAD, (XtkChangeStamp) {0}
+			  &g->scene, cell, XTK_PROP_WIDTH, g->model.det_width [col] - 2.0f * DET_CELL_PAD, (XtkChangeStamp) {0}
 			);
+			vis++;
 		}
+	}
 }
 
 static void det_sync(GalleryApp *g) {
 	Model const *m = &g->model;
 	for (int p = 0; p < DET_COLS; p++)
-		if (det_built [p] != m->det_order [p]) g->rebuild_request = true;
+		if (det_built [p] != m->det_order [p] || det_hidden_built [p] != m->det_hidden [p]) g->rebuild_request = true;
 	if (g->rebuild_request) return;
+	int vis = 0;
 	for (int p = 0; p < DET_COLS; p++) {
 		int col = m->det_order [p];
-		xtk_colitem_setw(&g->scene, g->live_extra [p], m->det_width [col], (XtkChangeStamp) {0});
-		xtk_colitem_setsort(&g->scene, g->live_extra [p], det_sort(m, col), (XtkChangeStamp) {0});
+		if (m->det_hidden [col]) continue;
+		xtk_colitem_setw(&g->scene, g->live_extra [vis], m->det_width [col], (XtkChangeStamp) {0});
+		xtk_colitem_setsort(&g->scene, g->live_extra [vis], det_sort(m, col), (XtkChangeStamp) {0});
+		vis++;
 	}
 	int rows [DET_ROWS];
 	gallery_det_rows(m, rows);
 	det_sync_cells(g, rows);
+}
+
+static void det_toolbar(PageBuild *b, XtkNodeRef card) {
+	Model const *m   = &b->app->model;
+	XtkNodeRef   bar = xtk_ref_local(ui_row(b->txn, card, 12.0f, true));
+	for (int col = 1; col < DET_COLS; col++) {
+		XtkLocalId cb = xtk_checkbox_create(
+		  b->txn, bar,
+		  &(XtkCheckBoxProps) {
+			.set     = XTK_CHECKBOX_TEXT_MASK | XTK_CHECKBOX_CHECKED_MASK,
+			.text    = kDetHeaders [col],
+			.checked = !m->det_hidden [col],
+		  }
+		);
+		xtk_checkbox_onchange(b->txn, xtk_ref_local(cb), page_post, page_bind_i(b, MSG_DET_TOGGLE_COL, col));
+	}
+	page_button(b, bar, "Size all to fit", MSG_DET_FIT_ALL, 0);
 }
 
 bool page_details_build(PageBuild *b) {
@@ -84,8 +138,9 @@ bool page_details_build(PageBuild *b) {
 	XtkNodeRef   parent = xtk_ref_local(b->content);
 	page_header(b, parent, "Details header", "File Explorer's column header over a list, as Files builds it.");
 	XtkNodeRef card = page_example(
-	  b, parent, "Click a header to sort, drag a divider to resize, double-click it to fit, drag a header to reorder."
+	  b, parent, "Click to sort, drag/double-click/keyboard splitter to resize, drag or Alt+Left/Right to reorder."
 	);
+	det_toolbar(b, card);
 	XtkNodeRef list   = xtk_ref_local(xtk_list_create(
 	  b->txn, card,
 	  &(XtkListProps) {
@@ -112,9 +167,11 @@ bool page_details_build(PageBuild *b) {
 	  }
 	));
 	XtkNodeRef header = xtk_ref_local(xtk_colheader_create(b->txn, top, &(XtkColHeaderProps) {0}));
+	det_nvis          = 0;
 	for (int p = 0; p < DET_COLS; p++) {
-		det_built [p] = m->det_order [p];
-		det_column(b, header, p, m->det_order [p]);
+		det_built [p]        = m->det_order [p];
+		det_hidden_built [p] = m->det_hidden [p];
+		if (!m->det_hidden [m->det_order [p]]) det_column(b, header, det_nvis++, m->det_order [p]);
 	}
 	int rows [DET_ROWS];
 	gallery_det_rows(m, rows);

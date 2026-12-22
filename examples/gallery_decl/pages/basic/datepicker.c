@@ -15,14 +15,47 @@ XtkEl *page_date_picker(XtkUi *ui, Model const *m) {
 		  "the date is only committed when the check button (or Enter) accepts it."
 		),
 		example(
-		  ui, "A DatePicker with a header. Escape or a click outside dismisses it unchanged.",
+		  ui, "A DatePicker with nullable SelectedDate. Clear resets it to empty placeholders.",
 		  demo_card(
 			ui,
-			xtk_date_picker(
-			  ui,
-			  (XtkDatePickerDesc) {.header = "Pick a date", .date = m->date_pick, .change = xtk_msg(MSG_DATE_PICKER)}
+			xtk_row(
+			  ui, (XtkStackDesc) {.gap = 12, .align = XENT_FLEX_ALIGN_END},
+			  xtk_kids(
+				xtk_date_picker(
+				  ui,
+				  (XtkDatePickerDesc) {
+					.header = "Pick a date", .date = m->date_pick, .change = xtk_msg(MSG_DATE_PICKER)}
+				),
+				xtk_button(ui, "Clear date", (XtkButtonDesc) {.click = xtk_msg(MSG_DATE_CLEAR)})
+			  )
 			),
 			date_text(ui, m->date_pick), NULL
+		  )
+		),
+		example(
+		  ui, "Column visibility, custom format templates, and CalendarIdentifier.",
+		  demo_card(
+			ui,
+			xtk_row(
+			  ui, (XtkStackDesc) {.gap = 16, .wrap = true},
+			  xtk_kids(
+				xtk_date_picker(
+				  ui,
+				  (XtkDatePickerDesc) {
+					.header       = "Card expiry (Month / Year)",
+					.date         = xtk_date(2028, 9, 1),
+					.hide_day     = true,
+					.month_format = "{month.abbreviated}",
+					.year_format  = "{year.full}"}
+				),
+				xtk_date_picker(
+				  ui,
+				  (XtkDatePickerDesc) {
+					.header = "JapaneseCalendar", .date = xtk_date(2026, 5, 1), .calendar_id = "JapaneseCalendar"}
+				)
+			  )
+			),
+			NULL, NULL
 		  )
 		),
 		example(

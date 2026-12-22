@@ -12,7 +12,10 @@
 #include "controls/draw/flux_teachtip_internal.h"
 #include "controls/factory/flux_init_popup.h"
 #include "controls/factory/flux_init_basic.h"
+#include "controls/factory/flux_init_container.h"
+#include "input/flux_input_internal.h"
 #include "controls/state/flux_button_state.h"
+#include "a11y/flux_uia_app.h"
 #include "a11y/flux_uia_ids.h"
 #include "controls/flux_module.h"
 #include "popup/flux_popup_tree.h"
@@ -29,11 +32,16 @@
 #include <string.h>
 #include <windows.h>
 
-#define TIP_CARD_W       320.0f
+#define TIP_MIN_W        320.0f
+#define TIP_MAX_W        336.0f
 #define TIP_MIN_H        40.0f
 #define TIP_MAX_H        520.0f
+#define TIP_BORDER       1.0f
+#define TIP_CLIP_RADIUS  7.0f
 #define TIP_PAD          12.0f
+#define TIP_CONTENT_TOP  12.0f
 #define TIP_TAIL_BAND    8.0f
+#define TIP_TAIL_LONG    20.0f
 #define TIP_ICON_SIZE    16.0f
 #define TIP_ICON_GAP     12.0f
 #define TIP_X_SIZE       40.0f
@@ -41,6 +49,7 @@
 #define TIP_BTN_H        32.0f
 #define TIP_BTN_GUTTER   4.0f
 #define TIP_BTN_TOP      12.0f
+#define TIP_BTN_INSET    24.0f
 #define TIP_EDGE_MARGIN  24.0f
 #define TIP_TAIL_CENTER  28.0f
 #define TIP_SCALE_CORNER 19.0f
@@ -58,19 +67,26 @@ typedef struct FluxTipRuntime {
 	FluxTheme                 *theme;
 	FluxInput                 *input;
 	FluxPopup                 *popup;
+	char const                *target_id;
 
 	float                      tip_w, tip_h;
+	float                      hero_h, custom_h;
+	float                      title_h, subtitle_h;
+	float                      stack_h;
+	RECT                       client;
 	uint8_t                    tail_edge;
 	float                      tail_center;
 	float                      scale_cx, scale_cy;
-	FluxRect                   action_rect;
-	FluxRect                   close_rect;
-	FluxRect                   x_rect;
-	FluxRect                   title_rect;
-	FluxRect                   subtitle_rect;
 	XentNodeId                 surface;
+	XentNodeId                 card;
+	XentNodeId                 hero_content;
+	XentNodeId                 custom_content;
+	XentNodeId                 body_scroll;
+	XentNodeId                 body;
+	XentNodeId                 icon;
 	XentNodeId                 parts [5];
 	FluxTeachTipPaint          paint;
+	FluxTeachTipPaint          icon_paint;
 
 	bool                       anim_expand;
 	bool                       anim_contract;
@@ -79,6 +95,7 @@ typedef struct FluxTipRuntime {
 	float                      to_sx, to_sy;
 	float                      cur_sx, cur_sy;
 	bool                       pending_hide;
+	bool                       hiding;
 	FluxTeachingTipCloseReason close_reason;
 	FluxTeachingTipCloseReason pending_reason;
 
@@ -94,9 +111,9 @@ static FluxTipRuntime *tip_runtime(FluxStore *store, XentNodeId id) {
 	return ( FluxTipRuntime * ) nd->component_data;
 }
 
-static void tip_route(FluxTipRuntime *rt, XtkEventId id, XtkEventPayload payload, XtkEventCause cause) {
+static uint32_t tip_route(FluxTipRuntime *rt, XtkEventId id, XtkEventPayload payload, XtkEventCause cause) {
 	XtkHost *host = flux_store_host(rt->store);
-	if (!host) return;
+	if (!host) return 0u;
 	XtkEvent event = {
 	  .id             = id,
 	  .target         = ( XtkCtrl ) rt->node,
@@ -106,12 +123,17 @@ static void tip_route(FluxTipRuntime *rt, XtkEventId id, XtkEventPayload payload
 	  .cause          = cause,
 	  .payload        = payload,
 	};
-	flux_host_route(host, &event);
+	return flux_host_route(host, &event);
+}
+
+static uint32_t tip_route_closing(FluxTipRuntime *rt, FluxTeachingTipCloseReason reason) {
+	XtkEventCause cause = reason == FLUX_TIP_CLOSE_PROGRAMMATIC ? XTK_EVENT_CAUSE_PROGRAM : XTK_EVENT_CAUSE_USER;
+	return tip_route(rt, XTK_EVENT_CLOSING, (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_I32, .u.i32 = reason}, cause);
 }
 
 static void tip_route_close(FluxTipRuntime *rt, FluxTeachingTipCloseReason reason) {
 	XtkEventCause cause = reason == FLUX_TIP_CLOSE_PROGRAMMATIC ? XTK_EVENT_CAUSE_PROGRAM : XTK_EVENT_CAUSE_USER;
-	tip_route(rt, XTK_EVENT_CLOSE, (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_I32, .u.i32 = reason}, cause);
+	( void ) tip_route(rt, XTK_EVENT_CLOSE, (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_I32, .u.i32 = reason}, cause);
 }
 
 static void tip_repaint_owner(FluxTipRuntime *rt) {
@@ -146,58 +168,93 @@ static bool tip_has_close(FluxTeachingTipState const *m) { return m->close_text 
 
 static bool tip_shows_x(FluxTeachingTipState const *m) { return !tip_has_close(m) && !m->light_dismiss; }
 
-static void tip_layout_buttons(FluxTipRuntime *rt, float inner_w, float btn_y) {
-	bool action = tip_has_action(&rt->model);
-	bool close  = tip_has_close(&rt->model);
-	if (action && close) {
-		float col       = inner_w * 0.5f;
-		rt->action_rect = (FluxRect) {TIP_PAD, btn_y, col - TIP_BTN_GUTTER, TIP_BTN_H};
-		rt->close_rect  = (FluxRect) {TIP_PAD + col + TIP_BTN_GUTTER, btn_y, col - TIP_BTN_GUTTER, TIP_BTN_H};
-		return;
-	}
-	if (action) rt->action_rect = (FluxRect) {TIP_PAD, btn_y, inner_w, TIP_BTN_H};
-	else if (close) rt->close_rect = (FluxRect) {TIP_PAD, btn_y, inner_w, TIP_BTN_H};
+static bool tip_tail_shown(FluxTipRuntime const *rt) {
+	if (rt->model.tail_visibility != FLUX_TIP_TAIL_AUTO) return rt->model.tail_visibility == FLUX_TIP_TAIL_VISIBLE;
+	return !rt->model.untargeted && rt->target != XENT_NODE_INVALID;
 }
 
-static void tip_layout_texts(FluxTipRuntime *rt, float text_w, float title_h, float subtitle_h) {
-	float x           = TIP_PAD + (rt->model.icon_glyph ? TIP_ICON_SIZE + TIP_ICON_GAP : 0.0f);
-	rt->title_rect    = (FluxRect) {x, TIP_PAD, title_h > 0.0f ? text_w : 0.0f, title_h};
-	rt->subtitle_rect = (FluxRect) {x, TIP_PAD + title_h, subtitle_h > 0.0f ? text_w : 0.0f, subtitle_h};
+static bool tip_hero_at_bottom(FluxTipRuntime const *rt) {
+	if (rt->model.hero_placement != XTK_TIP_HERO_AUTO) return rt->model.hero_placement == XTK_TIP_HERO_BOTTOM;
+	if (!tip_tail_shown(rt)) return false;
+	FluxTeachingTipPlacement eff = rt->model.effective;
+	return eff == FLUX_TIP_PLACE_BOTTOM
+	    || eff == FLUX_TIP_PLACE_BOTTOM_LEFT
+	    || eff == FLUX_TIP_PLACE_BOTTOM_RIGHT
+	    || eff == FLUX_TIP_PLACE_LEFT_BOTTOM
+	    || eff == FLUX_TIP_PLACE_RIGHT_BOTTOM;
+}
+
+static float tip_icon_reserve(FluxTeachingTipState const *m) {
+	return m->icon_glyph ? TIP_ICON_SIZE + TIP_ICON_GAP : 0.0f;
+}
+
+static float tip_header_height(FluxTipRuntime const *rt) {
+	return flux_maxf(rt->title_h + rt->subtitle_h, rt->model.icon_glyph ? TIP_ICON_SIZE : 0.0f);
+}
+
+static float tip_content_width(FluxTipRuntime const *rt) {
+	return rt->tip_w - 2.0f * (TIP_TAIL_BAND + TIP_BORDER + TIP_PAD);
+}
+
+static float tip_slot_width(XentCtx *ctx, XentNodeId slot, float available) {
+	float width = 0.0f;
+	for (XentNodeId n = xent_node_first(ctx, slot); n != XENT_NODE_INVALID; n = xent_node_next(ctx, n)) {
+		XentSize size = {0};
+		if (xent_desired_size(ctx, n, (XentSize) {available, INFINITY}, &size)) width = flux_maxf(width, size.w);
+	}
+	return flux_minf(width, available);
+}
+
+static float tip_button_width(FluxTipRuntime const *rt, char const *label, float available) {
+	if (!label || !label [0]) return 0.0f;
+	return flux_teachtip_textsize(rt->text, label, false, available).w + TIP_BTN_INSET;
+}
+
+static float tip_natural_width(FluxTipRuntime *rt) {
+	FluxTeachingTipState const *m       = &rt->model;
+	float                       chrome  = 2.0f * (TIP_TAIL_BAND + TIP_BORDER);
+	float                       content = TIP_MAX_W - chrome - 2.0f * TIP_PAD;
+	float                       reserve = tip_icon_reserve(m) + (tip_shows_x(m) ? TIP_X_RESERVE : 0.0f);
+	float                       title   = flux_teachtip_textsize(rt->text, m->title, true, content - reserve).w;
+	float                       sub     = flux_teachtip_textsize(rt->text, m->subtitle, false, content - reserve).w;
+	float                       action  = tip_button_width(rt, m->action_text, content);
+	float                       close   = tip_button_width(rt, m->close_text, content);
+	float                       gutter  = action > 0.0f && close > 0.0f ? 2.0f * TIP_BTN_GUTTER : 0.0f;
+	float                       body    = flux_maxf(flux_maxf(title, sub) + reserve, action + close + gutter);
+	body       = flux_maxf(body, tip_slot_width(rt->ctx, rt->custom_content, content)) + 2.0f * TIP_PAD;
+	float hero = tip_slot_width(rt->ctx, rt->hero_content, TIP_MAX_W - chrome);
+	return ceilf(flux_maxf(body, hero) + chrome);
+}
+
+static float tip_measure_slot(XentCtx *ctx, XentNodeId slot, float width) {
+	if (xent_node_first(ctx, slot) == XENT_NODE_INVALID) return 0.0f;
+	xent_setcollapsed(ctx, slot, false);
+	xent_setpos(ctx, slot, (XentPoint) {0.0f, 0.0f});
+	xent_setsize(ctx, slot, (XentSize) {width, NAN});
+	xent_setfit(ctx, slot, false, true);
+	xent_layout(ctx, slot, width, TIP_MAX_H);
+	XentRect r = {0};
+	return xent_layout_rect(ctx, slot, &r) && r.h > 0.0f ? r.h : 0.0f;
 }
 
 static void tip_layout(FluxTipRuntime *rt) {
-	FluxTeachingTipState const *m       = &rt->model;
-	float                       inner_w = TIP_CARD_W - 2.0f * TIP_PAD;
-	float                       text_w
-	  = inner_w - (m->icon_glyph ? TIP_ICON_SIZE + TIP_ICON_GAP : 0.0f) - (tip_shows_x(m) ? TIP_X_RESERVE : 0.0f);
+	FluxTeachingTipState const *m      = &rt->model;
+	float                       chrome = 2.0f * (TIP_TAIL_BAND + TIP_BORDER);
+	float                       old_w  = rt->tip_w;
+	float                       old_h  = rt->tip_h;
+	rt->tip_w                          = flux_clampf(tip_natural_width(rt), TIP_MIN_W, TIP_MAX_W);
+	float content                      = tip_content_width(rt);
+	float text_w                       = content - tip_icon_reserve(m) - (tip_shows_x(m) ? TIP_X_RESERVE : 0.0f);
 
-	float title_h    = flux_teachtip_textheight(rt->text, m->title, true, text_w);
-	float subtitle_h = flux_teachtip_textheight(rt->text, m->subtitle, false, text_w);
-	float body_h     = flux_maxf(title_h + subtitle_h, m->icon_glyph ? TIP_ICON_SIZE : 0.0f);
-
-	rt->action_rect  = (FluxRect) {0};
-	rt->close_rect   = (FluxRect) {0};
-	rt->x_rect       = (FluxRect) {0};
-	tip_layout_texts(rt, text_w, title_h, subtitle_h);
-
-	float card_h = TIP_PAD + body_h + TIP_PAD;
-	if (tip_has_action(m) || tip_has_close(m)) {
-		float btn_y = TIP_PAD + body_h + TIP_BTN_TOP;
-		card_h      = btn_y + TIP_BTN_H + TIP_PAD;
-		tip_layout_buttons(rt, inner_w, btn_y);
-	}
-	card_h = flux_clampf(card_h, TIP_MIN_H, TIP_MAX_H);
-	if (tip_shows_x(m)) rt->x_rect = (FluxRect) {TIP_CARD_W - TIP_X_SIZE, 0.0f, TIP_X_SIZE, TIP_X_SIZE};
-
-	rt->tip_w          = TIP_CARD_W + 2.0f * TIP_TAIL_BAND;
-	rt->tip_h          = card_h + 2.0f * TIP_TAIL_BAND;
-
-	FluxRect *rects [] = {&rt->action_rect, &rt->close_rect, &rt->x_rect, &rt->title_rect, &rt->subtitle_rect};
-	for (int i = 0; i < 5; i++) {
-		if (rects [i]->w <= 0.0f) continue;
-		rects [i]->x += TIP_TAIL_BAND;
-		rects [i]->y += TIP_TAIL_BAND;
-	}
+	rt->title_h                        = flux_teachtip_textsize(rt->text, m->title, true, text_w).h;
+	rt->subtitle_h                     = flux_teachtip_textsize(rt->text, m->subtitle, false, text_w).h;
+	rt->hero_h                         = tip_measure_slot(rt->ctx, rt->hero_content, rt->tip_w - chrome);
+	rt->custom_h                       = tip_measure_slot(rt->ctx, rt->custom_content, content);
+	rt->stack_h                        = 2.0f * TIP_PAD + tip_header_height(rt);
+	if (rt->custom_h > 0.0f) rt->stack_h += TIP_CONTENT_TOP + rt->custom_h;
+	if (tip_has_action(m) || tip_has_close(m)) rt->stack_h += TIP_BTN_TOP + TIP_BTN_H;
+	rt->tip_h = flux_clampf(rt->hero_h + rt->stack_h + chrome, TIP_MIN_H, TIP_MAX_H);
+	if (rt->tip_w != old_w || rt->tip_h != old_h) rt->model.effective = FLUX_TIP_PLACE_AUTO;
 }
 
 typedef struct TipGeom {
@@ -205,6 +262,8 @@ typedef struct TipGeom {
 	FluxRect tgt;
 	float    tip_w, tip_h;
 	float    margin;
+	float    hero_h;
+	uint8_t  hero_placement;
 } TipGeom;
 
 static FluxTeachingTipPlacement const kTipOrderBase [13] = {
@@ -290,6 +349,20 @@ static void tip_prune_offscreen(bool avail [14], TipGeom const *g) {
 	}
 }
 
+static void tip_prune_hero(bool avail [14], TipGeom const *g) {
+	if (g->hero_h <= 0.0f) return;
+	float rest = g->tip_h - 2.0f * (TIP_TAIL_BAND + TIP_BORDER) - g->hero_h;
+	if (g->hero_h > rest - TIP_TAIL_LONG) avail [FLUX_TIP_PLACE_LEFT] = avail [FLUX_TIP_PLACE_RIGHT] = false;
+	FluxTeachingTipPlacement const top [] = {
+	  FLUX_TIP_PLACE_TOP, FLUX_TIP_PLACE_TOP_RIGHT, FLUX_TIP_PLACE_TOP_LEFT, FLUX_TIP_PLACE_RIGHT_TOP,
+	  FLUX_TIP_PLACE_LEFT_TOP, FLUX_TIP_PLACE_CENTER};
+	FluxTeachingTipPlacement const bottom [] = {
+	  FLUX_TIP_PLACE_BOTTOM, FLUX_TIP_PLACE_BOTTOM_LEFT, FLUX_TIP_PLACE_BOTTOM_RIGHT, FLUX_TIP_PLACE_RIGHT_BOTTOM,
+	  FLUX_TIP_PLACE_LEFT_BOTTOM};
+	if (g->hero_placement == XTK_TIP_HERO_BOTTOM) tip_prune(avail, top, 6);
+	else if (g->hero_placement == XTK_TIP_HERO_TOP) tip_prune(avail, bottom, 5);
+}
+
 static void tip_prune_fit_vertical(bool avail [14], TipGeom const *g, float above, float below, float half_h) {
 	float content_h = g->tip_h;
 	float tip_h     = content_h + TIP_TAIL_BAND;
@@ -329,6 +402,7 @@ static FluxTeachingTipPlacement tip_solve(TipGeom const *g, FluxTeachingTipPlace
 	bool avail [14];
 	for (int i = 0; i < 14; i++) avail [i] = true;
 
+	tip_prune_hero(avail, g);
 	tip_prune_offscreen(avail, g);
 	float above = g->tgt.y - g->win.y;
 	float below = (g->win.y + g->win.h) - (g->tgt.y + g->tgt.h);
@@ -452,13 +526,35 @@ static void tip_logical_tail(FluxTipRuntime *rt) {
 	rt->scale_cx = rt->tip_w - rt->scale_cx;
 }
 
-static FluxRect tip_window_rect_px(FluxTipRuntime const *rt) {
+static FluxRect tip_window_rect_px(FluxTipRuntime *rt) {
 	HWND hwnd = flux_window_hwnd(rt->window);
 	RECT rc   = {0};
 	if (!hwnd || !GetClientRect(hwnd, &rc)) return (FluxRect) {0};
-	POINT tl = {rc.left, rc.top};
+	rt->client = rc;
+	POINT tl   = {rc.left, rc.top};
 	ClientToScreen(hwnd, &tl);
 	return (FluxRect) {( float ) tl.x, ( float ) tl.y, ( float ) (rc.right - rc.left), ( float ) (rc.bottom - rc.top)};
+}
+
+static XentNodeId tip_find_a11y_id(XentCtx *ctx, FluxStore *store, XentNodeId n, char const *id) {
+	if (n == XENT_NODE_INVALID) return XENT_NODE_INVALID;
+	char const *aid = flux_uia_apptext(store, n, FLUX_A11Y_ID);
+	if (aid && strcmp(aid, id) == 0) return n;
+	for (XentNodeId c = xent_node_first(ctx, n); c != XENT_NODE_INVALID; c = xent_node_next(ctx, c)) {
+		XentNodeId found = tip_find_a11y_id(ctx, store, c, id);
+		if (found != XENT_NODE_INVALID) return found;
+	}
+	return XENT_NODE_INVALID;
+}
+
+static XentNodeId tip_resolve_target(FluxTipRuntime const *rt) {
+	if (rt->model.untargeted) return XENT_NODE_INVALID;
+	if (rt->target_id && rt->target_id [0]) {
+		XentNodeId root = rt->node;
+		while (xent_node_parent(rt->ctx, root) != XENT_NODE_INVALID) root = xent_node_parent(rt->ctx, root);
+		return tip_find_a11y_id(rt->ctx, rt->store, root, rt->target_id);
+	}
+	return xent_node_parent(rt->ctx, rt->node);
 }
 
 static void               tip_uia_close(FluxStore *store, XentNodeId node);
@@ -473,55 +569,102 @@ static void               tip_place(FluxTipRuntime *rt, XentNodeId node, FluxRec
 	xent_setsize(rt->ctx, node, (XentSize) {r.w, r.h});
 }
 
-static void tip_place_parts(FluxTipRuntime *rt) {
+static void tip_place_buttons(FluxTipRuntime *rt, float width, float y) {
+	bool     action = tip_has_action(&rt->model);
+	bool     close  = tip_has_close(&rt->model);
+	float    half   = width * 0.5f;
+	FluxRect none   = {0};
+	FluxRect whole  = {TIP_PAD, y, width, TIP_BTN_H};
+	FluxRect left   = {TIP_PAD, y, half - TIP_BTN_GUTTER, TIP_BTN_H};
+	FluxRect right  = {TIP_PAD + half + TIP_BTN_GUTTER, y, half - TIP_BTN_GUTTER, TIP_BTN_H};
+	tip_place(rt, rt->parts [2], !action ? none : close ? left : whole);
+	tip_place(rt, rt->parts [3], !close ? none : action ? right : whole);
+}
+
+static void tip_place_slot(FluxTipRuntime *rt, XentNodeId slot, FluxRect r) {
+	tip_place(rt, slot, r);
+	if (r.h > 0.0f) xent_setfit(rt->ctx, slot, false, false);
+}
+
+static void tip_place_body(FluxTipRuntime *rt) {
+	FluxTeachingTipState const *m       = &rt->model;
+	float                       width   = tip_content_width(rt);
+	float                       reserve = tip_icon_reserve(m);
+	float                       text_w  = width - reserve - (tip_shows_x(m) ? TIP_X_RESERVE : 0.0f);
+	float                       y       = TIP_PAD + tip_header_height(rt);
+	float                       icon    = m->icon_glyph ? TIP_ICON_SIZE : 0.0f;
+	tip_place(rt, rt->icon, (FluxRect) {TIP_PAD, TIP_PAD, icon, icon});
+	tip_place(rt, rt->parts [0], (FluxRect) {TIP_PAD + reserve, TIP_PAD, text_w, rt->title_h});
+	tip_place(rt, rt->parts [1], (FluxRect) {TIP_PAD + reserve, TIP_PAD + rt->title_h, text_w, rt->subtitle_h});
+	tip_place_slot(rt, rt->custom_content, (FluxRect) {TIP_PAD, y + TIP_CONTENT_TOP, width, rt->custom_h});
+	if (rt->custom_h > 0.0f) y += TIP_CONTENT_TOP + rt->custom_h;
+	tip_place_buttons(rt, width, y + TIP_BTN_TOP);
+}
+
+static void tip_sync_labels(FluxTipRuntime *rt) {
 	FluxTeachingTipState const *m = &rt->model;
 	flux_prop_textcontent(rt->store, rt->parts [0], m->title ? m->title : "");
 	flux_prop_textcontent(rt->store, rt->parts [1], m->subtitle ? m->subtitle : "");
 	flux_prop_buttonlabel(rt->store, rt->parts [2], m->action_text ? m->action_text : "");
 	flux_prop_buttonstyle(rt->store, rt->parts [2], m->action_accent ? FLUX_BUTTON_ACCENT : FLUX_BUTTON_STANDARD);
 	flux_prop_buttonlabel(rt->store, rt->parts [3], m->close_text ? m->close_text : "");
-	FluxRect const rects [5] = {rt->title_rect, rt->subtitle_rect, rt->action_rect, rt->close_rect, rt->x_rect};
-	for (int i = 0; i < 5; i++) tip_place(rt, rt->parts [i], rects [i]);
+}
+
+static void tip_place_parts(FluxTipRuntime *rt) {
+	bool  bottom = tip_hero_at_bottom(rt);
+	bool  has_x  = tip_shows_x(&rt->model);
+	float edge   = TIP_TAIL_BAND + TIP_BORDER;
+	float width  = rt->tip_w - 2.0f * edge;
+	float body_h = rt->tip_h - 2.0f * edge - rt->hero_h;
+	float body_y = bottom ? 0.0f : rt->hero_h;
+	tip_sync_labels(rt);
+	tip_place(rt, rt->card, (FluxRect) {edge, edge, width, rt->tip_h - 2.0f * edge});
+	tip_place_slot(rt, rt->hero_content, (FluxRect) {0.0f, bottom ? body_h : 0.0f, width, rt->hero_h});
+	tip_place(rt, rt->body_scroll, (FluxRect) {0.0f, body_y, width, body_h});
+	xent_setsize(rt->ctx, rt->body, (XentSize) {width, rt->stack_h});
+	tip_place_body(rt);
+	tip_place(rt, rt->parts [4], (FluxRect) {width - TIP_X_SIZE, body_y, has_x ? TIP_X_SIZE : 0.0f, TIP_X_SIZE});
+
 	xent_setpos(rt->ctx, rt->surface, (XentPoint) {0.0f, 0.0f});
 	xent_setsize(rt->ctx, rt->surface, (XentSize) {rt->tip_w, rt->tip_h});
 	xent_layout(rt->ctx, rt->surface, rt->tip_w, rt->tip_h);
 	FluxNodeRec *nd = flux_store_find(rt->store, rt->surface);
-	if (nd) nd->uia = m->light_dismiss ? &tip_window_uia : &tip_pane_uia;
+	if (nd) nd->uia = rt->model.light_dismiss ? &tip_window_uia : &tip_pane_uia;
 }
 
-static FluxTeachingTipPlacement tip_effective_placement(
-  FluxTipRuntime *rt, TipGeom *g, float scale, FluxTeachingTipPlacement preferred, bool targeted
-) {
-	if (targeted) {
-		FluxRect a = flux_binding_screenanchor(rt->window, rt->ctx, rt->store, rt->target);
-		g->tgt     = (FluxRect) {a.x / scale, a.y / scale, a.w / scale, a.h / scale};
-		return tip_solve(g, preferred);
-	}
-	if (g->tip_w > g->win.w || g->tip_h > g->win.h) return FLUX_TIP_PLACE_AUTO;
-	return preferred == FLUX_TIP_PLACE_AUTO ? FLUX_TIP_PLACE_BOTTOM : preferred;
+static FluxTeachingTipPlacement
+tip_effective_placement(FluxTipRuntime const *rt, TipGeom const *g, FluxTeachingTipPlacement preferred, bool targeted) {
+	if (!rt->model.constrain_to_root) return preferred == FLUX_TIP_PLACE_AUTO ? FLUX_TIP_PLACE_TOP : preferred;
+	if (rt->model.effective != FLUX_TIP_PLACE_AUTO) return rt->model.effective;
+	if (targeted) return tip_solve(g, preferred);
+	return g->win.w > g->tip_w && g->win.h > g->tip_h ? FLUX_TIP_PLACE_BOTTOM : FLUX_TIP_PLACE_AUTO;
 }
 
 static bool tip_position(FluxTipRuntime *rt) {
-	float    scale                    = tip_owner_scale(rt);
-	TipGeom  g                        = {0};
-	FluxRect wpx                      = tip_window_rect_px(rt);
-	g.win                             = (FluxRect) {wpx.x / scale, wpx.y / scale, wpx.w / scale, wpx.h / scale};
-	g.tip_w                           = rt->tip_w;
-	g.tip_h                           = rt->tip_h;
-	g.margin                          = rt->model.placement_margin;
-
-	bool                     targeted = !rt->model.untargeted && rt->target != XENT_NODE_INVALID;
-	bool                     rtl      = xent_resolved_dir(rt->ctx, rt->node) == XENT_DIRECTION_RTL;
-	FluxTeachingTipPlacement pref     = rtl ? tip_flow_placement(rt->model.preferred) : rt->model.preferred;
-	FluxTeachingTipPlacement eff      = tip_effective_placement(rt, &g, scale, pref, targeted);
+	float    scale    = tip_owner_scale(rt);
+	FluxRect wpx      = tip_window_rect_px(rt);
+	bool     targeted = !rt->model.untargeted && rt->target != XENT_NODE_INVALID;
+	TipGeom  g        = {
+	  .win            = {wpx.x / scale, wpx.y / scale, wpx.w / scale, wpx.h / scale},
+	  .tip_w          = rt->tip_w,
+	  .tip_h          = rt->tip_h,
+	  .margin         = rt->model.placement_margin,
+	  .hero_h         = rt->hero_h,
+	  .hero_placement = rt->model.hero_placement,
+	};
+	if (targeted) {
+		FluxRect a = flux_binding_screenanchor(rt->window, rt->ctx, rt->store, rt->target);
+		g.tgt      = (FluxRect) {a.x / scale, a.y / scale, a.w / scale, a.h / scale};
+	}
+	bool                     rtl  = xent_resolved_dir(rt->ctx, rt->node) == XENT_DIRECTION_RTL;
+	FluxTeachingTipPlacement pref = rtl ? tip_flow_placement(rt->model.preferred) : rt->model.preferred;
+	FluxTeachingTipPlacement eff  = tip_effective_placement(rt, &g, pref, targeted);
 	if (eff == FLUX_TIP_PLACE_AUTO) return false;
 
 	TipPlacement p      = tip_placement(eff);
-	FluxPoint    origin = targeted ? tip_origin_targeted(&g, p) : tip_origin_untargeted(&g, p);
-	bool         tail   = rt->model.tail_visibility == FLUX_TIP_TAIL_VISIBLE
-	                   || (rt->model.tail_visibility == FLUX_TIP_TAIL_AUTO && targeted);
+	FluxPoint    origin = targeted ? tip_origin_targeted(&g, p) : tip_origin_untargeted(&g, tip_placement(pref));
 	rt->model.effective = eff;
-	tip_set_tail(rt, p, tail);
+	tip_set_tail(rt, p, tip_tail_shown(rt));
 	if (rtl) tip_logical_tail(rt);
 
 	tip_place_parts(rt);
@@ -530,6 +673,11 @@ static bool tip_position(FluxTipRuntime *rt) {
 	FluxRect anchor = {origin.x * scale, origin.y * scale, 0.0f, 0.0f};
 	flux_popup_show(rt->popup, anchor, FLUX_PLACEMENT_BOTTOM);
 	return true;
+}
+
+static void tip_reposition(FluxTipRuntime *rt) {
+	if (tip_position(rt)) tip_repaint_popup(rt);
+	else tip_close(rt, FLUX_TIP_CLOSE_PROGRAMMATIC);
 }
 
 static void tip_uia_opened(FluxTipRuntime *rt) {
@@ -545,10 +693,16 @@ static void tip_uia_closed(FluxTipRuntime const *rt) {
 	if (rt->model.light_dismiss) flux_uia_note(rt->store, rt->surface, -1, FLUX_UIA_EVT_WINDOW_CLOSED);
 }
 
+static bool tip_owns_focus(FluxTipRuntime const *rt) {
+	return rt->input && input_within(rt->ctx, flux_input_focus(rt->input), rt->surface);
+}
+
 static void tip_restore_focus(FluxTipRuntime *rt) {
-	if (!rt->input || !rt->model.light_dismiss) return;
-	if (flux_input_focus(rt->input) == rt->node && rt->prev_focus != XENT_NODE_INVALID)
-		flux_input_setfocus(rt->input, rt->prev_focus, false);
+	XentNodeId previous = rt->prev_focus;
+	rt->prev_focus      = XENT_NODE_INVALID;
+	if (!tip_owns_focus(rt)) return;
+	if (previous != XENT_NODE_INVALID && !xent_node_valid(rt->ctx, previous)) previous = XENT_NODE_INVALID;
+	flux_input_setfocus(rt->input, previous, true);
 }
 
 static void tip_apply_scale(FluxTipRuntime *rt) {
@@ -570,7 +724,9 @@ static bool tip_anim_finish(FluxTipRuntime *rt) {
 		void                       (*notify)(void *, FluxTeachingTipCloseReason) = rt->model.on_close;
 		void                      *notify_ctx                                    = rt->model.close_ctx;
 		FluxTeachingTipCloseReason reason                                        = rt->close_reason;
+		rt->hiding                                                               = true;
 		flux_popup_dismiss(rt->popup);
+		rt->hiding = false;
 		tip_uia_closed(rt);
 		tip_restore_focus(rt);
 		rt = tip_runtime(store, node);
@@ -578,6 +734,13 @@ static bool tip_anim_finish(FluxTipRuntime *rt) {
 		tip_repaint_owner(rt);
 		tip_route_close(rt, reason);
 		if (notify) notify(notify_ctx, reason);
+		rt = tip_runtime(store, node);
+		if (!rt) return false;
+	}
+	else {
+		FluxStore *store = rt->store;
+		XentNodeId node  = rt->node;
+		( void ) tip_route(rt, XTK_EVENT_OPENED, (XtkEventPayload) {0}, XTK_EVENT_CAUSE_PROGRAM);
 		rt = tip_runtime(store, node);
 		if (!rt) return false;
 	}
@@ -620,11 +783,20 @@ static void tip_anim_start(FluxTipRuntime *rt, bool expand) {
 	}
 	rt->cur_sx = rt->from_sx;
 	rt->cur_sy = rt->from_sy;
+	if (!flux_animations_enabled()) {
+		( void ) tip_anim_finish(rt);
+		return;
+	}
 	tip_apply_scale(rt);
 	flux_anim_register(rt, tip_anim_step);
 }
 
 static void tip_open_failed(FluxTipRuntime *rt) {
+	FluxStore *store = rt->store;
+	XentNodeId node  = rt->node;
+	( void ) tip_route_closing(rt, FLUX_TIP_CLOSE_PROGRAMMATIC);
+	rt = tip_runtime(store, node);
+	if (!rt) return;
 	void  (*notify)(void *, FluxTeachingTipCloseReason) = rt->model.on_close;
 	void *notify_ctx                                    = rt->model.close_ctx;
 	rt->model.effective                                 = FLUX_TIP_PLACE_AUTO;
@@ -637,7 +809,7 @@ static FluxTipRuntime *tip_focus_on_open(FluxTipRuntime *rt) {
 	FluxStore *store = rt->store;
 	XentNodeId node  = rt->node;
 	rt->prev_focus   = flux_input_focus(rt->input);
-	flux_input_setfocus(rt->input, node, false);
+	( void ) flux_input_focuswithin(rt->input, rt->surface, true);
 	return tip_runtime(store, node);
 }
 
@@ -647,7 +819,7 @@ static void tip_open(FluxTipRuntime *rt) {
 		return;
 	}
 	if (rt->model.open || !rt->popup) return;
-	if (!rt->model.untargeted) rt->target = xent_node_parent(rt->ctx, rt->node);
+	rt->target = tip_resolve_target(rt);
 
 	tip_layout(rt);
 	flux_popup_setdismissoutside(rt->popup, rt->model.light_dismiss);
@@ -660,8 +832,8 @@ static void tip_open(FluxTipRuntime *rt) {
 	tip_uia_opened(rt);
 	rt = tip_focus_on_open(rt);
 	if (!rt) return;
-	tip_anim_start(rt, true);
 	tip_repaint_owner(rt);
+	tip_anim_start(rt, true);
 }
 
 static void tip_close(FluxTipRuntime *rt, FluxTeachingTipCloseReason reason) {
@@ -671,33 +843,23 @@ static void tip_close(FluxTipRuntime *rt, FluxTeachingTipCloseReason reason) {
 		return;
 	}
 	if (!rt->model.open) return;
+	FluxStore *store = rt->store;
+	XentNodeId node  = rt->node;
+	uint32_t   flags = tip_route_closing(rt, reason);
+	rt               = tip_runtime(store, node);
+	if (!rt || !rt->model.open || (flags & XTK_EVENT_PREVENT_DEFAULT) != 0u) return;
 	rt->model.open      = false;
 	rt->model.effective = FLUX_TIP_PLACE_AUTO;
 	rt->close_reason    = reason;
 	tip_anim_start(rt, false);
 }
 
-static void tip_dismissed(void *ctx) {
+static bool tip_closing(void *ctx) {
 	FluxTipRuntime *rt = ( FluxTipRuntime * ) ctx;
-	if (!rt || !rt->model.open) return;
-	FluxStore *store                                         = rt->store;
-	XentNodeId node                                          = rt->node;
-	void       (*notify)(void *, FluxTeachingTipCloseReason) = rt->model.on_close;
-	void      *notify_ctx                                    = rt->model.close_ctx;
-	rt->model.open                                           = false;
-	rt->model.effective                                      = FLUX_TIP_PLACE_AUTO;
-	rt->anim_expand                                          = false;
-	rt->anim_contract                                        = false;
-	flux_anim_unregister(rt);
-	rt->cur_sx = 1.0f;
-	rt->cur_sy = 1.0f;
-	tip_uia_closed(rt);
-	tip_restore_focus(rt);
-	rt = tip_runtime(store, node);
-	if (!rt) return;
-	tip_repaint_owner(rt);
-	tip_route_close(rt, FLUX_TIP_CLOSE_LIGHT_DISMISS);
-	if (notify) notify(notify_ctx, FLUX_TIP_CLOSE_LIGHT_DISMISS);
+	if (rt->hiding) return true;
+	if (rt->model.light_dismiss) tip_close(rt, FLUX_TIP_CLOSE_LIGHT_DISMISS);
+	else if (rt->model.open && !IsIconic(flux_window_hwnd(rt->window))) tip_reposition(rt);
+	return false;
 }
 
 static void tip_action_click(void *ctx) {
@@ -708,23 +870,29 @@ static void tip_action_click(void *ctx) {
 
 static void tip_close_click(void *ctx) { tip_close(( FluxTipRuntime * ) ctx, FLUX_TIP_CLOSE_BUTTON); }
 
-static bool tip_on_key(void *ctx, FluxKey key, bool down) {
+static bool tip_owner_key(void *ctx, FluxKey key) {
 	FluxTipRuntime *rt = ( FluxTipRuntime * ) ctx;
-	if (!rt || !down || !rt->model.open) return false;
-	if (key == FLUX_KEY_ESCAPE && rt->model.light_dismiss) {
-		tip_close(rt, FLUX_TIP_CLOSE_LIGHT_DISMISS);
+	if (key != FLUX_KEY_F6 || !rt->input || !rt->model.open) return false;
+	if (tip_owns_focus(rt)) {
+		tip_restore_focus(rt);
 		return true;
 	}
-	if (key == FLUX_KEY_F6 && rt->input && rt->prev_focus != XENT_NODE_INVALID) {
-		flux_input_setfocus(rt->input, rt->prev_focus, false);
-		return true;
-	}
-	return false;
+	XentNodeId previous = flux_input_focus(rt->input);
+	XentNodeId button   = tip_has_close(&rt->model) ? rt->parts [3] : rt->parts [4];
+	XentNodeId target   = rt->model.light_dismiss ? rt->surface : button;
+	if (!flux_input_focuswithin(rt->input, target, false)) return false;
+	rt->prev_focus = previous;
+	return true;
 }
 
 void flux_snap_teachtip(FluxSnapCtx const *ctx) {
 	FluxTipRuntime *rt           = ( FluxTipRuntime * ) ctx->data;
 	ctx->snap->u.teach_tip.paint = NULL;
+	if (rt && ctx->node == rt->icon) {
+		rt->icon_paint               = (FluxTeachTipPaint) {.glyph = rt->model.icon_glyph};
+		ctx->snap->u.teach_tip.paint = &rt->icon_paint;
+		return;
+	}
 	if (!rt || ctx->node != rt->surface) return;
 	FluxThemeColors const *theme   = NULL;
 	bool                   is_dark = false;
@@ -733,7 +901,6 @@ void flux_snap_teachtip(FluxSnapCtx const *ctx) {
 	if (!theme->contrast.active && rt->model.light_dismiss)
 		bg = flux_popup_acrylictint(rt->popup, is_dark ? flux_color_rgb(0x2c, 0x2c, 0x2c) : bg);
 	rt->paint = (FluxTeachTipPaint) {
-	  .model       = &rt->model,
 	  .tip_w       = rt->tip_w,
 	  .tip_h       = rt->tip_h,
 	  .tail_edge   = rt->tail_edge,
@@ -750,39 +917,42 @@ static void tip_destroy(void *component_data) {
 	flux_str_free(rt->model.subtitle);
 	flux_str_free(rt->model.action_text);
 	flux_str_free(rt->model.close_text);
+	flux_str_free(rt->target_id);
 	if (rt->popup) flux_popup_destroy(rt->popup);
 	if (rt->surface) xent_node_destroy(rt->ctx, rt->surface);
 	free(rt);
 }
 
 static void tip_init_runtime(FluxTipRuntime *rt, XentNodeId node, FluxTeachingTipDesc const *info) {
-	rt->model.title            = flux_str_dup(info->title);
-	rt->model.subtitle         = flux_str_dup(info->subtitle);
-	rt->model.icon_glyph       = info->icon_glyph;
-	rt->model.action_text      = flux_str_dup(info->action_text);
-	rt->model.action_accent    = info->action_accent;
-	rt->model.close_text       = flux_str_dup(info->close_text);
-	rt->model.preferred        = info->preferred_placement;
-	rt->model.effective        = FLUX_TIP_PLACE_AUTO;
-	rt->model.tail_visibility  = info->tail_visibility;
-	rt->model.light_dismiss    = info->light_dismiss;
-	rt->model.untargeted       = info->untargeted;
-	rt->model.placement_margin = info->placement_margin;
-	rt->model.on_action        = info->on_action;
-	rt->model.action_ctx       = info->action_ctx;
-	rt->model.on_close         = info->on_close;
-	rt->model.close_ctx        = info->close_ctx;
-	rt->store                  = info->store;
-	rt->node                   = node;
-	rt->target                 = info->untargeted ? XENT_NODE_INVALID : info->parent;
-	rt->ctx                    = info->ctx;
-	rt->window                 = info->window;
-	rt->text                   = info->text;
-	rt->theme                  = info->theme;
-	rt->input                  = info->input;
-	rt->cur_sx                 = 1.0f;
-	rt->cur_sy                 = 1.0f;
-	rt->prev_focus             = XENT_NODE_INVALID;
+	rt->model.title             = flux_str_dup(info->title);
+	rt->model.subtitle          = flux_str_dup(info->subtitle);
+	rt->model.icon_glyph        = info->icon_glyph;
+	rt->model.action_text       = flux_str_dup(info->action_text);
+	rt->model.action_accent     = info->action_accent;
+	rt->model.close_text        = flux_str_dup(info->close_text);
+	rt->model.preferred         = info->preferred_placement;
+	rt->model.effective         = FLUX_TIP_PLACE_AUTO;
+	rt->model.tail_visibility   = info->tail_visibility;
+	rt->model.light_dismiss     = info->light_dismiss;
+	rt->model.untargeted        = info->untargeted;
+	rt->model.constrain_to_root = true;
+	rt->model.hero_placement    = XTK_TIP_HERO_AUTO;
+	rt->model.placement_margin  = info->placement_margin;
+	rt->model.on_action         = info->on_action;
+	rt->model.action_ctx        = info->action_ctx;
+	rt->model.on_close          = info->on_close;
+	rt->model.close_ctx         = info->close_ctx;
+	rt->store                   = info->store;
+	rt->node                    = node;
+	rt->target                  = info->untargeted ? XENT_NODE_INVALID : info->parent;
+	rt->ctx                     = info->ctx;
+	rt->window                  = info->window;
+	rt->text                    = info->text;
+	rt->theme                   = info->theme;
+	rt->input                   = info->input;
+	rt->cur_sx                  = 1.0f;
+	rt->cur_sy                  = 1.0f;
+	rt->prev_focus              = XENT_NODE_INVALID;
 }
 
 static void tip_uia_close(FluxStore *store, XentNodeId node) {
@@ -803,7 +973,7 @@ static void               tip_press_noop(void *ctx, float x, float y, int clicks
 
 static XentNodeId tip_text_part(FluxTipRuntime *rt, bool title) {
 	XentNodeId n = flux_text_init(&(FluxTextDesc) {
-	  .ctx = rt->ctx, .store = rt->store, .parent = rt->surface, .content = "", .font_size = 14.0f, .text = rt->text});
+	  .ctx = rt->ctx, .store = rt->store, .parent = rt->body, .content = "", .font_size = 14.0f, .text = rt->text});
 	if (n == XENT_NODE_INVALID) return n;
 	flux_prop_textwrap(rt->store, n, true);
 	flux_prop_textweight(rt->store, n, title ? FLUX_FONT_SEMI_BOLD : FLUX_FONT_REGULAR);
@@ -812,17 +982,46 @@ static XentNodeId tip_text_part(FluxTipRuntime *rt, bool title) {
 
 static XentNodeId tip_button_part(FluxTipRuntime *rt, void (*click)(void *), char const *icon) {
 	XentNodeId n = flux_button_init(&(FluxButtonDesc) {
-	  .ctx = rt->ctx, .store = rt->store, .parent = rt->surface, .on_click = click, .userdata = rt});
+	  .ctx = rt->ctx, .store = rt->store, .parent = icon ? rt->card : rt->body, .on_click = click, .userdata = rt});
 	if (n == XENT_NODE_INVALID || !icon) return n;
 	flux_prop_buttonstyle(rt->store, n, FLUX_BUTTON_SUBTLE);
 	flux_prop_buttonicon(rt->store, n, icon);
+	xent_sem_setlabel(rt->ctx, n, "Close");
 	FluxNodeRec *nd = flux_store_find(rt->store, n);
 	if (nd && nd->component_data) {
+		nd->tooltip_text           = flux_str_dup("Close");
 		FluxButtonState *button    = ( FluxButtonState * ) nd->component_data;
 		button->teaching_tip_close = true;
 		button->font_size          = 16.0f / FLUX_BTN_ICON_SIZE_MUL;
 	}
 	return n;
+}
+
+static XentNodeId tip_slot_container(FluxTipRuntime *rt, XentNodeId parent, bool clip) {
+	XentNodeId n = flux_factory_createnode(rt->ctx, rt->store, parent, FLUX_CONTROL_CONTAINER);
+	if (n == XENT_NODE_INVALID) return n;
+	xent_setproto(rt->ctx, n, XENT_PROTOCOL_FLEX);
+	xent_setflexdir(rt->ctx, n, XENT_FLEX_COLUMN);
+	xent_setitems(rt->ctx, n, XENT_FLEX_ALIGN_STRETCH);
+	xent_setfit(rt->ctx, n, false, true);
+	xent_setcollapsed(rt->ctx, n, true);
+	FluxNodeRec *nd = flux_store_find(rt->store, n);
+	if (nd && clip) nd->clips_children = true;
+	return n;
+}
+
+static bool tip_build_body(FluxTipRuntime *rt) {
+	rt->body_scroll = flux_scroll_init(&(FluxContainerDesc) {rt->ctx, rt->store, rt->card});
+	if (rt->body_scroll == XENT_NODE_INVALID) return false;
+	rt->body = flux_factory_createnode(rt->ctx, rt->store, rt->body_scroll, FLUX_CONTROL_CONTAINER);
+	if (rt->body == XENT_NODE_INVALID) return false;
+	rt->icon        = flux_factory_createnode(rt->ctx, rt->store, rt->body, FLUX_CONTROL_TEACHING_TIP);
+	FluxNodeRec *nd = rt->icon != XENT_NODE_INVALID ? flux_store_find(rt->store, rt->icon) : NULL;
+	if (!nd) return false;
+	xent_setproto(rt->ctx, rt->body, XENT_PROTOCOL_ABSOLUTE);
+	xent_setshrink(rt->ctx, rt->body, 0.0f);
+	nd->component_data = &rt->model;
+	return true;
 }
 
 static bool tip_build_content(FluxTipRuntime *rt) {
@@ -832,11 +1031,21 @@ static bool tip_build_content(FluxTipRuntime *rt) {
 	xent_setproto(rt->ctx, rt->surface, XENT_PROTOCOL_ABSOLUTE);
 	nd->component_data           = &rt->model;
 	nd->behavior.on_pointer_down = tip_press_noop;
-	rt->parts [0]                = tip_text_part(rt, true);
-	rt->parts [1]                = tip_text_part(rt, false);
-	rt->parts [2]                = tip_button_part(rt, tip_action_click, NULL);
-	rt->parts [3]                = tip_button_part(rt, tip_close_click, NULL);
-	rt->parts [4]                = tip_button_part(rt, tip_close_click, "Cancel");
+	rt->card                     = flux_factory_createnode(rt->ctx, rt->store, rt->surface, FLUX_CONTROL_CONTAINER);
+	FluxNodeRec *card            = rt->card ? flux_store_find(rt->store, rt->card) : NULL;
+	if (!card) return false;
+	xent_setproto(rt->ctx, rt->card, XENT_PROTOCOL_ABSOLUTE);
+	card->clips_children = true;
+	card->clip_radius    = TIP_CLIP_RADIUS;
+	rt->hero_content     = tip_slot_container(rt, rt->card, true);
+	if (!tip_build_body(rt)) return false;
+	rt->custom_content = tip_slot_container(rt, rt->body, false);
+	if (rt->hero_content == XENT_NODE_INVALID || rt->custom_content == XENT_NODE_INVALID) return false;
+	rt->parts [0] = tip_text_part(rt, true);
+	rt->parts [1] = tip_text_part(rt, false);
+	rt->parts [2] = tip_button_part(rt, tip_action_click, NULL);
+	rt->parts [3] = tip_button_part(rt, tip_close_click, NULL);
+	rt->parts [4] = tip_button_part(rt, tip_close_click, "Cancel");
 	for (int i = 0; i < 5; i++)
 		if (rt->parts [i] == XENT_NODE_INVALID) return false;
 	return flux_popup_setcontent(rt->popup, rt->ctx, rt->store, rt->surface)
@@ -860,7 +1069,8 @@ XentNodeId flux_teachtip_init(FluxTeachingTipDesc const *info) {
 	rt->popup = flux_popup_create(info->window);
 	if (rt->popup) {
 		flux_popup_setanim(rt->popup, FLUX_POPUP_ANIM_NONE);
-		flux_popup_ondismiss(rt->popup, tip_dismissed, rt);
+		flux_popup_onclosing(rt->popup, tip_closing, rt);
+		flux_popup_onownerkey(rt->popup, tip_owner_key, rt);
 	}
 	if (rt->popup && !tip_build_content(rt)) {
 		flux_popup_destroy(rt->popup);
@@ -869,12 +1079,9 @@ XentNodeId flux_teachtip_init(FluxTeachingTipDesc const *info) {
 
 	nd->component_data         = &rt->model;
 	nd->destroy_component_data = tip_destroy;
-	nd->behavior.on_key        = tip_on_key;
-	nd->behavior.on_key_ctx    = rt;
 
 	xent_setpos(info->ctx, node, (XentPoint) {0.0f, 0.0f});
 	xent_setsize(info->ctx, node, (XentSize) {0.0f, 0.0f});
-	xent_setfocusable(info->ctx, node, true);
 	return node;
 }
 
@@ -884,6 +1091,70 @@ void flux_teachtip_retarget(XentCtx *ctx, FluxStore *store, XentNodeId tip) {
 	rt->ctx   = ctx;
 	rt->store = store;
 	rt->node  = tip;
+	if (rt->popup && rt->input) ( void ) flux_popup_sethost(rt->popup, rt->input, tip);
+}
+
+void flux_teachtip_refresh(FluxStore *store, XentNodeId tip) {
+	FluxTipRuntime *rt = tip_runtime(store, tip);
+	if (!rt || !rt->model.open) return;
+	rt->target = tip_resolve_target(rt);
+	tip_layout(rt);
+	tip_reposition(rt);
+}
+
+uint32_t flux_teachtip_frame(XentCtx *ctx, FluxStore *store, XentNodeId node, FluxNodeRec *nd) {
+	( void ) ctx;
+	( void ) nd;
+	FluxTipRuntime const *rt = tip_runtime(store, node);
+	RECT                  rc = {0};
+	if (!rt || node != rt->node || !rt->model.open || !GetClientRect(flux_window_hwnd(rt->window), &rc)) return 0u;
+	return IsRectEmpty(&rc) || EqualRect(&rc, &rt->client) ? 0u : FLUX_FRAME_DEFER;
+}
+
+XentNodeId flux_teachtip_contentnode(FluxStore *store, XentNodeId tip) {
+	FluxTipRuntime *rt = tip_runtime(store, tip);
+	return rt ? rt->custom_content : XENT_NODE_INVALID;
+}
+
+XentNodeId flux_teachtip_slot(FluxStore *store, XentNodeId tip, uint32_t slot) {
+	FluxTipRuntime *rt = tip_runtime(store, tip);
+	if (!rt) return XENT_NODE_INVALID;
+	return slot == XTK_TIP_SLOT_HERO ? rt->hero_content : rt->custom_content;
+}
+
+void flux_teachtip_slotchanged(FluxStore *store, XentNodeId node) {
+	XentCtx     *ctx     = flux_store_ctx(store);
+	FluxNodeRec *nd      = flux_store_find(store, node);
+	XentNodeId   parent  = nd ? xent_node_parent(ctx, node) : XENT_NODE_INVALID;
+	XentNodeId   surface = parent;
+	while (surface != XENT_NODE_INVALID && !tip_runtime(store, surface)) surface = xent_node_parent(ctx, surface);
+	FluxTipRuntime *rt = tip_runtime(store, surface);
+	if (!rt || (parent != rt->hero_content && parent != rt->custom_content)) return;
+	XentNodeId host = flux_teachtip_slot(store, rt->node, nd->nav_slot);
+	if (host == parent || !xent_node_reparent(ctx, host, node, XENT_NODE_INVALID)) return;
+	flux_teachtip_refresh(store, rt->node);
+}
+
+void flux_teachtip_settargetid(FluxStore *store, XentNodeId tip, char const *target_id) {
+	FluxTipRuntime *rt = tip_runtime(store, tip);
+	if (!rt) return;
+	flux_str_replace(&rt->target_id, target_id);
+	flux_teachtip_refresh(store, tip);
+}
+
+void flux_teachtip_setconstrain(FluxStore *store, XentNodeId tip, bool constrain) {
+	FluxTipRuntime *rt = tip_runtime(store, tip);
+	if (!rt || rt->model.constrain_to_root == constrain) return;
+	rt->model.constrain_to_root = constrain;
+	flux_teachtip_refresh(store, tip);
+}
+
+void flux_teachtip_setheroplacement(FluxStore *store, XentNodeId tip, uint32_t placement) {
+	FluxTipRuntime *rt = tip_runtime(store, tip);
+	if (!rt || rt->model.hero_placement == ( uint8_t ) placement) return;
+	rt->model.hero_placement = ( uint8_t ) placement;
+	rt->model.effective      = FLUX_TIP_PLACE_AUTO;
+	flux_teachtip_refresh(store, tip);
 }
 
 void flux_teachtip_show(FluxStore *store, XentNodeId tip) {
@@ -901,14 +1172,14 @@ void flux_teachtip_settarget(FluxStore *store, XentNodeId tip, XentNodeId target
 	if (!rt) return;
 	rt->target           = target;
 	rt->model.untargeted = target == XENT_NODE_INVALID;
-	if (rt->model.open && tip_position(rt)) tip_repaint_popup(rt);
+	if (rt->model.open) tip_reposition(rt);
 }
 
 void flux_teachtip_setplacement(FluxStore *store, XentNodeId tip, FluxTeachingTipPlacement placement) {
 	FluxTipRuntime *rt = tip_runtime(store, tip);
 	if (!rt) return;
 	rt->model.preferred = placement;
-	if (rt->model.open && tip_position(rt)) tip_repaint_popup(rt);
+	if (rt->model.open) tip_reposition(rt);
 }
 
 void flux_teachtip_settexts(FluxStore *store, XentNodeId tip, char const *title, char const *subtitle) {
@@ -918,7 +1189,7 @@ void flux_teachtip_settexts(FluxStore *store, XentNodeId tip, char const *title,
 	flux_str_replace(&rt->model.subtitle, subtitle);
 	if (!rt->model.open) return;
 	tip_layout(rt);
-	if (tip_position(rt)) tip_repaint_popup(rt);
+	tip_reposition(rt);
 }
 
 void flux_teachtip_configure(
@@ -935,7 +1206,8 @@ void flux_teachtip_configure(
 	rt->model.placement_margin = placement_margin;
 	flux_str_replace(&rt->model.action_text, action_text);
 	flux_str_replace(&rt->model.close_text, close_text);
+	flux_popup_setdismissoutside(rt->popup, light_dismiss);
 	if (!rt->model.open) return;
 	tip_layout(rt);
-	if (tip_position(rt)) tip_repaint_popup(rt);
+	tip_reposition(rt);
 }

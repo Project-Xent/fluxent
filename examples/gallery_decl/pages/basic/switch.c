@@ -8,15 +8,25 @@ XtkEl *page_toggle(XtkUi *ui, Model const *m) {
 		example(
 		  ui, "A simple ToggleSwitch.",
 		  demo_card(
-			ui,
-			xtk_row(
-			  ui, (XtkStackDesc) {.gap = 12, .align = XENT_FLEX_ALIGN_CENTER},
-			  xtk_kids(
-				xtk_switch(ui, (XtkToggleDesc) {.checked = m->light_on, .change = xtk_msg(MSG_LIGHT)}),
-				xtk_text(ui, m->light_on ? "On" : "Off", (XtkTextDesc) {0})
-			  )
-			),
+			ui, xtk_switch(ui, (XtkToggleDesc) {.checked = m->light_on, .change = xtk_msg(MSG_LIGHT)}),
 			m->light_on ? "The lights are on." : "The lights are off.", NULL
+		  )
+		),
+		example(
+		  ui, "A ToggleSwitch with custom Header, OnContent, and OffContent.",
+		  demo_card(
+			ui,
+			xtk_switch(
+			  ui,
+			  (XtkToggleDesc) {
+				.checked     = m->light_on,
+				.header      = "Toggle work",
+				.on_content  = "Working",
+				.off_content = "Do work",
+				.change      = xtk_msg(MSG_LIGHT),
+			  }
+			),
+			m->light_on ? "Working" : "Do work", NULL
 		  )
 		)
 	  )

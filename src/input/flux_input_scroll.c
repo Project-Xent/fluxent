@@ -62,7 +62,8 @@ static FluxScrollState *input_scroll_data(FluxInput const *input, XentNodeId nod
 
 static void input_scroll_changed(FluxScrollState *sd, float old_x, float old_y) {
 	if (sd->scroll_x == old_x && sd->scroll_y == old_y) return;
-	sd->user_moved = 1;
+	sd->user_moved     = 1;
+	sd->settle_pending = 1;
 	flux_scroll_offsetchanged(sd);
 }
 
@@ -71,8 +72,8 @@ XentNodeId input_scrollable_ancestor(FluxInput *input, XentNodeId node) {
 		FluxScrollState *sd
 		  = flux_node_type(input->store, node) == FLUX_CONTROL_SCROLL ? input_scroll_data(input, node) : NULL;
 		XentRect rect = {0};
-		if (!sd || !xent_layout_rect(input->ctx, node, &rect)) continue;
-		if (sd->content_h > rect.h || sd->content_w > rect.w) return node;
+		if (!sd || (sd->h_locked && sd->v_locked) || !xent_layout_rect(input->ctx, node, &rect)) continue;
+		if ((!sd->v_locked && sd->content_h > rect.h) || (!sd->h_locked && sd->content_w > rect.w)) return node;
 	}
 	return XENT_NODE_INVALID;
 }
@@ -156,8 +157,16 @@ static bool input_scroll_overlay_hit(FluxInput *input, XentNodeId node, float px
 	FluxScrollGeomInput geom_input = {&bounds, sd->content_w, sd->content_h, sd->scroll_x, sd->scroll_y, 1.0f};
 	flux_scroll_geomcompute(&geom, &geom_input);
 
-	bool in_v = geom.has_v && sd->v_vis != FLUX_SCROLL_NEVER && flux_rect_contains(&geom.v_bar, px, py);
-	bool in_h = geom.has_h && sd->h_vis != FLUX_SCROLL_NEVER && flux_rect_contains(&geom.h_bar, px, py);
+	bool in_v = !sd->v_locked
+	         && geom.has_v
+	         && sd->content_h > bounds.h
+	         && sd->v_vis != FLUX_SCROLL_NEVER
+	         && flux_rect_contains(&geom.v_bar, px, py);
+	bool in_h = !sd->h_locked
+	         && geom.has_h
+	         && sd->content_w > bounds.w
+	         && sd->h_vis != FLUX_SCROLL_NEVER
+	         && flux_rect_contains(&geom.h_bar, px, py);
 	if (!in_v && !in_h) return false;
 
 	*out = (InputScrollHit) {.node = node, .data = sd, .bounds = bounds, .geom = geom};
@@ -245,6 +254,8 @@ static void input_promote_touch_pan(FluxInput *input, float px, float py) {
 	input_clear_pressed_for_pan(input);
 	input->touch.active        = true;
 	input->touch.just_promoted = true;
+	FluxScrollState *sd        = input_scroll_data(input, input->touch.target);
+	if (sd) sd->interacting |= FLUX_SCROLL_INT_TOUCH;
 }
 
 static XentNodeId input_refresh_root_for_scroll(FluxInput *input, XentNodeId scroll) {
@@ -269,8 +280,8 @@ static void
 input_scroll_limits(FluxInput *input, XentNodeId scroll, FluxScrollState const *sd, float *max_x, float *max_y) {
 	XentRect rect = {0};
 	xent_layout_rect(input->ctx, scroll, &rect);
-	*max_x = sd->content_w - rect.w;
-	*max_y = sd->content_h - rect.h;
+	*max_x = sd->h_locked ? 0.0f : sd->content_w - rect.w;
+	*max_y = sd->v_locked ? 0.0f : sd->content_h - rect.h;
 	if (*max_x < 0.0f) *max_x = 0.0f;
 	if (*max_y < 0.0f) *max_y = 0.0f;
 }
@@ -348,10 +359,10 @@ bool input_drive_refresh_pull(FluxInput *input, float px, float py) {
 		input_clear_pressed_for_pan(input);
 		pull->active = true;
 	}
-	float old_x            = sd->scroll_x;
-	float old_y            = sd->scroll_y;
-	sd->scroll_x           = input_clampf(new_sx, 0.0f, max_x);
-	sd->scroll_y           = input_clampf(new_sy, 0.0f, max_y);
+	float old_x = sd->scroll_x;
+	float old_y = sd->scroll_y;
+	if (!sd->h_locked) sd->scroll_x = input_clampf(new_sx, 0.0f, max_x);
+	if (!sd->v_locked) sd->scroll_y = input_clampf(new_sy, 0.0f, max_y);
 	sd->last_activity_time = now_seconds();
 	input_scroll_changed(sd, old_x, old_y);
 	return true;
@@ -387,10 +398,10 @@ bool input_drive_touch_pan(FluxInput *input, float px, float py) {
 	XentNodeId refresh = input_refresh_root_for_scroll(input, input->touch.target);
 	if (refresh != XENT_NODE_INVALID) input_refresh_pull(input, refresh, new_sx, new_sy, max_x, max_y);
 
-	float old_x            = sd->scroll_x;
-	float old_y            = sd->scroll_y;
-	sd->scroll_x           = input_clampf(new_sx, 0.0f, max_x);
-	sd->scroll_y           = input_clampf(new_sy, 0.0f, max_y);
+	float old_x = sd->scroll_x;
+	float old_y = sd->scroll_y;
+	if (!sd->h_locked) sd->scroll_x = input_clampf(new_sx, 0.0f, max_x);
+	if (!sd->v_locked) sd->scroll_y = input_clampf(new_sy, 0.0f, max_y);
 	sd->last_activity_time = now_seconds();
 	input_scroll_changed(sd, old_x, old_y);
 	return true;
@@ -410,16 +421,17 @@ static bool input_press_scroll_delta(FluxInput *input, InputScrollDelta const *e
 
 static bool input_start_scroll_drag(FluxInput *input, InputScrollHit const *hit, InputScrollAxis const *axis) {
 	assert(flux_input_scrollphase(input) != FLUX_SCROLL_TOUCH_PAN);
-	input->scroll_drag.node          = hit->node;
-	input->scroll_drag.axis          = axis->axis;
-	input->scroll_drag.pointer_start = axis->pointer;
-	input->scroll_drag.scroll_start  = *axis->scroll;
-	input->scroll_drag.track_len     = axis->axis == 1 ? axis->track->h : axis->track->w;
-	input->scroll_drag.thumb_len     = axis->axis == 1 ? axis->thumb->h : axis->thumb->w;
-	input->scroll_drag.max_scroll    = axis->max_scroll < 0.0f ? 0.0f : axis->max_scroll;
-	hit->data->drag_axis             = ( uint8_t ) axis->axis;
-	hit->data->last_activity_time    = now_seconds();
-	input->pressed                   = XENT_NODE_INVALID;
+	input->scroll_drag.node           = hit->node;
+	input->scroll_drag.axis           = axis->axis;
+	input->scroll_drag.pointer_start  = axis->pointer;
+	input->scroll_drag.scroll_start   = *axis->scroll;
+	input->scroll_drag.track_len      = axis->axis == 1 ? axis->track->h : axis->track->w;
+	input->scroll_drag.thumb_len      = axis->axis == 1 ? axis->thumb->h : axis->thumb->w;
+	input->scroll_drag.max_scroll     = axis->max_scroll < 0.0f ? 0.0f : axis->max_scroll;
+	hit->data->drag_axis              = ( uint8_t ) axis->axis;
+	hit->data->interacting           |= FLUX_SCROLL_INT_DRAG;
+	hit->data->last_activity_time     = now_seconds();
+	input->pressed                    = XENT_NODE_INVALID;
 	return true;
 }
 
@@ -460,8 +472,9 @@ static InputScrollAxis input_horizontal_scroll_axis(InputScrollHit const *hit, f
 }
 
 static bool input_press_scrollbar_axis(FluxInput *input, InputScrollHit const *hit, float px, float py, int axis_id) {
-	InputScrollAxis axis = axis_id == 1 ? input_vertical_scroll_axis(hit, py) : input_horizontal_scroll_axis(hit, px);
-	if (!axis.has_bar || !flux_rect_contains(axis.bar, px, py)) return false;
+	InputScrollAxis axis   = axis_id == 1 ? input_vertical_scroll_axis(hit, py) : input_horizontal_scroll_axis(hit, px);
+	bool            locked = axis_id == 1 ? hit->data->v_locked != 0 : hit->data->h_locked != 0;
+	if (!axis.has_bar || locked || axis.max_scroll <= 0.0f || !flux_rect_contains(axis.bar, px, py)) return false;
 	if (flux_rect_contains(axis.dec_btn, px, py))
 		return input_press_scroll_delta(
 		  input,
@@ -500,7 +513,7 @@ static bool input_touch_pan_blocked_by_control(FluxControlType ct) {
 
 static bool input_assign_touch_pan_target(FluxInput *input, XentNodeId node) {
 	FluxScrollState *sd = input_scroll_data(input, node);
-	if (!sd) return false;
+	if (!sd || (sd->h_locked && sd->v_locked)) return false;
 
 	input->touch.target    = node;
 	input->touch.origin_sx = sd->scroll_x;
@@ -520,7 +533,7 @@ bool input_setup_touch_pan(FluxInput *input, FluxHitResult const *hit, float px,
 	while (node != XENT_NODE_INVALID) {
 		FluxControlType ct = flux_node_type(input->store, node);
 		if (input_touch_pan_blocked_by_control(ct)) return false;
-		if (ct == FLUX_CONTROL_SCROLL) return input_assign_touch_pan_target(input, node);
+		if (ct == FLUX_CONTROL_SCROLL && input_assign_touch_pan_target(input, node)) return true;
 		node = xent_node_parent(input->ctx, node);
 	}
 	return false;
@@ -531,8 +544,9 @@ bool input_finish_scroll_drag(FluxInput *input) {
 
 	FluxScrollState *sd = input_scroll_data(input, input->scroll_drag.node);
 	if (sd) {
-		sd->drag_axis          = 0;
-		sd->last_activity_time = now_seconds();
+		sd->drag_axis           = 0;
+		sd->interacting        &= ( uint8_t ) ~FLUX_SCROLL_INT_DRAG;
+		sd->last_activity_time  = now_seconds();
 	}
 
 	input_scroll_drag_reset(input);
@@ -558,6 +572,8 @@ bool input_finish_touch_pan(FluxInput *input) {
 	if (!input->touch.active) return false;
 
 	if (input->touch.target != XENT_NODE_INVALID) {
+		FluxScrollState *sd = input_scroll_data(input, input->touch.target);
+		if (sd) sd->interacting &= ( uint8_t ) ~FLUX_SCROLL_INT_TOUCH;
 		XentNodeId refresh = input_refresh_root_for_scroll(input, input->touch.target);
 		if (refresh != XENT_NODE_INVALID) input_refresh_end(input, refresh, false);
 	}
@@ -570,7 +586,7 @@ bool input_finish_touch_pan(FluxInput *input) {
 }
 
 static void input_dispatch_number_box_wheel(FluxNodeRec *nd, float delta_y) {
-	if (!nd || !nd->state.focused || !nd->behavior.on_key) return;
+	if (!nd->behavior.on_key) return;
 	if (delta_y > 0.0f) nd->behavior.on_key(nd->behavior.on_key_ctx, FLUX_KEY_UP, true);
 	if (delta_y < 0.0f) nd->behavior.on_key(nd->behavior.on_key_ctx, FLUX_KEY_DOWN, true);
 }
@@ -579,6 +595,7 @@ bool input_handle_number_box_wheel(FluxInput *input, XentNodeId node, float delt
 	if (flux_node_type(input->store, node) != FLUX_CONTROL_NUMBER_BOX) return false;
 
 	FluxNodeRec *nd = flux_store_find(input->store, node);
+	if (!nd || !nd->state.focused) return false;
 	input_dispatch_number_box_wheel(nd, delta_y);
 	return true;
 }
@@ -617,6 +634,7 @@ static void input_scroll_apply(FluxInput *input, FluxScrollState *sd, FluxPoint 
 		if (!moved) return;
 		sd->user_moved         = 1;
 		sd->pin_end            = 0;
+		sd->settle_pending     = 1;
 		sd->last_activity_time = now_seconds();
 		flux_scroll_wheelanimate(sd, input->window, next.x, next.y);
 		return;
@@ -646,12 +664,54 @@ bool input_route_scroll_node(FluxInput *input, XentNodeId node, float *remaining
 	bool      retarget  = smooth && sd->wheel_active;
 	FluxPoint next      = {retarget ? sd->wheel_target_x : sd->scroll_x, retarget ? sd->wheel_target_y : sd->scroll_y};
 	float     sign      = sd->rtl ? -1.0f : 1.0f;
+	float     max_x     = sd->h_locked ? 0.0f : input_scroll_axis_max(sd->content_w, rect.w);
+	float     max_y     = sd->v_locked ? 0.0f : input_scroll_axis_max(sd->content_h, rect.h);
 	*remaining_x       *= sign;
-	bool moved          = input_consume_scroll_axis(&next.x, remaining_x, input_scroll_axis_max(sd->content_w, rect.w));
+	bool moved          = input_consume_scroll_axis(&next.x, remaining_x, max_x);
 	*remaining_x       *= sign;
-	moved = input_consume_scroll_axis(&next.y, remaining_y, input_scroll_axis_max(sd->content_h, rect.h)) || moved;
+	moved               = input_consume_scroll_axis(&next.y, remaining_y, max_y) || moved;
 	input_scroll_apply(input, sd, next, moved, smooth);
 	return *remaining_x == 0.0f && *remaining_y == 0.0f;
+}
+
+static bool input_scroll_key(FluxInput *input, XentNodeId node, FluxKey key) {
+	if (flux_node_type(input->store, node) != FLUX_CONTROL_SCROLL) return false;
+	FluxScrollState *sd   = input_scroll_data(input, node);
+	XentRect         rect = {0};
+	if (!sd || !xent_layout_rect(input->ctx, node, &rect)) return false;
+
+	bool      page  = key == FLUX_KEY_PAGE_UP || key == FLUX_KEY_PAGE_DOWN;
+	float     sign  = key == FLUX_KEY_PAGE_UP || key == FLUX_KEY_HOME ? -1.0f : 1.0f;
+	float     max_x = input_scroll_axis_max(sd->content_w, rect.w);
+	float     max_y = sd->v_locked ? 0.0f : input_scroll_axis_max(sd->content_h, rect.h);
+	float     dx    = sign * max_x;
+	float     dy    = sign * (page ? rect.h : max_y);
+	FluxPoint next
+	  = {sd->wheel_active ? sd->wheel_target_x : sd->scroll_x, sd->wheel_active ? sd->wheel_target_y : sd->scroll_y};
+
+	bool moved = input_consume_scroll_axis(&next.y, &dy, max_y);
+	if (!moved && !page && sd->v_locked && !sd->h_locked) moved = input_consume_scroll_axis(&next.x, &dx, max_x);
+	input_scroll_apply(input, sd, next, moved, true);
+	return moved;
+}
+
+bool flux_input_scrollkey(FluxInput *input, FluxKey key) {
+	if (!input) return false;
+	if (key != FLUX_KEY_PAGE_UP && key != FLUX_KEY_PAGE_DOWN && key != FLUX_KEY_HOME && key != FLUX_KEY_END)
+		return false;
+	for (XentNodeId node = input->focused; node != XENT_NODE_INVALID; node = xent_node_parent(input->ctx, node))
+		if (input_scroll_key(input, node, key)) return true;
+	return false;
+}
+
+bool flux_input_accelerator(FluxInput *input, FluxKey key) {
+	if (!input || !flux_key_held(FLUX_KEY_CONTROL) || flux_key_held(FLUX_KEY_ALT) || flux_key_held(FLUX_KEY_META))
+		return false;
+	for (XentNodeId node = input->focused; node != XENT_NODE_INVALID; node = xent_node_parent(input->ctx, node)) {
+		FluxInputHooks const *h = flux_module_input(input->store, node);
+		if (h && h->accelerator && h->accelerator(input->store, node, key)) return true;
+	}
+	return false;
 }
 
 static void input_clear_scroll_hover_node(FluxInput *input, XentNodeId node) {

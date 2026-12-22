@@ -38,7 +38,7 @@ DWRITE_PARAGRAPH_ALIGNMENT to_dw_para(FluxTextVAlign a) {
 	}
 }
 
-static DWRITE_FONT_STYLE to_dw_slant(XentFontSlant slant) {
+DWRITE_FONT_STYLE to_dw_slant(XentFontSlant slant) {
 	switch (slant) {
 	case XENT_FONT_SLANT_ITALIC  : return DWRITE_FONT_STYLE_ITALIC;
 	case XENT_FONT_SLANT_OBLIQUE : return DWRITE_FONT_STYLE_OBLIQUE;
@@ -154,8 +154,18 @@ static void apply_max_lines(IDWriteTextLayout *layout, uint32_t max_lines) {
 	free_line_metrics(&m);
 }
 
+static void apply_decorations(IDWriteTextLayout *layout, char const *utf8, uint8_t decorations) {
+	if (!decorations || !utf8) return;
+	uint32_t          len   = ( uint32_t ) strlen(utf8);
+	DWRITE_TEXT_RANGE range = {0u, flux_utf8_toutf16offset(utf8, len, len)};
+	if (range.length == 0u) return;
+	if (decorations & XENT_TEXT_DECO_UNDERLINE) IDWriteTextLayout_SetUnderline(layout, TRUE, range);
+	if (decorations & XENT_TEXT_DECO_STRIKE) IDWriteTextLayout_SetStrikethrough(layout, TRUE, range);
+}
+
 void text_configure_layout(FluxText *tr, IDWriteTextLayout *layout, char const *utf8, FluxTextStyle const *style) {
 	for (uint32_t i = 0u; i < style->run_count; ++i) apply_run_style(layout, utf8, &style->runs [i]);
+	apply_decorations(layout, utf8, style->decorations);
 	apply_trimming(tr, layout, utf8, style->trim);
 	apply_max_lines(layout, style->max_lines);
 }

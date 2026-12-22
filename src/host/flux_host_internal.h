@@ -160,6 +160,7 @@ bool             flux_host_staleecho(FluxHostState const *R, XtkCtrl control, Xt
 void             flux_host_markuser(FluxHostState *R, XtkEvent *event);
 PropEntry       *flux_host_propput(FluxHostState *R, XtkCtrl control, XtkPropertyId id);
 void             flux_host_clearprops(FluxHostState *R, XtkCtrl control);
+void             flux_host_clearpropsmask(FluxHostState *R, uint8_t const *bits, uint32_t nbits);
 XtkBatchError    flux_host_applyprop(Prepare *P, XtkCtrl control, XtkPropPatch const *patch);
 void             flux_host_rollbackprop(FluxHostState *R, UndoProp *prop);
 bool             flux_host_valueview(XtkValue const *v, XtkValueView *out);

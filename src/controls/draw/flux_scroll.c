@@ -205,8 +205,16 @@ XentDl *flux_scroll_overlayrecord(
 ) {
 	float               expanded = scroll_animated_expansion(rc, snap, bounds);
 	FluxScrollBarGeom   g;
-	FluxScrollGeomInput input
-	  = {bounds, snap->u.scroll.content_w, snap->u.scroll.content_h, snap->u.scroll.x, snap->u.scroll.y, expanded};
+	FluxScrollGeomInput input = {
+	  bounds,
+	  snap->u.scroll.content_w,
+	  snap->u.scroll.content_h,
+	  snap->u.scroll.x,
+	  snap->u.scroll.y,
+	  expanded,
+	  snap->u.scroll.v_vis == FLUX_SCROLL_ALWAYS,
+	  snap->u.scroll.h_vis == FLUX_SCROLL_ALWAYS,
+	};
 	flux_scroll_geomcompute(&g, &input);
 	bool show_v = g.has_v && snap->u.scroll.v_vis != FLUX_SCROLL_NEVER;
 	bool show_h = g.has_h && snap->u.scroll.h_vis != FLUX_SCROLL_NEVER;

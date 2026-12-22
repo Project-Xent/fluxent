@@ -216,6 +216,7 @@ void gallery_model_init(Model *m) {
 	m->color_alpha  = 0xe81123c0u;
 	m->slider_step  = 800.0f;
 	m->slider_tick  = 40.0f;
+	m->slider_rev   = 30.0f;
 	m->quantity     = 1.0;
 	m->bar_open [0] = m->bar_open [1] = m->bar_open [2] = m->bar_open [3] = true;
 	m->tab_ids [0]                                                        = 1;
@@ -263,6 +264,7 @@ void gallery_model_init(Model *m) {
 	m->split_open              = true;
 	m->split_open_len          = 256.0f;
 	m->split_compact_len       = 48.0f;
+	m->tb_sel_text             = strdup("Hello Xent TextBox");
 	m->split_nav               = -1;
 	m->motion_imp_mask         = XTK_MOTION_ALL;
 	m->motion_theme_kind       = XTK_THEME_TRANSITION_ENTRANCE;
@@ -273,6 +275,17 @@ void gallery_model_init(Model *m) {
 	m->motion_item_next        = 4;
 	m->motion_frame_kind       = XTK_NAV_TRANSITION_SLIDE_RIGHT;
 	m->motion_reduced_override = -1;
+	m->nav_demo_sel            = GALLERY_NAV_DEMO_HOME;
+	m->nav_demo_display        = XTK_NAV_DISPLAY_COMPACT;
+	m->dialog_primary_en       = true;
+	m->bar_custom_open         = true;
+	m->bar_icon_vis            = true;
+	m->time_has                = true;
+	m->color_ring              = 0x3b82f6ffu;
+	m->cb_stage                = "Closed";
+	m->cb_ovf_action           = -1;
+	m->cb_flyout_choice        = -1;
+	xtk_framestack_init(&m->nav_frame, GALLERY_NAV_DEMO_HOME);
 }
 
 static int tab_selection_after_close(Model const *m, int index) {
@@ -357,7 +370,10 @@ static void msg_looping(Model *m, XtkMsg msg) { m->looping_sel = msg.i; }
 
 static void msg_date_picker(Model *m, XtkMsg msg) { m->date_pick = msg.i; }
 
-static void msg_time_picker(Model *m, XtkMsg msg) { m->time_pick = msg.i; }
+static void msg_time_picker(Model *m, XtkMsg msg) {
+	m->time_has  = msg.i >= 0;
+	m->time_pick = msg.i >= 0 ? msg.i : 0;
+}
 
 static void msg_time_picker_24(Model *m, XtkMsg msg) { m->time_pick_24 = msg.i; }
 
@@ -563,10 +579,30 @@ static void msg_det_fit(Model *m, XtkMsg msg) { m->det_width [msg.i] = gallery_d
 static void msg_det_reorder(Model *m, XtkMsg msg) {
 	int col = ( int ) msg.d, from = 0;
 	while (from < DET_COLS && m->det_order [from] != col) from++;
-	if (from == DET_COLS || msg.i < 0 || msg.i >= DET_COLS) return;
-	int step = msg.i > from ? 1 : -1;
-	for (int i = from; i != msg.i; i += step) m->det_order [i] = m->det_order [i + step];
-	m->det_order [msg.i] = col;
+	if (from == DET_COLS || msg.i < 0) return;
+	int vis = 0, to = -1;
+	for (int i = 0; i < DET_COLS; i++) {
+		if (m->det_hidden [m->det_order [i]]) continue;
+		if (vis == msg.i) {
+			to = i;
+			break;
+		}
+		vis++;
+	}
+	if (to < 0 || to == from) return;
+	int step = to > from ? 1 : -1;
+	for (int i = from; i != to; i += step) m->det_order [i] = m->det_order [i + step];
+	m->det_order [to] = col;
+}
+
+static void msg_det_toggle_col(Model *m, XtkMsg msg) {
+	if (msg.i >= 1 && msg.i < DET_COLS) m->det_hidden [msg.i] = !m->det_hidden [msg.i];
+}
+
+static void msg_det_fit_all(Model *m, XtkMsg msg) {
+	( void ) msg;
+	for (int i = 0; i < DET_COLS; i++)
+		if (!m->det_hidden [i]) m->det_width [i] = gallery_det_fit(i);
 }
 
 static void msg_det_scroll(Model *m, XtkMsg msg) {
@@ -581,7 +617,8 @@ static void msg_det_ctx(Model *m, XtkMsg msg) {
 
 float gallery_det_total_w(Model const *m) {
 	float w = 0.0f;
-	for (int i = 0; i < DET_COLS; i++) w += m->det_width [i];
+	for (int i = 0; i < DET_COLS; i++)
+		if (!m->det_hidden [i]) w += m->det_width [i];
 	return w;
 }
 
@@ -594,6 +631,44 @@ static void msg_cb_open(Model *m, XtkMsg msg) { m->cb_open = msg.b; }
 static void msg_cb_fav(Model *m, XtkMsg msg) { m->cb_fav = msg.b; }
 
 static void msg_cb_bold(Model *m, XtkMsg msg) { m->cb_bold = msg.b; }
+
+static void msg_cb_opening(Model *m, XtkMsg msg) {
+	( void ) msg;
+	m->cb_stage = "Opening";
+	m->cb_evts++;
+}
+
+static void msg_cb_opened(Model *m, XtkMsg msg) {
+	( void ) msg;
+	m->cb_open  = true;
+	m->cb_stage = "Opened";
+	m->cb_evts++;
+}
+
+static void msg_cb_closing(Model *m, XtkMsg msg) {
+	( void ) msg;
+	m->cb_stage = "Closing";
+	m->cb_evts++;
+}
+
+static void msg_cb_closed(Model *m, XtkMsg msg) {
+	( void ) msg;
+	m->cb_open  = false;
+	m->cb_stage = "Closed";
+	m->cb_evts++;
+}
+
+static void msg_cb_overflow(Model *m, XtkMsg msg) {
+	m->cb_ovf_action = msg.i;
+	m->cb_ovf_count++;
+}
+
+static void msg_cb_flyout_item(Model *m, XtkMsg msg) { m->cb_flyout_choice = msg.i; }
+
+static void msg_cb_filter(Model *m, XtkMsg msg) {
+	free(m->cb_filter);
+	m->cb_filter = msg.ptr ? strdup(( char const * ) msg.ptr) : NULL;
+}
 
 static void msg_listbox_select(Model *m, XtkMsg msg) { m->listbox_sel = msg.i; }
 
@@ -743,7 +818,14 @@ static void msg_rtl(Model *m, XtkMsg msg) { m->rtl = msg.b; }
 
 static void msg_nav_style(Model *m, XtkMsg msg) { m->nav_style = msg.i > 0 || msg.b; }
 
-static void msg_nav_demo(Model *m, XtkMsg msg) { m->nav_demo_sel = msg.i; }
+static void nav_demo_push(Model *m, int next) {
+	if (next == m->nav_demo_sel) return;
+	XtkNavTransitionKind tr = xtk_nav_transition(m->nav_demo_sel, next, kNavDemoPaneModes [m->nav_demo_mode]);
+	xtk_framestack_navigate(&m->nav_frame, next, tr);
+	m->nav_demo_sel = next;
+}
+
+static void msg_nav_demo(Model *m, XtkMsg msg) { nav_demo_push(m, msg.i); }
 
 static void msg_nav_demo_hide(Model *m, XtkMsg msg) { m->nav_demo_hide = msg.b || msg.i > 0; }
 
@@ -755,7 +837,115 @@ static void msg_nav_demo_hide_header(Model *m, XtkMsg msg) { m->nav_demo_hide_he
 
 static void msg_nav_demo_pick(Model *m, XtkMsg msg) {
 	( void ) msg;
-	m->nav_demo_sel = XTK_NAV_SETTINGS;
+	nav_demo_push(m, XTK_NAV_SETTINGS);
+}
+
+static void msg_nav_demo_back(Model *m, XtkMsg msg) {
+	( void ) msg;
+	if (xtk_framestack_goback(&m->nav_frame)) m->nav_demo_sel = xtk_framestack_desc(&m->nav_frame).page_key;
+}
+
+static void msg_nav_demo_fwd(Model *m, XtkMsg msg) {
+	( void ) msg;
+	if (xtk_framestack_goforward(&m->nav_frame)) m->nav_demo_sel = xtk_framestack_desc(&m->nav_frame).page_key;
+}
+
+static void msg_nav_demo_hide_toggle(Model *m, XtkMsg msg) { m->nav_demo_hide_toggle = msg.b || msg.i > 0; }
+
+static void msg_nav_demo_narrow_pane(Model *m, XtkMsg msg) { m->nav_demo_narrow_pane = msg.b || msg.i > 0; }
+
+static void msg_nav_demo_follow_focus(Model *m, XtkMsg msg) { m->nav_demo_follow_focus = msg.b || msg.i > 0; }
+
+static void msg_nav_demo_expand(Model *m, XtkMsg msg) {
+	if (msg.i != 2) return;
+	m->nav_demo_lazy_expanded = msg.b;
+	if (msg.b && !m->nav_demo_lazy_loaded) {
+		m->nav_demo_lazy_loaded = true;
+		if (m->nav_demo_sel >= 3) m->nav_demo_sel += 2;
+	}
+}
+
+static void msg_nav_demo_pane_evt(Model *m, XtkMsg msg) {
+	( void ) msg;
+	m->nav_demo_pane_evts++;
+}
+
+static void msg_nav_demo_display(Model *m, XtkMsg msg) { m->nav_demo_display = msg.i; }
+
+static void msg_menu_wrap(Model *m, XtkMsg msg) { m->menu_wrap = msg.b; }
+
+static void msg_menu_zoom(Model *m, XtkMsg msg) {
+	if (msg.b || msg.i >= 0) m->menu_zoom = msg.i;
+}
+
+static void msg_flyout_opened(Model *m, XtkMsg msg) {
+	( void ) msg;
+	m->flyout_open = true;
+	m->flyout_evts++;
+}
+
+static void msg_flyout_close(Model *m, XtkMsg msg) {
+	( void ) msg;
+	m->flyout_open = false;
+}
+
+static void msg_flyout_evt(Model *m, XtkMsg msg) {
+	( void ) msg;
+	m->flyout_evts++;
+}
+
+static void msg_tooltip_evt(Model *m, XtkMsg msg) {
+	( void ) msg;
+	m->tooltip_evts++;
+}
+
+static void msg_dialog_primary_en(Model *m, XtkMsg msg) { m->dialog_primary_en = msg.b; }
+
+static void msg_dialog_full(Model *m, XtkMsg msg) { m->dialog_full = msg.b; }
+
+static void msg_dialog_lock(Model *m, XtkMsg msg) { m->dialog_lock = msg.b; }
+
+static void msg_dialog_closing(Model *m, XtkMsg msg) {
+	( void ) msg;
+	m->dialog_closings++;
+}
+
+static void msg_tip_hero_place(Model *m, XtkMsg msg) {
+	m->tip_hero_place = (m->tip_hero_place + 1) % 3;
+	( void ) msg;
+}
+
+static void msg_tip_unconstrain(Model *m, XtkMsg msg) { m->tip_unconstrain = msg.b; }
+
+static void msg_bar_custom_toggle(Model *m, XtkMsg msg) {
+	( void ) msg;
+	m->bar_custom_open = !m->bar_custom_open;
+}
+
+static void msg_bar_icon_vis(Model *m, XtkMsg msg) { m->bar_icon_vis = msg.b; }
+
+static void msg_bar_action(Model *m, XtkMsg msg) {
+	( void ) msg;
+	m->bar_actions++;
+}
+
+static void msg_expand_up(Model *m, XtkMsg msg) { m->expanded_up = msg.b; }
+
+static void msg_expand_expanding(Model *m, XtkMsg msg) {
+	( void ) msg;
+	m->expand_expanding++;
+}
+
+static void msg_expand_collapsed(Model *m, XtkMsg msg) {
+	( void ) msg;
+	m->expand_collapsed++;
+}
+
+static void msg_split_scrim(Model *m, XtkMsg msg) { m->split_scrim = msg.b; }
+
+static void msg_split_evt(Model *m, XtkMsg msg) {
+	( void ) msg;
+	m->split_evts++;
 }
 
 static void msg_control_search_text(Model *m, XtkMsg msg) {
@@ -810,133 +1000,308 @@ static void msg_motion_conn_toggle(Model *m, XtkMsg msg) {
 	m->motion_conn_detail = !m->motion_conn_detail;
 }
 
-static void               msg_motion_reduced(Model *m, XtkMsg msg) { m->motion_reduced_override = msg.i; }
+static void msg_motion_reduced(Model *m, XtkMsg msg) { m->motion_reduced_override = msg.i; }
+
+static void msg_tb_sel_text(Model *m, XtkMsg msg) {
+	free(m->tb_sel_text);
+	m->tb_sel_text = msg.ptr ? strdup(( char const * ) msg.ptr) : NULL;
+}
+
+static void msg_tb_sel_change(Model *m, XtkMsg msg) {
+	m->tb_sel_start = xtk_msg_selstart(msg);
+	m->tb_sel_len   = xtk_msg_sellength(msg);
+}
+
+static void msg_tb_sel_five(Model *m, XtkMsg msg) {
+	( void ) msg;
+	m->tb_sel_start = 0;
+	m->tb_sel_len   = 5;
+	m->tb_sel_push++;
+}
+
+static void msg_tb_paste(Model *m, XtkMsg msg) {
+	( void ) msg;
+	m->tb_paste_count++;
+}
+
+static void msg_combo_open(Model *m, XtkMsg msg) { m->combo_open = msg.b || msg.i > 0; }
+
+static void msg_combo_open_toggle(Model *m, XtkMsg msg) {
+	( void ) msg;
+	m->combo_open = !m->combo_open;
+	m->combo_open_push++;
+}
+
+static void msg_asb_open(Model *m, XtkMsg msg) { m->asb_open = msg.b || msg.i > 0; }
+
+static void msg_radio_ga(Model *m, XtkMsg msg) {
+	if (msg.b) m->radio_ga = msg.tag - MSG_RADIO_A0;
+}
+
+static void msg_radio_gb(Model *m, XtkMsg msg) {
+	if (msg.b) m->radio_gb = msg.tag - MSG_RADIO_B0;
+}
+
+static void msg_slider_rev(Model *m, XtkMsg msg) { m->slider_rev = msg.f; }
+
+static void msg_slider_drag_start(Model *m, XtkMsg msg) {
+	( void ) msg;
+	m->slider_dragging = true;
+}
+
+static void msg_slider_drag_end(Model *m, XtkMsg msg) {
+	( void ) msg;
+	m->slider_dragging = false;
+	m->slider_drags++;
+}
+
+static void msg_scroll_done(Model *m, XtkMsg msg) {
+	( void ) msg;
+	m->scroll_done++;
+}
+
+static void msg_tree_lazy_expand(Model *m, XtkMsg msg) {
+	if (msg.i == 0) {
+		if (msg.b) m->tree_lazy_loaded = true;
+		m->tree_lazy_expanded = msg.b;
+	}
+}
+
+static void msg_pips_wrap(Model *m, XtkMsg msg) { m->pips_wrap_sel = msg.i; }
+
+static void msg_pips_endless(Model *m, XtkMsg msg) { m->pips_endless_sel = msg.i; }
+
+static void msg_date_clear(Model *m, XtkMsg msg) {
+	( void ) msg;
+	m->date_pick = 0;
+}
+
+static void msg_time_clear(Model *m, XtkMsg msg) {
+	( void ) msg;
+	m->time_has = false;
+}
+
+static void msg_cal_preset(Model *m, XtkMsg msg) {
+	( void ) msg;
+	m->cal_multi [0]   = 20260410;
+	m->cal_multi [1]   = 20260415;
+	m->cal_multi [2]   = 20260422;
+	m->cal_multi_count = 3;
+}
+
+static void msg_cal_clear(Model *m, XtkMsg msg) {
+	( void ) msg;
+	m->cal_multi_count = 0;
+}
+
+static void msg_cal_load(Model *m, XtkMsg msg) {
+	m->cal_load_first = msg.i;
+	m->cal_load_last  = ( int ) msg.d;
+	m->cal_load_count = 0;
+	for (int month = m->cal_load_first / 100; month <= m->cal_load_last / 100; month += month % 100 == 12 ? 89 : 1)
+		for (int day = 5; day <= 25; day += 10)
+			if (m->cal_load_count < 128) m->cal_load_off [m->cal_load_count++] = month * 100 + day;
+}
+
+static void msg_cal_display(Model *m, XtkMsg msg) {
+	if (msg.i >= 0 && msg.i <= 2) m->cal_display = msg.i;
+}
+
+static void               msg_color_ring(Model *m, XtkMsg msg) { m->color_ring = ( unsigned ) msg.i; }
+
+static void               msg_color_ring_shape(Model *m, XtkMsg msg) { m->color_box_shape = msg.b; }
+
+static void               msg_color_hide_spec(Model *m, XtkMsg msg) { m->color_hide_spec = msg.b; }
 
 static GalleryMsgFn const k_msg_fn [] = {
-  [MSG_NAV]                  = msg_nav,
-  [MSG_CLICK]                = msg_click,
-  [MSG_BUTTON_DISABLE]       = msg_button_disable,
-  [MSG_CHECK_A]              = msg_check_a,
-  [MSG_CHECK_B]              = msg_check_b,
-  [MSG_RADIO_0]              = msg_radio,
-  [MSG_RADIO_1]              = msg_radio,
-  [MSG_RADIO_2]              = msg_radio,
-  [MSG_COMBO]                = msg_combo,
-  [MSG_COMBO_FONT]           = msg_combo_font,
-  [MSG_SLIDER_BASIC]         = msg_slider_basic,
-  [MSG_SLIDER_STEP]          = msg_slider_step,
-  [MSG_SLIDER_TICK]          = msg_slider_tick,
-  [MSG_SCROLLBAR_V]          = msg_scrollbar_v,
-  [MSG_SCROLLBAR_H]          = msg_scrollbar_h,
-  [MSG_LOOPING]              = msg_looping,
-  [MSG_DATE_PICKER]          = msg_date_picker,
-  [MSG_TIME_PICKER]          = msg_time_picker,
-  [MSG_TIME_PICKER_24]       = msg_time_picker_24,
-  [MSG_CALENDAR]             = msg_calendar,
-  [MSG_CALENDAR_MULTI]       = msg_calendar_multi,
-  [MSG_COLOR_PICKER]         = msg_color_picker,
-  [MSG_COLOR_ALPHA]          = msg_color_alpha,
-  [MSG_LIGHT]                = msg_light,
-  [MSG_NAME]                 = msg_name,
-  [MSG_PASSWORD]             = msg_password,
-  [MSG_NOTES]                = msg_notes,
-  [MSG_QUANTITY]             = msg_quantity,
-  [MSG_BAR_CLOSE]            = msg_bar_close,
-  [MSG_BARS_RESET]           = msg_bars_reset,
-  [MSG_BADGE_DELTA]          = msg_badge_delta,
-  [MSG_PROGRESS]             = msg_progress,
-  [MSG_INDETERMINATE]        = msg_indeterminate,
-  [MSG_MENU]                 = msg_menu,
-  [MSG_REPEAT]               = msg_repeat,
-  [MSG_EXPAND]               = msg_expand,
-  [MSG_SPLIT_PRIMARY]        = msg_split_primary,
-  [MSG_SPLIT_MENU]           = msg_split_menu,
-  [MSG_TAB_SELECT]           = msg_tab_select,
-  [MSG_TAB_CLOSE]            = msg_tab_close,
-  [MSG_TAB_MOVE]             = msg_tab_move,
-  [MSG_TAB_ADD]              = msg_tab_add,
-  [MSG_DIALOG_OPEN]          = msg_dialog_open,
-  [MSG_DIALOG_RESULT]        = msg_dialog_result,
-  [MSG_LIST_SELECT]          = msg_list_select,
-  [MSG_MULTI_SELECT]         = msg_multi_select,
-  [MSG_GRID_SELECT]          = msg_grid_select,
-  [MSG_LISTBOX_SELECT]       = msg_listbox_select,
-  [MSG_DET_SORT]             = msg_det_sort,
-  [MSG_DET_RESIZE]           = msg_det_resize,
-  [MSG_DET_FIT]              = msg_det_fit,
-  [MSG_DET_REORDER]          = msg_det_reorder,
-  [MSG_DET_SCROLL]           = msg_det_scroll,
-  [MSG_DET_CTX]              = msg_det_ctx,
-  [MSG_CB_ACTION]            = msg_cb_action,
-  [MSG_CB_OPEN]              = msg_cb_open,
-  [MSG_CB_FAV]               = msg_cb_fav,
-  [MSG_CB_BOLD]              = msg_cb_bold,
-  [MSG_FLIP_SELECT]          = msg_flip_select,
-  [MSG_ASB_TEXT]             = msg_asb_text,
-  [MSG_ASB_QUERY]            = msg_asb_query,
-  [MSG_ASB_CHOSEN]           = msg_asb_chosen,
-  [MSG_RADIO_BUTTONS]        = msg_radio_buttons,
-  [MSG_RATING]               = msg_rating,
-  [MSG_TOGGLE_SPLIT]         = msg_toggle_split,
-  [MSG_TOGGLE_SPLIT_CLICK]   = msg_toggle_split_click,
-  [MSG_TOGGLE_SPLIT_MENU]    = msg_toggle_split_menu,
-  [MSG_BREADCRUMB]           = msg_breadcrumb,
-  [MSG_SELECTOR_BAR]         = msg_selector_bar,
-  [MSG_TIP_OPEN]             = msg_tip_open,
-  [MSG_TIP_CLOSE]            = msg_tip_close,
-  [MSG_TIP_ACTION]           = msg_tip_action,
-  [MSG_TREE_SELECT]          = msg_tree_select,
-  [MSG_TREE_EXPAND]          = msg_tree_expand,
-  [MSG_TREE_INVOKE]          = msg_tree_invoke,
-  [MSG_ITEMS_SELECT]         = msg_items_select,
-  [MSG_ITEMS_INVOKE]         = msg_items_invoke,
-  [MSG_REFRESH]              = msg_refresh,
-  [MSG_REFRESH_DONE]         = msg_refresh_done,
-  [MSG_PP_BADGE]             = msg_pp_badge,
-  [MSG_PP_GROUP]             = msg_pp_group,
-  [MSG_PAGER_SELECT]         = msg_pager_select,
-  [MSG_SPLIT_TOGGLE]         = msg_split_toggle,
-  [MSG_SPLIT_OPEN]           = msg_split_open,
-  [MSG_SPLIT_MODE]           = msg_split_mode,
-  [MSG_SPLIT_PLACE]          = msg_split_place,
-  [MSG_SPLIT_OPENLEN]        = msg_split_openlen,
-  [MSG_SPLIT_COMPACTLEN]     = msg_split_compactlen,
-  [MSG_SPLIT_NAV]            = msg_split_nav,
-  [MSG_TB_BACK]              = msg_tb_back,
-  [MSG_TB_PANE]              = msg_tb_pane,
-  [MSG_CHECK_TRI]            = msg_check_tri,
-  [MSG_SLIDER_VERT]          = msg_slider_vert,
-  [MSG_SLIDER_RANGE]         = msg_slider_range,
-  [MSG_COMBO_EDIT]           = msg_combo_edit,
-  [MSG_COMBO_SUBMIT]         = msg_combo_submit,
-  [MSG_DD_HOVER]             = msg_dd_hover,
-  [MSG_DD_FILES]             = msg_dd_drop,
-  [MSG_DD_TEXT]              = msg_dd_drop,
-  [MSG_DD_DONE]              = msg_dd_done,
-  [MSG_BACKDROP]             = msg_backdrop,
-  [MSG_RTL]                  = msg_rtl,
-  [MSG_NAV_STYLE]            = msg_nav_style,
-  [MSG_NAV_DEMO]             = msg_nav_demo,
-  [MSG_NAV_DEMO_HIDE]        = msg_nav_demo_hide,
-  [MSG_NAV_DEMO_PICK]        = msg_nav_demo_pick,
-  [MSG_NAV_DEMO_MODE]        = msg_nav_demo_mode,
-  [MSG_NAV_DEMO_HIDE_HEADER] = msg_nav_demo_hide_header,
-  [MSG_CONTROL_SEARCH_TEXT]  = msg_control_search_text,
-  [MSG_CONTROL_SEARCH_QUERY] = msg_control_search_query,
-  [MSG_MOTION_IMP_STATE]     = msg_motion_imp_state,
-  [MSG_MOTION_IMP_MASK]      = msg_motion_imp_mask,
-  [MSG_MOTION_ENTER_KIND]    = msg_motion_enter_kind,
-  [MSG_MOTION_ITEM_ADD]      = msg_motion_item_add,
-  [MSG_MOTION_ITEM_REMOVE]   = msg_motion_item_remove,
-  [MSG_MOTION_ITEM_SHUFFLE]  = msg_motion_item_shuffle,
-  [MSG_MOTION_FRAME_KIND]    = msg_motion_frame_kind,
-  [MSG_MOTION_FRAME_STEP]    = msg_motion_frame_step,
-  [MSG_MOTION_CONN_KIND]     = msg_motion_conn_kind,
-  [MSG_MOTION_CONN_TOGGLE]   = msg_motion_conn_toggle,
-  [MSG_MOTION_REDUCED]       = msg_motion_reduced,
-  [MSG_MULTI_RANGES]         = msg_multi_ranges,
-  [MSG_MULTI_PRESET]         = msg_multi_preset,
-  [MSG_SHAPE_STRETCH]        = msg_shape_stretch,
+  [MSG_NAV]                   = msg_nav,
+  [MSG_CLICK]                 = msg_click,
+  [MSG_BUTTON_DISABLE]        = msg_button_disable,
+  [MSG_CHECK_A]               = msg_check_a,
+  [MSG_CHECK_B]               = msg_check_b,
+  [MSG_RADIO_0]               = msg_radio,
+  [MSG_RADIO_1]               = msg_radio,
+  [MSG_RADIO_2]               = msg_radio,
+  [MSG_COMBO]                 = msg_combo,
+  [MSG_COMBO_FONT]            = msg_combo_font,
+  [MSG_SLIDER_BASIC]          = msg_slider_basic,
+  [MSG_SLIDER_STEP]           = msg_slider_step,
+  [MSG_SLIDER_TICK]           = msg_slider_tick,
+  [MSG_SCROLLBAR_V]           = msg_scrollbar_v,
+  [MSG_SCROLLBAR_H]           = msg_scrollbar_h,
+  [MSG_LOOPING]               = msg_looping,
+  [MSG_DATE_PICKER]           = msg_date_picker,
+  [MSG_TIME_PICKER]           = msg_time_picker,
+  [MSG_TIME_PICKER_24]        = msg_time_picker_24,
+  [MSG_CALENDAR]              = msg_calendar,
+  [MSG_CALENDAR_MULTI]        = msg_calendar_multi,
+  [MSG_COLOR_PICKER]          = msg_color_picker,
+  [MSG_COLOR_ALPHA]           = msg_color_alpha,
+  [MSG_LIGHT]                 = msg_light,
+  [MSG_NAME]                  = msg_name,
+  [MSG_PASSWORD]              = msg_password,
+  [MSG_NOTES]                 = msg_notes,
+  [MSG_QUANTITY]              = msg_quantity,
+  [MSG_BAR_CLOSE]             = msg_bar_close,
+  [MSG_BARS_RESET]            = msg_bars_reset,
+  [MSG_BADGE_DELTA]           = msg_badge_delta,
+  [MSG_PROGRESS]              = msg_progress,
+  [MSG_INDETERMINATE]         = msg_indeterminate,
+  [MSG_MENU]                  = msg_menu,
+  [MSG_REPEAT]                = msg_repeat,
+  [MSG_EXPAND]                = msg_expand,
+  [MSG_SPLIT_PRIMARY]         = msg_split_primary,
+  [MSG_SPLIT_MENU]            = msg_split_menu,
+  [MSG_TAB_SELECT]            = msg_tab_select,
+  [MSG_TAB_CLOSE]             = msg_tab_close,
+  [MSG_TAB_MOVE]              = msg_tab_move,
+  [MSG_TAB_ADD]               = msg_tab_add,
+  [MSG_DIALOG_OPEN]           = msg_dialog_open,
+  [MSG_DIALOG_RESULT]         = msg_dialog_result,
+  [MSG_LIST_SELECT]           = msg_list_select,
+  [MSG_MULTI_SELECT]          = msg_multi_select,
+  [MSG_GRID_SELECT]           = msg_grid_select,
+  [MSG_LISTBOX_SELECT]        = msg_listbox_select,
+  [MSG_DET_SORT]              = msg_det_sort,
+  [MSG_DET_RESIZE]            = msg_det_resize,
+  [MSG_DET_FIT]               = msg_det_fit,
+  [MSG_DET_REORDER]           = msg_det_reorder,
+  [MSG_DET_SCROLL]            = msg_det_scroll,
+  [MSG_DET_CTX]               = msg_det_ctx,
+  [MSG_CB_ACTION]             = msg_cb_action,
+  [MSG_CB_OPEN]               = msg_cb_open,
+  [MSG_CB_FAV]                = msg_cb_fav,
+  [MSG_CB_BOLD]               = msg_cb_bold,
+  [MSG_FLIP_SELECT]           = msg_flip_select,
+  [MSG_ASB_TEXT]              = msg_asb_text,
+  [MSG_ASB_QUERY]             = msg_asb_query,
+  [MSG_ASB_CHOSEN]            = msg_asb_chosen,
+  [MSG_RADIO_BUTTONS]         = msg_radio_buttons,
+  [MSG_RATING]                = msg_rating,
+  [MSG_TOGGLE_SPLIT]          = msg_toggle_split,
+  [MSG_TOGGLE_SPLIT_CLICK]    = msg_toggle_split_click,
+  [MSG_TOGGLE_SPLIT_MENU]     = msg_toggle_split_menu,
+  [MSG_BREADCRUMB]            = msg_breadcrumb,
+  [MSG_SELECTOR_BAR]          = msg_selector_bar,
+  [MSG_TIP_OPEN]              = msg_tip_open,
+  [MSG_TIP_CLOSE]             = msg_tip_close,
+  [MSG_TIP_ACTION]            = msg_tip_action,
+  [MSG_TREE_SELECT]           = msg_tree_select,
+  [MSG_TREE_EXPAND]           = msg_tree_expand,
+  [MSG_TREE_INVOKE]           = msg_tree_invoke,
+  [MSG_ITEMS_SELECT]          = msg_items_select,
+  [MSG_ITEMS_INVOKE]          = msg_items_invoke,
+  [MSG_REFRESH]               = msg_refresh,
+  [MSG_REFRESH_DONE]          = msg_refresh_done,
+  [MSG_PP_BADGE]              = msg_pp_badge,
+  [MSG_PP_GROUP]              = msg_pp_group,
+  [MSG_PAGER_SELECT]          = msg_pager_select,
+  [MSG_SPLIT_TOGGLE]          = msg_split_toggle,
+  [MSG_SPLIT_OPEN]            = msg_split_open,
+  [MSG_SPLIT_MODE]            = msg_split_mode,
+  [MSG_SPLIT_PLACE]           = msg_split_place,
+  [MSG_SPLIT_OPENLEN]         = msg_split_openlen,
+  [MSG_SPLIT_COMPACTLEN]      = msg_split_compactlen,
+  [MSG_SPLIT_NAV]             = msg_split_nav,
+  [MSG_TB_BACK]               = msg_tb_back,
+  [MSG_TB_PANE]               = msg_tb_pane,
+  [MSG_CHECK_TRI]             = msg_check_tri,
+  [MSG_SLIDER_VERT]           = msg_slider_vert,
+  [MSG_SLIDER_RANGE]          = msg_slider_range,
+  [MSG_COMBO_EDIT]            = msg_combo_edit,
+  [MSG_COMBO_SUBMIT]          = msg_combo_submit,
+  [MSG_DD_HOVER]              = msg_dd_hover,
+  [MSG_DD_FILES]              = msg_dd_drop,
+  [MSG_DD_TEXT]               = msg_dd_drop,
+  [MSG_DD_DONE]               = msg_dd_done,
+  [MSG_BACKDROP]              = msg_backdrop,
+  [MSG_RTL]                   = msg_rtl,
+  [MSG_NAV_STYLE]             = msg_nav_style,
+  [MSG_NAV_DEMO]              = msg_nav_demo,
+  [MSG_NAV_DEMO_HIDE]         = msg_nav_demo_hide,
+  [MSG_NAV_DEMO_PICK]         = msg_nav_demo_pick,
+  [MSG_NAV_DEMO_MODE]         = msg_nav_demo_mode,
+  [MSG_NAV_DEMO_HIDE_HEADER]  = msg_nav_demo_hide_header,
+  [MSG_CONTROL_SEARCH_TEXT]   = msg_control_search_text,
+  [MSG_CONTROL_SEARCH_QUERY]  = msg_control_search_query,
+  [MSG_MOTION_IMP_STATE]      = msg_motion_imp_state,
+  [MSG_MOTION_IMP_MASK]       = msg_motion_imp_mask,
+  [MSG_MOTION_ENTER_KIND]     = msg_motion_enter_kind,
+  [MSG_MOTION_ITEM_ADD]       = msg_motion_item_add,
+  [MSG_MOTION_ITEM_REMOVE]    = msg_motion_item_remove,
+  [MSG_MOTION_ITEM_SHUFFLE]   = msg_motion_item_shuffle,
+  [MSG_MOTION_FRAME_KIND]     = msg_motion_frame_kind,
+  [MSG_MOTION_FRAME_STEP]     = msg_motion_frame_step,
+  [MSG_MOTION_CONN_KIND]      = msg_motion_conn_kind,
+  [MSG_MOTION_CONN_TOGGLE]    = msg_motion_conn_toggle,
+  [MSG_MOTION_REDUCED]        = msg_motion_reduced,
+  [MSG_MULTI_RANGES]          = msg_multi_ranges,
+  [MSG_MULTI_PRESET]          = msg_multi_preset,
+  [MSG_SHAPE_STRETCH]         = msg_shape_stretch,
+  [MSG_TB_SEL_TEXT]           = msg_tb_sel_text,
+  [MSG_TB_SEL_CHANGE]         = msg_tb_sel_change,
+  [MSG_TB_SEL_FIVE]           = msg_tb_sel_five,
+  [MSG_TB_PASTE]              = msg_tb_paste,
+  [MSG_COMBO_OPEN]            = msg_combo_open,
+  [MSG_COMBO_OPEN_TOGGLE]     = msg_combo_open_toggle,
+  [MSG_ASB_OPEN]              = msg_asb_open,
+  [MSG_RADIO_A0]              = msg_radio_ga,
+  [MSG_RADIO_A1]              = msg_radio_ga,
+  [MSG_RADIO_B0]              = msg_radio_gb,
+  [MSG_RADIO_B1]              = msg_radio_gb,
+  [MSG_SLIDER_REV]            = msg_slider_rev,
+  [MSG_SLIDER_DRAG_START]     = msg_slider_drag_start,
+  [MSG_SLIDER_DRAG_END]       = msg_slider_drag_end,
+  [MSG_SCROLL_DONE]           = msg_scroll_done,
+  [MSG_TREE_LAZY_EXPAND]      = msg_tree_lazy_expand,
+  [MSG_PIPS_WRAP]             = msg_pips_wrap,
+  [MSG_PIPS_ENDLESS]          = msg_pips_endless,
+  [MSG_NAV_DEMO_BACK]         = msg_nav_demo_back,
+  [MSG_NAV_DEMO_FWD]          = msg_nav_demo_fwd,
+  [MSG_NAV_DEMO_HIDE_TOGGLE]  = msg_nav_demo_hide_toggle,
+  [MSG_NAV_DEMO_NARROW_PANE]  = msg_nav_demo_narrow_pane,
+  [MSG_NAV_DEMO_FOLLOW_FOCUS] = msg_nav_demo_follow_focus,
+  [MSG_NAV_DEMO_EXPAND]       = msg_nav_demo_expand,
+  [MSG_NAV_DEMO_PANE_EVT]     = msg_nav_demo_pane_evt,
+  [MSG_NAV_DEMO_DISPLAY]      = msg_nav_demo_display,
+  [MSG_MENU_WRAP]             = msg_menu_wrap,
+  [MSG_MENU_ZOOM]             = msg_menu_zoom,
+  [MSG_FLYOUT_OPENED]         = msg_flyout_opened,
+  [MSG_FLYOUT_CLOSE]          = msg_flyout_close,
+  [MSG_FLYOUT_EVT]            = msg_flyout_evt,
+  [MSG_TOOLTIP_EVT]           = msg_tooltip_evt,
+  [MSG_DIALOG_PRIMARY_EN]     = msg_dialog_primary_en,
+  [MSG_DIALOG_FULL]           = msg_dialog_full,
+  [MSG_DIALOG_LOCK]           = msg_dialog_lock,
+  [MSG_DIALOG_CLOSING]        = msg_dialog_closing,
+  [MSG_TIP_HERO_PLACE]        = msg_tip_hero_place,
+  [MSG_TIP_UNCONSTRAIN]       = msg_tip_unconstrain,
+  [MSG_BAR_CUSTOM_TOGGLE]     = msg_bar_custom_toggle,
+  [MSG_BAR_ICON_VIS]          = msg_bar_icon_vis,
+  [MSG_BAR_ACTION]            = msg_bar_action,
+  [MSG_EXPAND_UP]             = msg_expand_up,
+  [MSG_EXPAND_EXPANDING]      = msg_expand_expanding,
+  [MSG_EXPAND_COLLAPSED]      = msg_expand_collapsed,
+  [MSG_SPLIT_SCRIM]           = msg_split_scrim,
+  [MSG_SPLIT_EVT]             = msg_split_evt,
+  [MSG_DATE_CLEAR]            = msg_date_clear,
+  [MSG_TIME_CLEAR]            = msg_time_clear,
+  [MSG_CAL_PRESET]            = msg_cal_preset,
+  [MSG_CAL_CLEAR]             = msg_cal_clear,
+  [MSG_CAL_DISPLAY]           = msg_cal_display,
+  [MSG_CAL_LOAD]              = msg_cal_load,
+  [MSG_COLOR_RING]            = msg_color_ring,
+  [MSG_COLOR_RING_SHAPE]      = msg_color_ring_shape,
+  [MSG_COLOR_HIDE_SPEC]       = msg_color_hide_spec,
+  [MSG_CB_OPENING]            = msg_cb_opening,
+  [MSG_CB_OPENED]             = msg_cb_opened,
+  [MSG_CB_CLOSING]            = msg_cb_closing,
+  [MSG_CB_CLOSED]             = msg_cb_closed,
+  [MSG_CB_OVERFLOW]           = msg_cb_overflow,
+  [MSG_CB_FLYOUT_ITEM]        = msg_cb_flyout_item,
+  [MSG_CB_FILTER]             = msg_cb_filter,
+  [MSG_DET_TOGGLE_COL]        = msg_det_toggle_col,
+  [MSG_DET_FIT_ALL]           = msg_det_fit_all,
 };
 
 void gallery_model_update(Model *m, XtkMsg msg) {

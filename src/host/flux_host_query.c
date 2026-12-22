@@ -128,22 +128,65 @@ void flux_host_publishinvalidations(Prepare *P) {
 	}
 }
 
-static void purge_sidecar_node(FluxHostState *R, XtkCtrl control) {
+typedef struct PurgeSet {
+	XtkCtrl *controls;
+	uint32_t count;
+	uint32_t cap;
+	uint32_t max_index;
+} PurgeSet;
+
+static void purge_remember(FluxHostState *R, PurgeSet *set, XtkCtrl control) {
+	if (set->count == set->cap) {
+		uint32_t next = set->cap ? set->cap * 2u : 64u;
+		XtkCtrl *grow = ( XtkCtrl * ) realloc(set->controls, ( size_t ) next * sizeof(XtkCtrl));
+		if (!grow) {
+			flux_host_clearprops(R, control);
+			return;
+		}
+		set->controls = grow;
+		set->cap      = next;
+	}
+	set->controls [set->count++] = control;
+	uint32_t index               = xent_node_index(flux_host_asnode(control));
+	if (index > set->max_index) set->max_index = index;
+}
+
+static void purge_sidecar_node(FluxHostState *R, PurgeSet *set, XtkCtrl control) {
 	if (R->comp) xtk_comp_dropinst(R->comp, control);
-	flux_host_clearprops(R, control);
 	flux_host_clearsubs(R, control);
 	uint32_t index = xent_node_index(flux_host_asnode(control));
 	if (index < R->invalidate_cap) R->invalidate [index] = 0u;
+	purge_remember(R, set, control);
 }
 
-static void purge_subtree_walk(FluxHostState *R, XentNodeId node) {
+static void purge_subtree_walk(FluxHostState *R, PurgeSet *set, XentNodeId node) {
 	for (XentNodeId child = xent_node_first(R->ctx, node); child != XENT_NODE_INVALID;
 	  child               = xent_node_next(R->ctx, child))
-		purge_subtree_walk(R, child);
-	purge_sidecar_node(R, flux_host_ascontrol(node));
+		purge_subtree_walk(R, set, child);
+	purge_sidecar_node(R, set, flux_host_ascontrol(node));
 }
 
-void flux_host_purgesidecar(FluxHostState *R, XentNodeId root) { purge_subtree_walk(R, root); }
+static void purge_props(FluxHostState *R, PurgeSet const *set) {
+	uint32_t nbits = set->max_index + 1u;
+	uint8_t *bits  = ( uint8_t * ) calloc((( size_t ) nbits + 7u) / 8u, 1u);
+	if (!bits) {
+		for (uint32_t i = 0; i < set->count; i++) flux_host_clearprops(R, set->controls [i]);
+		return;
+	}
+	for (uint32_t i = 0; i < set->count; i++) {
+		uint32_t index     = xent_node_index(flux_host_asnode(set->controls [i]));
+		bits [index >> 3] |= ( uint8_t ) (1u << (index & 7u));
+	}
+	flux_host_clearpropsmask(R, bits, nbits);
+	free(bits);
+}
+
+void flux_host_purgesidecar(FluxHostState *R, XentNodeId root) {
+	PurgeSet set = {0};
+	purge_subtree_walk(R, &set, root);
+	if (set.count) purge_props(R, &set);
+	free(set.controls);
+}
 
 bool flux_host_live(XtkHost const *host, XtkCtrl control) {
 	FluxHostState const *R = flux_host_statec(host);

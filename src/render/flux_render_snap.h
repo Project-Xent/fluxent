@@ -7,7 +7,7 @@
 #include "controls/state/flux_component_state.h"
 #include "controls/state/flux_title_bar_state.h"
 #include "store/flux_node_rec.h"
-#include "store/flux_node_rec.h"
+#include "controls/flux_field.h"
 
 typedef struct FluxEditSnap {
 	uint32_t       cursor_position;
@@ -19,6 +19,7 @@ typedef struct FluxEditSnap {
 	FluxColor      selection_color;
 	bool           readonly;
 	bool           multiline;
+	uint8_t        text_align;
 } FluxEditSnap;
 
 typedef enum FluxItemTextColor
@@ -35,6 +36,8 @@ typedef struct FluxTextSnap {
 	char const       *font_family;
 	FluxColor         text_color;
 	FluxFontWeight    font_weight;
+	XentFontSlant     slant;
+	uint8_t           decorations;
 	FluxTextAlign     text_alignment;
 	FluxTextVAlign    text_vert_alignment;
 	uint8_t           max_lines;
@@ -61,6 +64,7 @@ typedef struct FluxButtonSnap {
 	FluxColor       text_color;
 	FluxButtonStyle button_style;
 	bool            picker_flyout_button;
+	bool            text_control_button;
 	bool            teaching_tip_close;
 	bool            suggest_query;
 	bool            navigation_back;
@@ -77,7 +81,11 @@ typedef struct FluxCheckSnap {
 
 typedef struct FluxSwitchSnap {
 	char const    *label;
+	char const    *on_text;
+	char const    *off_text;
 	FluxCheckState check_state;
+	bool           dragging;
+	float          knob;
 } FluxSwitchSnap;
 
 typedef struct FluxSliderSnap {
@@ -89,6 +97,7 @@ typedef struct FluxSliderSnap {
 	float   slider_tick_frequency;
 	uint8_t slider_tick_placement;
 	bool    vertical;
+	bool    reversed;
 	bool    color_picker;
 	bool    is_range;
 	bool    thumb_held;
@@ -104,6 +113,8 @@ typedef struct FluxTextBoxSnap {
 	FluxColor    text_color;
 	FluxEditSnap edit;
 	bool         is_checked;
+	uint8_t      reveal;
+	uint32_t     mask_char;
 	uint8_t      nb_spin_placement;
 	bool         nb_up_enabled;
 	bool         nb_down_enabled;
@@ -140,8 +151,12 @@ typedef struct FluxInfoBadgeSnap {
 typedef struct FluxInfoBarSnap {
 	char const         *label;
 	char const         *text_content;
+	char const         *action_text;
+	FluxInfoBarLayout   layout;
+	uint32_t            icon_glyph;
 	FluxInfoBarSeverity severity;
 	bool                is_closable;
+	bool                icon_visible;
 } FluxInfoBarSnap;
 
 typedef struct FluxComboSnap {
@@ -204,6 +219,8 @@ typedef struct FluxTabSnap {
 typedef struct FluxNavSnap {
 	char const *label;
 	char const *icon_name;
+	char const *badge_icon;
+	int32_t     nav_badge_value;
 	float       nav_ind_scale;
 	float       nav_ind_offset;
 	float       nav_ind_opacity;
@@ -217,6 +234,8 @@ typedef struct FluxNavSnap {
 	uint8_t     nav_item_kind;
 	uint8_t     nav_place;
 	uint8_t     nav_depth;
+	uint8_t     nav_badge_mode;
+	bool        nav_has_badge;
 
 	bool        nav_ind_horizontal;
 	bool        nav_has_children;
@@ -231,6 +250,7 @@ typedef struct FluxMenuSnap {
 
 typedef struct FluxExpanderSnap {
 	bool is_checked;
+	bool up;
 } FluxExpanderSnap;
 
 typedef struct FluxSelectorItemSnap {
@@ -255,8 +275,8 @@ typedef struct FluxRatingSnap {
 	int         max_rating;
 	float       star_size;
 	float       item_spacing;
-	uint32_t    set_glyph;
-	uint32_t    unset_glyph;
+	uint32_t    glyph [FLUX_RATING_ICONS];
+	char const *image [FLUX_RATING_ICONS];
 	char const *caption;
 	bool        is_read_only;
 } FluxRatingSnap;
@@ -270,9 +290,13 @@ typedef struct FluxListItemSnap {
 typedef struct FluxTreeItemSnap {
 	char const *label;
 	uint32_t    glyph;
+	uint32_t    chev_open;
+	uint32_t    chev_closed;
 	int16_t     depth;
 	uint8_t     sel_state;
 	uint8_t     flags;
+	float       cell_x;
+	float       cell_w;
 } FluxTreeItemSnap;
 
 typedef struct FluxFlipSnap {
@@ -284,14 +308,18 @@ typedef struct FluxFlipSnap {
 } FluxFlipSnap;
 
 typedef struct FluxPipsSnap {
-	int     count;
 	int     selected;
 	int     window_start;
 	int     visible;
 	bool    vertical;
-	uint8_t nav_vis;
+	bool    prev_enabled;
+	bool    next_enabled;
+	uint8_t prev_vis;
+	uint8_t next_vis;
 	int     pressed_pip;
 	uint8_t pressed_nav;
+	uint8_t focus;
+	int     focus_pip;
 } FluxPipsSnap;
 
 typedef struct FluxRefreshSnap {
@@ -325,12 +353,14 @@ typedef struct FluxSplitPaneSnap {
 	bool    overlay;
 	uint8_t placement;
 	bool    divider;
+	float   scrim_alpha;
 } FluxSplitPaneSnap;
 
 typedef struct FluxTitleBarSnap {
 	char const       *title;
 	char const       *subtitle;
 	char const       *icon_glyph;
+	char const       *icon_image;
 	float             title_w;
 	float             subtitle_w;
 	int               pressed;
@@ -351,14 +381,17 @@ typedef struct FluxPersonSnap {
 	int         badge_number;
 	float       diameter;
 	bool        is_group;
+	bool        image_ready;
 } FluxPersonSnap;
 
 typedef struct FluxColItemSnap {
 	char const *label;
+	XentInsets  pad;
 	uint8_t     align;
 	uint8_t     sort;
 	bool        sortable;
 	bool        resizable;
+	bool        has_content;
 	uint8_t     press_part;
 	uint8_t     focus_part;
 	bool        hover;
@@ -378,6 +411,7 @@ typedef struct FluxAppBarSnap {
 	uint8_t     kind;
 	uint8_t     view;
 	bool        checked;
+	bool        chevron;
 	float       label_h;
 } FluxAppBarSnap;
 
@@ -443,6 +477,7 @@ typedef struct FluxRenderSnap {
 
 	float             hover_local_x;
 	float             hover_local_y;
+	FluxFieldSnap     field;
 
 	union
 	{
@@ -546,6 +581,7 @@ void                            flux_snap_scrollbar(FluxSnapCtx const *ctx);
 void                            flux_snap_selectoritem(FluxSnapCtx const *ctx);
 void                            flux_snap_slider(FluxSnapCtx const *ctx);
 void                            flux_snap_splitpane(FluxSnapCtx const *ctx);
+void                            flux_snap_splitbody(FluxSnapCtx const *ctx);
 void                            flux_snap_switch(FluxSnapCtx const *ctx);
 void                            flux_snap_tabviewitem(FluxSnapCtx const *ctx);
 void                            flux_snap_text(FluxSnapCtx const *ctx);

@@ -1,6 +1,7 @@
 #ifndef FLUX_ICON_H
 #define FLUX_ICON_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <string.h>
 
@@ -14,7 +15,10 @@ typedef struct FluxIconEntry {
 static FluxIconEntry const kFluxIconTable [] = {
   {"Accept",            L"\xE8FB"},
   {"Add",               L"\xE710"},
+  {"AppIconDefault",    L"\xECAA"},
   {"Back",              L"\xE72B"},
+  {"Bold",              L"\xE8DD"},
+  {"BulletedList",      L"\xE8FD"},
   {"Camera",            L"\xE722"},
   {"Cancel",            L"\xE711"},
   {"Check",             L"\xE8FB"},
@@ -25,10 +29,13 @@ static FluxIconEntry const kFluxIconTable [] = {
   {"ChevronRight",      L"\xE76C"},
   {"ChevronUp",         L"\xE70E"},
   {"Close",             L"\xE711"},
+  {"Contact",           L"\xE77B"},
   {"Copy",              L"\xE8C8"},
   {"Cut",               L"\xE8C6"},
   {"DateTime",          L"\xEC92"},
   {"Delete",            L"\xE74D"},
+  {"Diagnostic",        L"\xE9D9"},
+  {"Document",          L"\xE8A5"},
   {"Download",          L"\xE896"},
   {"Edit",              L"\xE70F"},
   {"Emoji",             L"\xE76E"},
@@ -44,10 +51,12 @@ static FluxIconEntry const kFluxIconTable [] = {
   {"Heart",             L"\xEB51"},
   {"Help",              L"\xE897"},
   {"Hide",              L"\xED1A"},
+  {"History",           L"\xE81C"},
   {"Home",              L"\xE80F"},
   {"Import",            L"\xE8B5"},
   {"Info",              L"\xE946"},
   {"Keyboard",          L"\xE765"},
+  {"Lightbulb",         L"\xEA80"},
   {"Like",              L"\xEB51"},
   {"Link",              L"\xE71B"},
   {"List",              L"\xEA37"},
@@ -59,6 +68,7 @@ static FluxIconEntry const kFluxIconTable [] = {
   {"Minus",             L"\xE738"},
   {"More",              L"\xE712"},
   {"MoveToFolder",      L"\xE8DE"},
+  {"MusicNote",         L"\xEC4F"},
   {"Mute",              L"\xE74F"},
   {"NewFolder",         L"\xE8F4"},
   {"Next",              L"\xE893"},
@@ -67,12 +77,14 @@ static FluxIconEntry const kFluxIconTable [] = {
   {"Pause",             L"\xE769"},
   {"People",            L"\xE716"},
   {"Phone",             L"\xE717"},
+  {"Pictures",          L"\xE8B9"},
   {"Pin",               L"\xE718"},
   {"Play",              L"\xE768"},
   {"Plus",              L"\xE710"},
   {"PreviewLink",       L"\xE8A1"},
   {"Previous",          L"\xE892"},
   {"Print",             L"\xE749"},
+  {"Puzzle",            L"\xEA86"},
   {"RedEye",            L"\xE7B3"},
   {"Redo",              L"\xE7A6"},
   {"Refresh",           L"\xE72C"},
@@ -86,6 +98,7 @@ static FluxIconEntry const kFluxIconTable [] = {
   {"SlideShow",         L"\xE173"},
   {"Sort",              L"\xE8CB"},
   {"Sound",             L"\xE767"},
+  {"Speedometer",       L"\xEC4A"},
   {"Star",              L"\xE734"},
   {"Stop",              L"\xE71A"},
   {"Sync",              L"\xE895"},
@@ -120,6 +133,12 @@ static wchar_t const inline *flux_icon_lookup(char const *name) {
 	}
 
 	return NULL;
+}
+
+static bool inline flux_icon_isglyph(char const *utf8) {
+	unsigned char const *u = ( unsigned char const * ) utf8;
+	if (!u || (u [0] != 0xee && u [0] != 0xef) || !u [1]) return false;
+	return u [0] == 0xee || u [1] < 0xa4;
 }
 
 #define FLUX_ICON_CHECKMARK  L"\xE73E"

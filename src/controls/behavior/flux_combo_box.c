@@ -2,6 +2,7 @@
   #define COBJMACROS
 #endif
 
+#include "controls/flux_field.h"
 #include "a11y/flux_uia_ids.h"
 #include "controls/flux_control_uia.h"
 #include "controls/flux_module.h"
@@ -63,9 +64,9 @@ struct FluxComboRuntime {
 	FluxTheme        *theme;
 	FluxPopup        *popup;
 	int               highlight;
+	int               shown_index;
 	bool              kb_focus;
 	DWORD             press_tick;
-	int               selection_at_open;
 	float             width;
 	float             height;
 	float             content_h;
@@ -100,6 +101,8 @@ struct FluxComboRuntime {
 	bool              restore_set;
 	bool              search_set;
 	bool              overlay_down;
+	float             max_dropdown_h;
+	bool              no_text_search;
 	XentNodeId        list_root;
 	XentNodeId        list_scroll;
 	XentNodeId       *rows;
@@ -120,9 +123,13 @@ static void combo_resolve_theme(FluxComboRuntime *rt, FluxThemeColors const **th
 	*is_dark = false;
 }
 
-static float combo_dropdown_height(int count, float row_h) {
+static float combo_effective_max_h(FluxComboRuntime const *rt) {
+	return rt->max_dropdown_h > 0.0f ? rt->max_dropdown_h : CB_MAX_HEIGHT;
+}
+
+static float combo_dropdown_height(FluxComboRuntime const *rt, int count, float row_h) {
 	float h = 2.0f * CB_BORDER + 2.0f * CB_CONTENT_MARGIN_Y + ( float ) count * row_h;
-	return flux_minf(h, CB_MAX_HEIGHT);
+	return flux_minf(h, combo_effective_max_h(rt));
 }
 
 static float combo_viewport_h(FluxComboRuntime const *rt) {
@@ -231,7 +238,7 @@ void flux_snap_comboitem(FluxSnapCtx const *ctx) {
 	bool                    ok = rt && it->index < rt->model.item_count;
 	ctx->snap->u.combo_item    = (FluxComboItemSnap) {
 	  .label      = ok ? rt->model.items [it->index] : NULL,
-	  .selected   = ok && it->index == rt->model.selected_index,
+	  .selected   = ok && it->index == rt->shown_index,
 	  .focus      = ok && rt->kb_focus && it->index == rt->highlight,
 	  .press_tick = ok ? ( uint32_t ) rt->press_tick : 0u};
 }
@@ -266,16 +273,18 @@ static void combo_update_layout_text(FluxComboRuntime *rt) {
 
 static void combo_set_selected(FluxComboRuntime *rt, int index) {
 	rt->model.selected_index = index;
+	rt->shown_index          = index;
 	if (!rt->model.editable) return;
 	rt->search_set    = true;
 	rt->search_result = index;
 	flux_str_replace(&rt->edit_search, combo_selected_text(rt));
 }
 
-static void combo_close(FluxComboRuntime *rt) {
-	rt->model.open = false;
-	flux_popup_dismiss(rt->popup);
-	combo_repaint_owner(rt);
+static void combo_notify_open(FluxComboRuntime *rt, bool open) {
+	flux_input_routeevent(
+	  flux_store_host(rt->store), rt->node, XTK_EVENT_OPEN,
+	  (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_BOOL, .u.b = open}, XTK_EVENT_CAUSE_USER
+	);
 }
 
 static void combo_notify(FluxComboRuntime *rt, int index) {
@@ -288,13 +297,62 @@ static void combo_notify(FluxComboRuntime *rt, int index) {
 	if (notify) notify(notify_ctx, index);
 }
 
+static FluxComboRuntime *combo_runtime(FluxStore *store, XentNodeId id) {
+	FluxNodeRec *nd = flux_store_find(store, id);
+	if (!nd || nd->component_type != FLUX_CONTROL_COMBO_BOX || !nd->component_data) return NULL;
+	return ( FluxComboRuntime * ) nd->component_data;
+}
+
+static void combo_mark_restore(FluxComboRuntime *rt) {
+	if (rt->restore_set) return;
+	rt->restore_set   = true;
+	rt->restore_index = rt->model.selected_index;
+	flux_str_replace(&rt->restore_custom, rt->custom_value);
+}
+
+static void combo_select(FluxComboRuntime *rt, int index, char const *custom) {
+	bool changed = index != rt->model.selected_index;
+	if (changed && rt->model.editable) combo_mark_restore(rt);
+	combo_set_selected(rt, index);
+	flux_str_replace(&rt->custom_value, index < 0 ? custom : NULL);
+	combo_update_layout_text(rt);
+	if (!changed) return;
+	combo_repaint_owner(rt);
+	combo_notify(rt, index);
+}
+
+static void combo_editor_commit(FluxComboRuntime *rt, bool restore);
+
+static void combo_closed(FluxComboRuntime *rt, bool cancel, bool notify) {
+	FluxStore *store  = rt->store;
+	XentNodeId node   = rt->node;
+	int        before = cancel && rt->restore_set ? rt->restore_index : -1;
+	combo_repaint_owner(rt);
+	if (rt->model.editable) combo_editor_commit(rt, cancel);
+	else {
+		rt->restore_set = false;
+		if (before >= 0 && before < rt->model.item_count) combo_select(rt, before, NULL);
+	}
+	if (combo_runtime(store, node) != rt) return;
+	rt->shown_index = rt->model.selected_index;
+	if (notify) combo_notify_open(rt, false);
+}
+
+static void combo_close_ex(FluxComboRuntime *rt, bool cancel, bool notify) {
+	if (!rt->model.open) return;
+	rt->model.open = false;
+	flux_popup_dismiss(rt->popup);
+	combo_closed(rt, cancel, notify);
+}
+
+static void combo_close(FluxComboRuntime *rt) { combo_close_ex(rt, false, true); }
+
 static void combo_commit(FluxComboRuntime *rt, int index) {
 	if (index < 0 || index >= rt->model.item_count) return;
-	bool changed = rt->model.selected_index != index;
-	combo_set_selected(rt, index);
-	combo_update_layout_text(rt);
-	combo_close(rt);
-	if (changed) combo_notify(rt, index);
+	FluxStore *store = rt->store;
+	XentNodeId node  = rt->node;
+	combo_select(rt, index, NULL);
+	if (combo_runtime(store, node) == rt) combo_close(rt);
 }
 
 static float combo_dropdown_width(FluxComboRuntime const *rt, float base_w) {
@@ -312,7 +370,6 @@ static float combo_dropdown_width(FluxComboRuntime const *rt, float base_w) {
 	return base_w;
 }
 
-static int  combo_open_highlight(FluxComboRuntime const *rt);
 static void combo_list_layout(FluxComboRuntime *rt);
 static void combo_rows_sync(FluxComboRuntime *rt);
 static void combo_apply_min_width(FluxComboRuntime *rt);
@@ -353,12 +410,13 @@ static void combo_layout_fill_rest(ComboLayout *l) {
 	}
 }
 
-static ComboLayout combo_layout_centered(int center, int n, double h, double cb_y, double cb_h, double win_h) {
+static ComboLayout
+combo_layout_centered(int center, int n, double h, double max_h, double cb_y, double cb_h, double win_h) {
 	double      margin = CB_CONTENT_MARGIN_Y;
-	ComboLayout l      = {.h = h, .max_h = CB_MAX_HEIGHT, .win_h = win_h, .n = n, .laid = 1};
+	ComboLayout l      = {.h = h, .max_h = max_h, .win_h = win_h, .n = n, .laid = 1};
 	l.max_side         = n < 7 ? n : 7;
 	l.max_all          = n < 15 ? n : 15;
-	if (center < 0 || center > n) center = n / 2;
+	if (center < 0 || center >= n) center = 0;
 	if (cb_y + cb_h >= win_h) cb_y = win_h - cb_h;
 	double calc_above = cb_y + cb_h / 2.0 - h / 2.0 - margin;
 	l.above           = calc_above > 0.0 ? calc_above : 0.0;
@@ -384,8 +442,9 @@ static void combo_show_centered(FluxComboRuntime *rt, FluxRect anchor) {
 		mi.rcWork = (RECT) {0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
 	double      win_h = (mi.rcWork.bottom - mi.rcWork.top) / s;
 	double      cb_y  = (anchor.y - mi.rcWork.top) / s;
-	ComboLayout l
-	  = combo_layout_centered(rt->model.selected_index, rt->model.item_count, rt->row_h, cb_y, anchor.h / s, win_h);
+	ComboLayout l     = combo_layout_centered(
+	  rt->model.selected_index, rt->model.item_count, rt->row_h, combo_effective_max_h(rt), cb_y, anchor.h / s, win_h
+	);
 	double h = l.below - l.above + 2.0 * CB_BORDER;
 	double y = l.above - CB_BORDER;
 	if (y + h > win_h) y = fmax(y - (y + h - win_h), 0.0);
@@ -400,8 +459,9 @@ static void combo_show_centered(FluxComboRuntime *rt, FluxRect anchor) {
 	flux_popup_show(rt->popup, at, FLUX_PLACEMENT_BOTTOM);
 }
 
-static void combo_open(FluxComboRuntime *rt) {
-	XentRect r = {0};
+static void combo_open_ex(FluxComboRuntime *rt, bool notify) {
+	bool     was = rt->model.open;
+	XentRect r   = {0};
 	xent_layout_rect(rt->ctx, rt->node, &r);
 
 	FluxNodeRec *nd    = flux_store_find(rt->store, rt->node);
@@ -409,21 +469,18 @@ static void combo_open(FluxComboRuntime *rt) {
 	rt->row_h          = touch ? CB_ROW_H_TOUCH : CB_ROW_H;
 
 	rt->width          = flux_maxf(combo_dropdown_width(rt, r.w > 0.0f ? r.w : 120.0f), touch ? 240.0f : 80.0f);
-	rt->height         = combo_dropdown_height(rt->model.item_count, rt->row_h);
+	rt->height         = combo_dropdown_height(rt, rt->model.item_count, rt->row_h);
 	rt->content_h      = ( float ) rt->model.item_count * rt->row_h;
 	flux_popup_setsize(rt->popup, rt->width, rt->height);
 	if (rt->row_count != rt->model.item_count) combo_rows_sync(rt);
 	combo_list_layout(rt);
 
-	rt->selection_at_open = rt->model.selected_index;
-	bool select_first     = !rt->model.editable && rt->selection_at_open < 0 && rt->model.item_count > 0;
-	if (select_first) {
-		rt->model.selected_index = 0;
-		combo_update_layout_text(rt);
-	}
-	rt->model.open = true;
-	rt->kb_focus   = false;
-	rt->highlight  = combo_open_highlight(rt);
+	combo_mark_restore(rt);
+	bool first      = !rt->model.editable && rt->model.selected_index < 0 && rt->model.item_count > 0;
+	rt->model.open  = true;
+	rt->kb_focus    = false;
+	rt->highlight   = first ? 0 : rt->model.selected_index;
+	rt->shown_index = rt->highlight;
 	combo_scroll_to(rt, 0.0f);
 	FluxRect anchor = flux_binding_screenanchor(rt->window, rt->ctx, rt->store, rt->node);
 	flux_popup_setrtl(rt->popup, xent_resolved_dir(rt->ctx, rt->node) == XENT_DIRECTION_RTL);
@@ -433,8 +490,10 @@ static void combo_open(FluxComboRuntime *rt) {
 		flux_popup_show(rt->popup, anchor, FLUX_PLACEMENT_BOTTOM);
 	}
 	combo_repaint_owner(rt);
-	if (select_first) combo_notify(rt, 0);
+	if (notify && !was) combo_notify_open(rt, true);
 }
+
+static void combo_open(FluxComboRuntime *rt) { combo_open_ex(rt, true); }
 
 static bool combo_hit_overlay(FluxComboRuntime const *rt) {
 	FluxNodeRec *nd   = flux_store_find(rt->store, rt->node);
@@ -470,7 +529,7 @@ static void combo_row_down(void *ctx, float x, float y, int clicks) {
 	FluxComboItem const *it = ( FluxComboItem const * ) ctx;
 	it->rt->press_tick      = flux_anim_now();
 	it->rt->kb_focus        = false;
-	if (it->index == it->rt->model.selected_index) flux_anim_register(it->rt, combo_pill_step);
+	if (it->index == it->rt->shown_index) flux_anim_register(it->rt, combo_pill_step);
 }
 
 static void combo_row_click(void *ctx) {
@@ -557,38 +616,36 @@ static bool combo_list_build(FluxComboRuntime *rt) {
 	    && (!rt->input || flux_popup_sethost(rt->popup, rt->input, rt->node));
 }
 
-static void combo_jump_selection(FluxComboRuntime *rt, int index) {
-	int n = rt->model.item_count;
-	if (n <= 0) return;
-	if (index < 0) index = 0;
-	if (index >= n) index = n - 1;
-	if (rt->model.open) {
-		rt->highlight = index;
-		rt->kb_focus  = true;
-		combo_ensure_visible(rt, index);
-		combo_repaint_popup(rt);
-	}
-	if (index == rt->model.selected_index) return;
-	rt->model.selected_index = index;
-	combo_update_layout_text(rt);
-	combo_repaint_owner(rt);
-	combo_notify(rt, index);
+static int combo_page_rows(FluxComboRuntime *rt) {
+	float vp = combo_viewport_h(rt);
+	int   n  = rt->row_h > 0.0f ? ( int ) (vp / rt->row_h) : 1;
+	return n > 0 ? n : 1;
 }
 
-static void combo_step_selection(FluxComboRuntime *rt, int delta) {
-	combo_jump_selection(rt, rt->model.selected_index + delta);
+static void combo_show_row(FluxComboRuntime *rt, int index) {
+	rt->highlight   = index;
+	rt->shown_index = index;
+	combo_ensure_visible(rt, index);
+	combo_repaint_popup(rt);
+}
+
+static int combo_nav_target(FluxComboRuntime *rt, FluxKey key, int from) {
+	int last = rt->model.item_count - 1;
+	switch (key) {
+	case FLUX_KEY_DOWN      : return from < last ? from + 1 : from;
+	case FLUX_KEY_UP        : return from > 0 ? from - 1 : from;
+	case FLUX_KEY_HOME      : return last < 0 ? -1 : 0;
+	case FLUX_KEY_END       : return last;
+	case FLUX_KEY_PAGE_UP   : return from - combo_page_rows(rt) > 0 ? from - combo_page_rows(rt) : 0;
+	case FLUX_KEY_PAGE_DOWN : return from + combo_page_rows(rt) < last ? from + combo_page_rows(rt) : last;
+	default                 : return from;
+	}
 }
 
 static void combo_on_char(void *ctx, wchar_t ch);
 static bool combo_searching(FluxComboRuntime const *rt);
 
 static bool combo_alt_down(void) { return flux_key_held(FLUX_KEY_ALT); }
-
-static int  combo_page_rows(FluxComboRuntime *rt) {
-	float vp = combo_viewport_h(rt);
-	int   n  = rt->row_h > 0.0f ? ( int ) (vp / rt->row_h) : 1;
-	return n > 0 ? n : 1;
-}
 
 static bool combo_toggle_popup_key(FluxComboRuntime *rt, FluxKey key, bool closing) {
 	if (key != FLUX_KEY_F4 && !((key == FLUX_KEY_DOWN || key == FLUX_KEY_UP) && combo_alt_down())) return false;
@@ -599,23 +656,10 @@ static bool combo_toggle_popup_key(FluxComboRuntime *rt, FluxKey key, bool closi
 }
 
 static bool combo_key_nav_collapsed(FluxComboRuntime *rt, FluxKey key) {
-	if (key == FLUX_KEY_DOWN) {
-		combo_step_selection(rt, +1);
-		return true;
-	}
-	if (key == FLUX_KEY_UP) {
-		combo_step_selection(rt, -1);
-		return true;
-	}
-	if (key == FLUX_KEY_HOME) {
-		combo_jump_selection(rt, 0);
-		return true;
-	}
-	if (key == FLUX_KEY_END) {
-		combo_jump_selection(rt, rt->model.item_count - 1);
-		return true;
-	}
-	return false;
+	if (key != FLUX_KEY_DOWN && key != FLUX_KEY_UP && key != FLUX_KEY_HOME && key != FLUX_KEY_END) return false;
+	int target = combo_nav_target(rt, key, rt->model.selected_index);
+	if (target >= 0) combo_select(rt, target, NULL);
+	return true;
 }
 
 static bool combo_key_collapsed(FluxComboRuntime *rt, FluxKey key) {
@@ -634,31 +678,12 @@ static bool combo_key_collapsed(FluxComboRuntime *rt, FluxKey key) {
 }
 
 static bool combo_key_nav_open(FluxComboRuntime *rt, FluxKey key) {
-	if (key == FLUX_KEY_DOWN) {
-		combo_step_selection(rt, +1);
-		return true;
-	}
-	if (key == FLUX_KEY_UP) {
-		combo_step_selection(rt, -1);
-		return true;
-	}
-	if (key == FLUX_KEY_HOME) {
-		combo_jump_selection(rt, 0);
-		return true;
-	}
-	if (key == FLUX_KEY_END) {
-		combo_jump_selection(rt, rt->model.item_count - 1);
-		return true;
-	}
-	if (key == FLUX_KEY_PAGE_UP) {
-		combo_step_selection(rt, -combo_page_rows(rt));
-		return true;
-	}
-	if (key == FLUX_KEY_PAGE_DOWN) {
-		combo_step_selection(rt, +combo_page_rows(rt));
-		return true;
-	}
-	return false;
+	if (key < FLUX_KEY_PAGE_UP || key > FLUX_KEY_DOWN || key == FLUX_KEY_LEFT || key == FLUX_KEY_RIGHT) return false;
+	int target = combo_nav_target(rt, key, rt->highlight);
+	if (target < 0) return true;
+	rt->kb_focus = true;
+	combo_show_row(rt, target);
+	return true;
 }
 
 static bool combo_searching(FluxComboRuntime const *rt) {
@@ -672,10 +697,8 @@ static bool combo_key_action_open(FluxComboRuntime *rt, FluxKey key) {
 		return true;
 	}
 	if (key == FLUX_KEY_ENTER && flux_key_held(FLUX_KEY_CONTROL) && rt->highlight == rt->model.selected_index) {
-		rt->model.selected_index = -1;
-		combo_update_layout_text(rt);
+		combo_select(rt, -1, NULL);
 		combo_repaint_popup(rt);
-		combo_notify(rt, -1);
 		return true;
 	}
 	if (key == FLUX_KEY_SPACE || key == FLUX_KEY_ENTER) {
@@ -683,9 +706,7 @@ static bool combo_key_action_open(FluxComboRuntime *rt, FluxKey key) {
 		return true;
 	}
 	if (key == FLUX_KEY_ESCAPE) {
-		int previous = rt->selection_at_open;
-		combo_close(rt);
-		if (previous >= 0 && previous < rt->model.item_count) combo_jump_selection(rt, previous);
+		combo_close_ex(rt, true, true);
 		return true;
 	}
 	if (key == FLUX_KEY_TAB) {
@@ -738,7 +759,7 @@ static void combo_search_push(FluxComboRuntime *rt, wchar_t ch) {
 
 static int combo_search_hit(FluxComboRuntime const *rt) {
 	int n     = rt->model.item_count;
-	int start = rt->model.open ? rt->highlight : rt->model.selected_index;
+	int start = rt->model.selected_index;
 	for (int step = rt->search_len > 1 ? 0 : 1; step <= n; step++) {
 		int i = (((start < 0 ? -1 : start) + step) % n + n) % n;
 		if (combo_prefix_match(rt, rt->model.items [i])) return i;
@@ -748,11 +769,12 @@ static int combo_search_hit(FluxComboRuntime const *rt) {
 
 static void combo_on_char(void *ctx, wchar_t ch) {
 	FluxComboRuntime *rt = ( FluxComboRuntime * ) ctx;
-	if (!rt || rt->model.item_count <= 0 || ch < 32) return;
+	if (!rt || rt->no_text_search || rt->model.item_count <= 0 || ch < 32) return;
 	combo_search_push(rt, ch);
 	int hit = combo_search_hit(rt);
 	if (hit < 0) return;
-	combo_jump_selection(rt, hit);
+	if (rt->model.open) combo_show_row(rt, hit);
+	combo_select(rt, hit, NULL);
 }
 
 static char const *combo_editor_text(FluxComboRuntime const *rt) {
@@ -781,8 +803,6 @@ static void combo_editor_changed(void *ctx, char const *text) {
 	( void ) text;
 	combo_apply_min_width(( FluxComboRuntime * ) ctx);
 }
-
-static void combo_editor_select(FluxComboRuntime *rt, int index, char const *custom);
 
 static bool combo_same_text(char const *a, char const *b) {
 	wchar_t wa [CB_SEARCH_WCAP], wb [CB_SEARCH_WCAP];
@@ -824,23 +844,13 @@ static void combo_editor_search(FluxComboRuntime *rt, wchar_t ch) {
 		combo_editor_complete(rt, found);
 		flux_str_replace(&rt->edit_search, rt->model.items [found]);
 	}
-	if (!rt->model.open) return;
-	rt->highlight = found;
-	if (found >= 0) combo_ensure_visible(rt, found);
-	combo_repaint_popup(rt);
+	if (rt->model.open) combo_show_row(rt, found);
 }
 
 static void combo_editor_on_char(void *ctx, wchar_t ch) {
 	FluxComboRuntime *rt = ( FluxComboRuntime * ) ctx;
 	if (rt->editor_on_char) rt->editor_on_char(rt->editor_on_char_ctx, ch);
 	combo_editor_search(rt, ch);
-}
-
-static int combo_open_highlight(FluxComboRuntime const *rt) {
-	if (!rt->model.editable) return rt->model.selected_index;
-	char const *text = combo_editor_text(rt);
-	if (!text || !text [0]) return rt->model.selected_index;
-	return combo_editor_find(rt, text, false);
 }
 
 static void combo_route_submit(FluxComboRuntime *rt, char const *text) {
@@ -866,22 +876,6 @@ static void combo_editor_selectall(FluxComboRuntime *rt) {
 	td->cursor_position = td->selection_end;
 }
 
-static void combo_editor_mark_restore(FluxComboRuntime *rt) {
-	if (rt->restore_set) return;
-	rt->restore_set   = true;
-	rt->restore_index = rt->model.selected_index;
-	flux_str_replace(&rt->restore_custom, rt->custom_value);
-}
-
-static void combo_editor_select(FluxComboRuntime *rt, int index, char const *custom) {
-	bool changed = index != rt->model.selected_index;
-	if (changed) combo_editor_mark_restore(rt);
-	combo_set_selected(rt, index);
-	flux_str_replace(&rt->custom_value, index < 0 ? custom : NULL);
-	combo_update_layout_text(rt);
-	if (changed) combo_notify(rt, index);
-}
-
 static bool combo_text_blank(char const *s) {
 	while (s && (*s == ' ' || *s == '\t')) s++;
 	return !s || !*s;
@@ -892,15 +886,15 @@ static void combo_editor_commit_text(FluxComboRuntime *rt) {
 	if (text && !combo_text_blank(text) && !combo_same_text(text, rt->custom_value)) {
 		combo_route_submit(rt, text);
 		int exact = combo_match_exact(rt, text);
-		combo_editor_select(rt, exact, exact < 0 ? text : NULL);
+		combo_select(rt, exact, exact < 0 ? text : NULL);
 	}
 	flux_str_free(text);
 }
 
 static void combo_editor_commit(FluxComboRuntime *rt, bool restore) {
-	if (restore && rt->restore_set) combo_editor_select(rt, rt->restore_index, rt->restore_custom);
+	if (restore && rt->restore_set) combo_select(rt, rt->restore_index, rt->restore_custom);
 	if (!restore && !rt->search_set) combo_editor_search(rt, L' ');
-	if (!restore && rt->search_result >= 0) combo_editor_select(rt, rt->search_result, NULL);
+	if (!restore && rt->search_result >= 0) combo_select(rt, rt->search_result, NULL);
 	else if (!restore) combo_editor_commit_text(rt);
 	int         i    = rt->model.selected_index;
 	char const *show = i >= 0 && i < rt->model.item_count ? rt->model.items [i] : rt->custom_value;
@@ -915,15 +909,14 @@ static void combo_editor_commit(FluxComboRuntime *rt, bool restore) {
 static void combo_editor_step(FluxComboRuntime *rt, int delta) {
 	int n = rt->model.item_count;
 	if (n <= 0) return;
-	int i = rt->model.selected_index < 0 ? (delta > 0 ? 0 : n - 1) : rt->model.selected_index + delta;
-	i     = i < 0 ? 0 : (i >= n ? n - 1 : i);
-	combo_editor_select(rt, i, NULL);
+	int i             = (rt->search_set ? rt->search_result : rt->model.selected_index) + delta;
+	i                 = i < 0 ? 0 : (i >= n ? n - 1 : i);
+	rt->search_set    = true;
+	rt->search_result = i;
+	flux_str_replace(&rt->edit_search, rt->model.items [i]);
 	combo_editor_write(rt, rt->model.items [i]);
 	combo_editor_selectall(rt);
-	rt->highlight = i;
-	rt->kb_focus  = true;
-	combo_ensure_visible(rt, i);
-	combo_repaint_popup(rt);
+	combo_show_row(rt, i);
 }
 
 static bool combo_editor_key_open(FluxComboRuntime *rt, FluxKey key) {
@@ -932,16 +925,10 @@ static bool combo_editor_key_open(FluxComboRuntime *rt, FluxKey key) {
 	case FLUX_KEY_UP        : combo_editor_step(rt, -1); return true;
 	case FLUX_KEY_PAGE_UP   : combo_editor_step(rt, -combo_page_rows(rt)); return true;
 	case FLUX_KEY_PAGE_DOWN : combo_editor_step(rt, +combo_page_rows(rt)); return true;
-	case FLUX_KEY_ESCAPE :
-		combo_close(rt);
-		combo_editor_commit(rt, true);
-		return true;
-	case FLUX_KEY_ENTER :
-		combo_close(rt);
-		combo_editor_commit(rt, false);
-		return true;
-	case FLUX_KEY_TAB : combo_close(rt); return false;
-	default           : return false;
+	case FLUX_KEY_ESCAPE    : combo_close_ex(rt, true, true); return true;
+	case FLUX_KEY_ENTER     : combo_close(rt); return true;
+	case FLUX_KEY_TAB       : combo_close(rt); return false;
+	default                 : return false;
 	}
 }
 
@@ -950,11 +937,8 @@ static bool combo_editor_key_closed(FluxComboRuntime *rt, FluxKey key) {
 	case FLUX_KEY_ENTER  : combo_editor_commit(rt, false); return true;
 	case FLUX_KEY_ESCAPE : combo_editor_commit(rt, true); return true;
 	case FLUX_KEY_UP     :
-	case FLUX_KEY_DOWN :
-		combo_editor_mark_restore(rt);
-		combo_open(rt);
-		return true;
-	default : return false;
+	case FLUX_KEY_DOWN   : combo_open(rt); return true;
+	default              : return false;
 	}
 }
 
@@ -999,7 +983,7 @@ static void combo_editor_on_blur(void *ctx) {
 	FluxComboRuntime *rt = ( FluxComboRuntime * ) ctx;
 	if (rt->editor_on_blur) rt->editor_on_blur(rt->editor_on_blur_ctx);
 	if (rt->model.open) combo_close(rt);
-	combo_editor_commit(rt, false);
+	else combo_editor_commit(rt, false);
 	combo_editor_expand(rt, false);
 }
 
@@ -1105,12 +1089,6 @@ static char const **combo_copy_items(char const *const *items, int count) {
 	return copy;
 }
 
-static FluxComboRuntime *combo_runtime(FluxStore *store, XentNodeId id) {
-	FluxNodeRec *nd = flux_store_find(store, id);
-	if (!nd || nd->component_type != FLUX_CONTROL_COMBO_BOX || !nd->component_data) return NULL;
-	return ( FluxComboRuntime * ) nd->component_data;
-}
-
 void flux_prop_comboselected(FluxStore *store, XentNodeId id, int index) {
 	FluxComboRuntime *rt = combo_runtime(store, id);
 	if (!rt) return;
@@ -1128,12 +1106,31 @@ void flux_prop_comboplaceholder(FluxStore *store, XentNodeId id, char const *pla
 	flux_str_free(rt->model.placeholder);
 	rt->model.placeholder = copy;
 	combo_update_layout_text(rt);
-	if (rt->editor != XENT_NODE_INVALID) flux_prop_textboxplaceholder(store, rt->editor, placeholder);
+	if (rt->editor == XENT_NODE_INVALID) return;
+	flux_prop_textboxplaceholder(store, rt->editor, placeholder);
+	combo_apply_min_width(rt);
 }
 
 void flux_prop_comboeditable(FluxStore *store, XentNodeId id, bool editable) {
 	FluxComboRuntime *rt = combo_runtime(store, id);
 	if (rt) combo_set_editable(rt, editable);
+}
+
+void flux_prop_comboopen(FluxStore *store, XentNodeId id, bool open) {
+	FluxComboRuntime *rt = combo_runtime(store, id);
+	if (!rt || rt->model.open == open) return;
+	if (open) combo_open_ex(rt, false);
+	else combo_close_ex(rt, false, false);
+}
+
+void flux_prop_combomaxdropdown(FluxStore *store, XentNodeId id, float max_h) {
+	FluxComboRuntime *rt = combo_runtime(store, id);
+	if (rt) rt->max_dropdown_h = max_h > 0.0f ? max_h : CB_MAX_HEIGHT;
+}
+
+void flux_prop_combotextsearch(FluxStore *store, XentNodeId id, bool enabled) {
+	FluxComboRuntime *rt = combo_runtime(store, id);
+	if (rt) rt->no_text_search = !enabled;
 }
 
 void flux_prop_combotext(FluxStore *store, XentNodeId id, char const *text) {
@@ -1150,8 +1147,9 @@ char const *flux_combo_text(FluxStore *store, XentNodeId id) {
 }
 
 void flux_combo_uianame(FluxStore *store, XentNodeId id, char *out, size_t size) {
-	FluxComboRuntime *rt = combo_runtime(store, id);
-	char const       *ph = rt ? rt->model.placeholder : NULL;
+	FluxComboRuntime *rt     = combo_runtime(store, id);
+	char const       *header = flux_field_header(store, id);
+	char const       *ph     = header && header [0] ? header : rt ? rt->model.placeholder : NULL;
 	if (!out || size == 0) return;
 	snprintf(out, size, "%s", ph && ph [0] ? ph : "");
 }
@@ -1184,6 +1182,7 @@ void flux_prop_comboitems(FluxStore *store, XentNodeId id, char const *const *it
 	rt->model.item_count = copy ? count : 0;
 	if (rt->model.selected_index >= rt->model.item_count) rt->model.selected_index = -1;
 	if (rt->highlight >= rt->model.item_count) rt->highlight = -1;
+	if (rt->shown_index >= rt->model.item_count) rt->shown_index = -1;
 	rt->content_h = ( float ) rt->model.item_count * rt->row_h;
 	combo_rows_sync(rt);
 	combo_update_layout_text(rt);
@@ -1192,9 +1191,9 @@ void flux_prop_comboitems(FluxStore *store, XentNodeId id, char const *const *it
 
 static void combo_dismissed(void *ctx) {
 	FluxComboRuntime *rt = ( FluxComboRuntime * ) ctx;
-	if (!rt) return;
+	if (!rt || !rt->model.open) return;
 	rt->model.open = false;
-	combo_repaint_owner(rt);
+	combo_closed(rt, false, true);
 }
 
 XentNodeId flux_combo_init(FluxComboBoxDesc const *info) {
@@ -1223,6 +1222,8 @@ XentNodeId flux_combo_init(FluxComboBoxDesc const *info) {
 	rt->text                 = info->text;
 	rt->theme                = info->theme;
 	rt->highlight            = -1;
+	rt->shown_index          = info->selected_index;
+	rt->max_dropdown_h       = CB_MAX_HEIGHT;
 	rt->app                  = info->app;
 	rt->input                = info->input;
 	rt->editor               = XENT_NODE_INVALID;
@@ -1273,7 +1274,9 @@ bool flux_combo_handlewheel(FluxStore *store, XentNodeId id, float delta) {
 	FluxNodeRec      *nd      = flux_store_find(store, id);
 	bool              focused = rt && nd && (nd->state.focused || (rt->model.edit_active && rt->model.editable));
 	if (!focused || !xent_sem_enabled(rt->ctx, id)) return false;
-	if (!rt->model.open && delta != 0.0f) combo_step_selection(rt, delta < 0.0f ? +1 : -1);
+	if (rt->model.open || delta == 0.0f) return true;
+	int target = combo_nav_target(rt, delta < 0.0f ? FLUX_KEY_DOWN : FLUX_KEY_UP, rt->model.selected_index);
+	if (target >= 0) combo_select(rt, target, NULL);
 	return true;
 }
 

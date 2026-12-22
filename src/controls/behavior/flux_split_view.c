@@ -12,7 +12,21 @@
 #include <stdlib.h>
 #include <windows.h>
 
-static void split_anim_start(FluxSplitViewState *d, bool open);
+static bool     split_anim_start(FluxSplitViewState *d, bool open, XtkEventCause cause);
+
+static uint32_t split_route(FluxSplitViewState *d, XtkEventId id, XtkEventCause cause) {
+	XtkHost *host = flux_store_host(d->store);
+	if (!host) return 0u;
+	XtkEvent event = {
+	  .id             = id,
+	  .target         = ( XtkCtrl ) d->node,
+	  .source         = ( XtkCtrl ) d->node,
+	  .current_target = ( XtkCtrl ) d->node,
+	  .phase          = XTK_EVENT_PHASE_TARGET,
+	  .cause          = cause,
+	};
+	return flux_host_route(host, &event);
+}
 
 static void split_destroy(void *p) {
 	flux_anim_unregister(p);
@@ -36,19 +50,43 @@ static void split_clear_dismiss(FluxSplitViewState *d) {
 	flux_input_setdismisslayer(flux_store_input(d->store), d->node, XENT_NODE_INVALID);
 }
 
-static void split_restore_focus(FluxSplitViewState const *d) {
+static void split_save_focus(FluxSplitViewState *d) {
 	FluxInput *input = flux_store_input(d->store);
-	if (!input || !input_within(d->ctx, flux_input_focus(input), d->dismiss_pane)) return;
-	if (flux_input_focuswithin(input, d->previous_focus, true)) return;
-	if (flux_input_focuswithin(input, xent_node_first(d->ctx, d->node), true)) return;
-	flux_input_setfocus(input, XENT_NODE_INVALID, true);
+	XentRect   rect  = {0};
+	if (!input || !xent_layout_rect(d->ctx, d->node, &rect) || rect.w <= 0.0f) return;
+	d->previous_focus           = flux_input_focus(input);
+	FluxNodeRec const *previous = flux_store_find(d->store, d->previous_focus);
+	d->previous_suppressed      = !previous || previous->state.suppress_focus;
+	d->focus_pane               = true;
+}
+
+static void split_focus_pane(FluxSplitViewState *d, XentNodeId pane) {
+	XentRect rect = {0};
+	if (!d->focus_pane || !xent_layout_rect(d->ctx, pane, &rect) || rect.w <= 0.0f) return;
+	d->focus_pane = false;
+	flux_input_focuswithin(flux_store_input(d->store), pane, d->previous_suppressed);
+}
+
+static void split_restore_focus(FluxSplitViewState *d) {
+	FluxInput *input      = flux_store_input(d->store);
+	XentNodeId previous   = d->previous_focus;
+	bool       suppressed = d->previous_suppressed;
+	XentCtx   *ctx        = d->ctx;
+	d->previous_focus     = XENT_NODE_INVALID;
+	d->focus_pane         = false;
+	if (!input) return;
+	XentNodeId content = xent_node_first(ctx, d->node);
+	XentNodeId pane    = content != XENT_NODE_INVALID ? xent_node_next(ctx, content) : XENT_NODE_INVALID;
+	if (previous == XENT_NODE_INVALID && !input_within(ctx, flux_input_focus(input), pane)) return;
+	if (flux_input_focuswithin(input, previous, suppressed)) return;
+	if (flux_input_focuswithin(input, content, suppressed)) return;
+	if (input_within(ctx, flux_input_focus(input), pane)) flux_input_setfocus(input, XENT_NODE_INVALID, true);
 }
 
 static void split_light_dismiss(FluxStore *store, XentNodeId node) {
 	FluxSplitViewState *d = split_data(store, node);
 	if (!d || !d->pane_open || !flux_splitview_overlay(d->display_mode)) return;
-	split_anim_start(d, false);
-	split_restore_focus(d);
+	if (!split_anim_start(d, false, XTK_EVENT_CAUSE_USER)) return;
 	d = split_data(store, node);
 	if (!d || d->pane_open) return;
 	split_clear_dismiss(d);
@@ -67,9 +105,7 @@ static void split_sync_dismiss(FluxSplitViewState *d, XentNodeId pane, bool acti
 	if (d->dismiss_pane == pane) return;
 	FluxInput *input = flux_store_input(d->store);
 	if (!flux_input_setdismissaction(input, d->node, pane, split_light_dismiss)) return;
-	d->dismiss_pane    = pane;
-	XentNodeId focused = flux_input_focus(input);
-	d->previous_focus  = input_within(d->ctx, focused, pane) ? XENT_NODE_INVALID : focused;
+	d->dismiss_pane = pane;
 }
 
 static void split_wrap_layout(XentCtx *ctx, XentNodeId n) {
@@ -118,6 +154,8 @@ XentNodeId flux_splitview_init(FluxSplitViewDesc const *info) {
 	d->store           = info->store;
 	d->window          = info->window;
 	d->node            = node;
+	d->dismiss_pane    = XENT_NODE_INVALID;
+	d->previous_focus  = XENT_NODE_INVALID;
 	d->display_mode    = ( uint8_t ) info->display_mode;
 	d->placement       = ( uint8_t ) info->pane_placement;
 	d->pane_open       = info->pane_open;
@@ -233,26 +271,52 @@ static bool split_anim_step(void *ctx, unsigned long now) {
 	if (u > 1.0f) u = 1.0f;
 	float e   = overlay ? flux_cubic_bezier(u, 0.1f, 0.9f, 0.2f, 1.0f) : flux_cubic_bezier(u, 0.0f, 0.35f, 0.15f, 1.0f);
 	d->anim_t = d->anim_opening ? e : (1.0f - e);
-	if (elapsed >= dur) {
+	bool done = elapsed >= dur;
+	bool opening = d->anim_opening;
+	if (done) {
 		d->anim_active = false;
-		d->anim_t      = d->anim_opening ? 1.0f : 0.0f;
+		d->anim_t      = opening ? 1.0f : 0.0f;
 	}
 	FluxNodeRec *nd = flux_store_find(d->store, d->node);
 	if (nd) flux_splitview_sync(d->ctx, d->node, nd);
 	split_repaint(d);
-	return d->anim_active;
+	if (done) ( void ) split_route(d, opening ? XTK_EVENT_OPENED : XTK_EVENT_CLOSED, XTK_EVENT_CAUSE_PROGRAM);
+	return !done;
 }
 
-static void split_anim_start(FluxSplitViewState *d, bool open) {
-	if (d->pane_open == open) return;
-	d->pane_open    = open;
+static bool split_anim_start(FluxSplitViewState *d, bool open, XtkEventCause cause) {
+	if (d->pane_open == open) return false;
+	FluxStore *store = d->store;
+	XentNodeId node  = d->node;
+	uint32_t   flags = split_route(d, open ? XTK_EVENT_OPENING : XTK_EVENT_CLOSING, cause);
+	d                = split_data(store, node);
+	if (!d || d->pane_open == open) return false;
+	if (!open && cause == XTK_EVENT_CAUSE_USER && (flags & XTK_EVENT_PREVENT_DEFAULT) != 0u) return false;
+	d->pane_open = open;
+	if (!open) split_clear_dismiss(d);
+	if (flux_splitview_overlay(d->display_mode)) {
+		if (open) split_save_focus(d);
+		else split_restore_focus(d);
+		d = split_data(store, node);
+		if (!d || d->pane_open != open) return false;
+	}
+	if (!flux_animations_enabled() || !d->window) {
+		flux_anim_unregister(d);
+		d->anim_active  = false;
+		d->anim_t       = open ? 1.0f : 0.0f;
+		FluxNodeRec *nd = flux_store_find(d->store, d->node);
+		if (nd) flux_splitview_sync(d->ctx, d->node, nd);
+		split_repaint(d);
+		( void ) split_route(d, open ? XTK_EVENT_OPENED : XTK_EVENT_CLOSED, cause);
+		return true;
+	}
 	d->anim_active  = true;
 	d->anim_opening = open;
 	d->anim_start   = flux_anim_now();
 	d->anim_t       = open ? 0.0f : 1.0f;
-	if (!open) split_clear_dismiss(d);
 	flux_anim_register(d, split_anim_step);
 	split_repaint(d);
+	return true;
 }
 
 void flux_splitview_sync(XentCtx *ctx, XentNodeId node, struct FluxNodeRec *nd) {
@@ -265,18 +329,29 @@ void flux_splitview_sync(XentCtx *ctx, XentNodeId node, struct FluxNodeRec *nd) 
 		split_clear_dismiss(d);
 		return;
 	}
+	FluxNodeRec *cnd = flux_store_find(d->store, content);
+	if (cnd) cnd->component_data = d;
 	XentNodeId    pane = xent_node_next(ctx, content);
 	SplitGeometry g    = split_geometry(d, r.w);
 	xent_setpos(ctx, content, (XentPoint) {g.content_x, 0.0f});
 	xent_setsize(ctx, content, (XentSize) {g.content_w, r.h});
 	split_layout_pane(ctx, d, pane, &g, r.w, r.h);
 	split_apply_anim(d, content, pane, r.w);
-	split_sync_dismiss(d, pane, g.overlay && d->pane_open && g.pane_w > 0.0f);
+	bool active = g.overlay && d->pane_open && g.pane_w > 0.0f;
+	split_sync_dismiss(d, pane, active);
+	if (active && pane != XENT_NODE_INVALID) split_focus_pane(d, pane);
 }
 
 void flux_splitview_setopen(FluxStore *store, XentNodeId id, bool open) {
 	FluxSplitViewState *d = split_data(store, id);
-	if (d) split_anim_start(d, open);
+	if (d) ( void ) split_anim_start(d, open, XTK_EVENT_CAUSE_PROGRAM);
+}
+
+void flux_splitview_setoverlay(FluxStore *store, XentNodeId id, uint32_t mode) {
+	FluxSplitViewState *d = split_data(store, id);
+	if (!d || d->overlay_mode == ( uint8_t ) mode) return;
+	d->overlay_mode = ( uint8_t ) mode;
+	split_repaint(d);
 }
 
 void flux_splitview_configure(
@@ -284,8 +359,10 @@ void flux_splitview_configure(
 ) {
 	FluxSplitViewState *d = split_data(store, id);
 	if (!d) return;
+	bool moved      = d->display_mode != ( uint8_t ) display_mode;
 	d->display_mode = ( uint8_t ) display_mode;
 	if (!flux_splitview_overlay(d->display_mode)) split_clear_dismiss(d);
+	if (moved && d->previous_focus != XENT_NODE_INVALID) split_restore_focus(d);
 	d->placement = ( uint8_t ) placement;
 	if (open_len > 0.0f) d->open_len = open_len;
 	if (compact_len > 0.0f) d->compact_len = compact_len;

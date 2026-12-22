@@ -71,8 +71,15 @@ static void slider_range_example(PageBuild *b, XtkNodeRef parent, Model const *m
 	  }
 	);
 	xtk_slider_onrange(b->txn, xtk_ref_local(slider), page_post, page_bind(b, MSG_SLIDER_RANGE));
-	XtkLocalId output
-	  = page_output(b, demo.row, gallery_fmt(b->app, "%.0f - %.0f", m->slider_range_lo, m->slider_range_hi));
+	xtk_slider_onthumbstart(b->txn, xtk_ref_local(slider), page_post, page_bind(b, MSG_SLIDER_DRAG_START));
+	xtk_slider_onthumbend(b->txn, xtk_ref_local(slider), page_post, page_bind(b, MSG_SLIDER_DRAG_END));
+	XtkLocalId output = page_output(
+	  b, demo.row,
+	  gallery_fmt(
+		b->app, "%.0f - %.0f | drags: %d%s", m->slider_range_lo, m->slider_range_hi, m->slider_drags,
+		m->slider_dragging ? " (dragging)" : ""
+	  )
+	);
 	page_keepout(b, MSG_SLIDER_RANGE, output);
 }
 
@@ -104,6 +111,15 @@ bool page_slider_build(PageBuild *b) {
 	);
 	slider_vertical_example(b, parent, m);
 	slider_range_example(b, parent, m);
+	slider_example(
+	  b, parent, "A reversed Slider with a Header and no thumb tooltip.", MSG_SLIDER_REV, 0, 100, m->slider_rev,
+	  (XtkSliderProps) {
+		.set      = XTK_SLIDER_REVERSED_MASK | XTK_SLIDER_THUMBTIP_MASK | XTK_SLIDER_HEADER_MASK,
+		.reversed = true,
+		.thumbtip = false,
+		.header   = "Volume",
+	  }
+	);
 	return true;
 }
 
@@ -119,7 +135,11 @@ static void page_slider_sync(GalleryApp *g) {
 	slider_text(g, MSG_SLIDER_STEP, g->model.slider_step);
 	slider_text(g, MSG_SLIDER_TICK, g->model.slider_tick);
 	slider_text(g, MSG_SLIDER_VERT, g->model.slider_vert);
-	char const *range = gallery_fmt(g, "%.0f - %.0f", g->model.slider_range_lo, g->model.slider_range_hi);
+	slider_text(g, MSG_SLIDER_REV, g->model.slider_rev);
+	char const *range = gallery_fmt(
+	  g, "%.0f - %.0f | drags: %d%s", g->model.slider_range_lo, g->model.slider_range_hi, g->model.slider_drags,
+	  g->model.slider_dragging ? " (dragging)" : ""
+	);
 	xtk_text_settext(
 	  &g->scene, ( XtkCtrl ) g->live_output [MSG_SLIDER_RANGE], range, ( uint32_t ) strlen(range), (XtkChangeStamp) {0}
 	);

@@ -20,7 +20,7 @@ void       flux_scroll_measure(XentCtx const *ctx, XentNodeId node, FluxScrollSt
 void       flux_scroll_datadestroy(void *data);
 void       flux_scroll_wheelanimate(FluxScrollState *sd, FluxWindow *window, float x, float y);
 void       flux_scroll_request(FluxStore *store, XentNodeId node, float x, float y);
-bool       flux_scroll_sync(XentCtx *ctx, XentNodeId node, FluxNodeRec *nd);
+bool       flux_scroll_sync(XentCtx *ctx, FluxStore *store, XentNodeId node, FluxNodeRec *nd);
 void       flux_scroll_report(FluxStore *store, XentNodeId node);
 
 typedef struct FluxExpanderDesc {
@@ -67,6 +67,7 @@ void       flux_splitview_setopen(FluxStore *store, XentNodeId id, bool open);
 void       flux_splitview_configure(
   FluxStore *store, XentNodeId id, int display_mode, int placement, float open_len, float compact_len
 );
+void flux_splitview_setoverlay(FluxStore *store, XentNodeId id, uint32_t mode);
 
 typedef struct FluxRefreshContainerDesc {
 	XentCtx          *ctx;

@@ -70,6 +70,9 @@ typedef struct FluxThemeColors {
 	FluxColor          card_stroke_solid;
 	FluxColor          divider_stroke_default;
 	FluxColor          base_low;
+	FluxColor          base_high;
+	FluxColor          base_medium;
+	FluxColor          base_medium_low;
 	FluxColor          system_accent;
 	FluxColor          system_accent_light1;
 

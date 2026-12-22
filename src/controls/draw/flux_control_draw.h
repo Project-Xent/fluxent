@@ -149,6 +149,9 @@ XentDl *flux_cmdovfrow_record(
 XentDl *flux_groupheader_record(
   FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
 );
+XentDl *flux_treeitem_overlayrecord(
+  FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
+);
 XentDl *flux_treeitem_record(
   FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
 );
@@ -172,6 +175,9 @@ XentDl *flux_navitem_record(
   FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
 );
 XentDl *flux_splitpane_record(
+  FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
+);
+XentDl *flux_splitbody_overlayrecord(
   FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
 );
 XentDl *flux_titlebar_record(
@@ -253,6 +259,8 @@ XentDl *flux_flip_overlayrecord(
 #define FLUX_TAB_STRIP_TOP_PAD     8.0f
 #define FLUX_TAB_MIN_H             32.0f
 #define FLUX_TAB_STRIP_H           (FLUX_TAB_STRIP_TOP_PAD + FLUX_TAB_MIN_H)
+#define FLUX_TAB_STRIP_LEFT_MIN    2.0f
+#define FLUX_TAB_LIST_PAD          4.0f
 #define FLUX_TAB_MIN_W             100.0f
 #define FLUX_TAB_MAX_W             240.0f
 #define FLUX_TAB_CORNER            8.0f

@@ -36,6 +36,8 @@ extern FluxPropHandler const flux_props_expander [];
 extern FluxPropHandler const flux_props_infobar [];
 extern FluxPropHandler const flux_props_dialog [];
 extern FluxPropHandler const flux_props_teachtip [];
+extern FluxPropHandler const flux_props_tooltip [];
+extern FluxPropHandler const flux_props_flyout [];
 extern FluxPropHandler const flux_props_menufly [];
 extern FluxPropHandler const flux_props_menuitem [];
 extern FluxPropHandler const flux_props_nav [];

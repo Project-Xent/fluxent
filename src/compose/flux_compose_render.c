@@ -354,7 +354,7 @@ static void frame_paint(
 	int h = ( int ) ceilf(rect.h * scale);
 	if (w < 1 || h < 1 || !frame_ensure(r, w, h)) return;
 
-	flux_engine_collect(r->engine, ctx, root);
+	flux_engine_collect(r->engine, ctx, root, rc_tmpl->window_active);
 	uint64_t env_hash  = compose_env_hash(w, h, scale, rc_tmpl, clear);
 	FluxRect dirty_dip = {0};
 	bool     partial   = flux_engine_dirtyrect(r->engine, env_hash, rect.w, rect.h, false, &dirty_dip);

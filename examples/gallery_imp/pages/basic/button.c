@@ -110,6 +110,30 @@ bool page_button_build(PageBuild *b) {
 		button_add(b, row, "Share", "Share", XTK_BUTTON_STANDARD);
 		button_add(b, row, NULL, "Mail", XTK_BUTTON_STANDARD);
 	}
+	{
+		XtkNodeRef ex  = page_example(b, parent, "ClickMode Press / Hover.");
+		XtkNodeRef row = button_row(b, ex);
+		XtkLocalId bp  = xtk_button_create(
+		  b->txn, row,
+		  &(XtkButtonProps) {
+			.set       = XTK_BUTTON_TEXT_MASK | XTK_BUTTON_CLICKMODE_MASK | XTK_BUTTON_ENABLED_MASK,
+			.text      = "Press mode",
+			.clickmode = XTK_CLICK_PRESS,
+			.enabled   = true,
+		  }
+		);
+		xtk_button_oninvoke(b->txn, xtk_ref_local(bp), page_post, page_bind(b, MSG_CLICK));
+		XtkLocalId bh = xtk_button_create(
+		  b->txn, row,
+		  &(XtkButtonProps) {
+			.set       = XTK_BUTTON_TEXT_MASK | XTK_BUTTON_CLICKMODE_MASK | XTK_BUTTON_ENABLED_MASK,
+			.text      = "Hover mode",
+			.clickmode = XTK_CLICK_HOVER,
+			.enabled   = true,
+		  }
+		);
+		xtk_button_oninvoke(b->txn, xtk_ref_local(bh), page_post, page_bind(b, MSG_CLICK));
+	}
 	return true;
 }
 

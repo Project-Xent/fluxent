@@ -186,6 +186,24 @@ static bool tab_rec_header(
 	return ok;
 }
 
+static bool tab_rec_focus_frame(XentDlBuilder *b, FluxRect const *r, float radius, FluxColor color, float thick) {
+	FluxRect ext  = {r->x, r->y, r->w, r->h + radius + thick};
+	FluxRect base = {r->x, r->y + r->h - thick, r->w, thick};
+	if (!xent_dl_pushcliprect(b, flux_rec_xrect(r))) return false;
+	bool ok
+	  = flux_rec_strokerounded(b, &ext, radius - thick * 0.5f, color, thick) && flux_rec_fillrect(b, &base, color);
+	return xent_dl_popclip(b) && ok;
+}
+
+static bool tab_rec_header_focus(XentDlBuilder *b, FluxThemeColors const *t, FluxRect const *box, bool selected) {
+	FluxRect outer = *box;
+	if (selected) outer = (FluxRect) {box->x - 1.0f, box->y, box->w + 2.0f, box->h - 1.0f};
+	float    pad   = FLUX_FOCUS_OUTER_THICK;
+	FluxRect inner = {outer.x + pad, outer.y + pad, outer.w - pad * 2.0f, outer.h - pad * 2.0f};
+	return tab_rec_focus_frame(b, &outer, FLUX_TAB_CORNER, t->focus_stroke_outer, FLUX_FOCUS_OUTER_THICK)
+	    && tab_rec_focus_frame(b, &inner, FLUX_TAB_CORNER - pad, t->focus_stroke_inner, FLUX_FOCUS_INNER_THICK);
+}
+
 bool flux_rec_tabitem(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds,
   FluxControlState const *state
@@ -194,7 +212,7 @@ bool flux_rec_tabitem(
 	FluxThemeColors const *t      = flux_rec_theme(rc);
 	bool                   header = snap->u.tab.tab_kind == FLUX_TAB_KIND_TAB;
 	bool ok = header ? tab_rec_header(b, rc, snap, bounds, state) : tab_rec_aux(b, bounds, state, t, &snap->u.tab);
-	if (ok && state->focused && state->enabled)
-		ok = flux_rec_focusrect(b, t, bounds, header ? FLUX_TAB_CORNER : FLUX_CORNER_RADIUS);
-	return ok;
+	if (!ok || !state->focused || !state->enabled) return ok;
+	if (header) return tab_rec_header_focus(b, t, bounds, snap->u.tab.is_checked);
+	return flux_rec_focusrect(b, t, bounds, FLUX_CORNER_RADIUS);
 }

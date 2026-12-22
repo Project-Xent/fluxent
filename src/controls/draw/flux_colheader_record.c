@@ -26,10 +26,7 @@ static FluxColor col_alpha(FluxColor c, float k) {
 	return c;
 }
 
-static FluxRect col_button(FluxRect const *cell) {
-	return (FluxRect) {
-	  cell->x - FLUX_COL_CELL_OVERLAP, cell->y, cell->w - FLUX_COL_SPLITTER_W + 2.0f * FLUX_COL_CELL_OVERLAP, cell->h};
-}
+static FluxRect col_button(FluxRect const *cell) { return *cell; }
 
 static FluxRect col_splitter(FluxRect const *cell) {
 	return (FluxRect) {cell->x + cell->w - FLUX_COL_SPLITTER_W, cell->y, FLUX_COL_SPLITTER_W, cell->h};
@@ -42,11 +39,20 @@ static FluxColor col_fill(ColDraw const *c) {
 	return (FluxColor) {0};
 }
 
+static FluxRect col_label_area(FluxColItemSnap const *col, FluxRect const *button) {
+	float pad_l = col->pad.left;
+	float pad_r = col->pad.right;
+	float pad_t = col->pad.top;
+	float pad_b = col->pad.bottom;
+	float icon  = col->sort ? FLUX_COL_SORT_SIZE + 4.0f : 0.0f;
+	float x0    = button->x + pad_l + (col->align == XTK_TEXT_RIGHT ? icon : 0.0f);
+	float x1    = button->x + button->w - pad_r - (col->align == XTK_TEXT_RIGHT ? 0.0f : icon);
+	return (FluxRect) {x0, button->y + pad_t, fmaxf(0.0f, x1 - x0), fmaxf(0.0f, button->h - pad_t - pad_b)};
+}
+
 static bool col_label(XentDlBuilder *b, ColDraw const *c, FluxRect const *button) {
-	float    icon = c->col->sort ? FLUX_COL_SORT_SIZE : 0.0f;
-	FluxRect area = {
-	  button->x + FLUX_COL_PAD_LEFT, button->y + FLUX_COL_PAD_TOP,
-	  fmaxf(0.0f, button->w - 2.0f * FLUX_COL_PAD_LEFT - icon), button->h - FLUX_COL_PAD_TOP};
+	if (c->col->has_content) return true;
+	FluxRect      area  = col_label_area(c->col, button);
 	XentTextStyle style = {
 	  .font_size   = FLUX_COL_TEXT_SIZE,
 	  .font_weight = 600u,
@@ -58,16 +64,27 @@ static bool col_label(XentDlBuilder *b, ColDraw const *c, FluxRect const *button
 	return !c->col->label || flux_rec_textex(b, &area, c->col->label, &style, c->t->text_tertiary);
 }
 
+static FluxRect col_sort_box(FluxColItemSnap const *col, FluxRect const *button) {
+	if (col->has_content) {
+		float sx = col->align == XTK_TEXT_RIGHT ? button->x + col->pad.left
+		                                        : button->x + (button->w - FLUX_COL_SORT_SIZE) * 0.5f;
+		return (FluxRect) {sx, button->y + 6.0f, FLUX_COL_SORT_SIZE, FLUX_COL_SORT_SIZE};
+	}
+	float sx = col->align == XTK_TEXT_RIGHT ? button->x + col->pad.left
+	                                        : button->x + button->w - col->pad.right - FLUX_COL_SORT_SIZE;
+	float cy = button->y + col->pad.top + (button->h - col->pad.top - col->pad.bottom) * 0.5f;
+	return (FluxRect) {sx, cy - FLUX_COL_SORT_SIZE * 0.5f, FLUX_COL_SORT_SIZE, FLUX_COL_SORT_SIZE};
+}
+
 static bool col_sort_icon(XentDlBuilder *b, ColDraw const *c, FluxRect const *button) {
 	if (!c->col->sort) return true;
-	float    right = button->x + button->w - FLUX_COL_PAD_LEFT;
-	float    cy    = button->y + FLUX_COL_PAD_TOP + (button->h - FLUX_COL_PAD_TOP) * 0.5f;
-	FluxRect box = {right - FLUX_COL_SORT_SIZE, cy - FLUX_COL_SORT_SIZE * 0.5f, FLUX_COL_SORT_SIZE, FLUX_COL_SORT_SIZE};
-	float    cx  = box.x + box.w * 0.5f;
-	float    rad = c->angle * 3.14159265f / 180.0f;
-	float    cs  = cosf(rad);
-	float    sn  = sinf(rad);
-	XentAffine2 m = {cs, -sn, cx - cs * cx + sn * cy, sn, cs, cy - sn * cx - cs * cy};
+	FluxRect    box = col_sort_box(c->col, button);
+	float       cx  = box.x + box.w * 0.5f;
+	float       cy  = box.y + box.h * 0.5f;
+	float       rad = c->angle * 3.14159265f / 180.0f;
+	float       cs  = cosf(rad);
+	float       sn  = sinf(rad);
+	XentAffine2 m   = {cs, -sn, cx - cs * cx + sn * cy, sn, cs, cy - sn * cx - cs * cy};
 	return xent_dl_pushtransform(b, m)
 	    && flux_rec_glyphwc(b, &box, COL_SORT_GLYPH, FLUX_COL_SORT_SIZE, c->t->text_tertiary)
 	    && xent_dl_poptransform(b);
@@ -81,9 +98,8 @@ static bool col_body(XentDlBuilder *b, ColDraw const *c, FluxRect const *button)
 
 static bool col_divider(XentDlBuilder *b, FluxRenderCtx const *rc, ColDraw const *c) {
 	if (!c->col->resizable) return true;
-	FluxRect  s     = col_splitter(&c->cell);
 	FluxColor color = col_alpha(c->t->ctrl_stroke_default, FLUX_COL_SPLIT_OPACITY);
-	return flux_rec_strokevs(b, rc, s.x + s.w * 0.5f, s.y, s.y + s.h, 1.0f, color);
+	return flux_rec_strokevs(b, rc, c->cell.x + c->cell.w - 0.5f, c->cell.y, c->cell.y + c->cell.h, 1.0f, color);
 }
 
 static bool col_focus(XentDlBuilder *b, ColDraw const *c, FluxControlState const *state) {

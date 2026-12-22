@@ -31,8 +31,10 @@ typedef void       (*FluxTouchFn)(FluxTouch *touch, XentNodeId node);
 
 enum
 {
+	/** Runs the deferred hook after the frame is drawn; NOTIFY runs it after layout, before drawing. */
 	FLUX_FRAME_DEFER  = 1u << 0,
 	FLUX_FRAME_REDRAW = 1u << 1,
+	FLUX_FRAME_NOTIFY = 1u << 2,
 };
 
 typedef struct FluxPropHandler {
@@ -57,6 +59,7 @@ typedef struct FluxTreeHooks {
 typedef struct FluxInputHooks {
 	bool       (*wheel)(FluxStore *store, XentNodeId node, float delta, float *remaining);
 	bool       (*scroll_wheel)(FluxStore *store, XentNodeId node, float steps);
+	bool       (*accelerator)(FluxStore *store, XentNodeId node, FluxKey key);
 	bool       (*pull)(FluxStore *store, XentNodeId node, float x, float y, float max_x, float max_y);
 	FluxNodeFn release;
 	FluxNodeFn cancel;

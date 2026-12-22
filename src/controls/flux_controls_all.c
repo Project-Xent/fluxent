@@ -85,6 +85,7 @@ void flux_controls_all(void) {
 	  &flux_ctrl_appbarbutton,
 	  &flux_ctrl_appbartoggle,
 	  &flux_ctrl_appbarsep,
+	  &flux_ctrl_appbarelement,
 	  &flux_ctrl_cmdmore,
 	  &flux_ctrl_colbutton,
 	  &flux_ctrl_groupheader,

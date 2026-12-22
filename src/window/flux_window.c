@@ -810,8 +810,7 @@ static void window_set_max_pressed(FluxWindow *win, bool pressed) {
 
 static void window_dismiss_popups(WindowMessage const *m) {
 	if (m->win->on_key_cancel) m->win->on_key_cancel(m->win->key_ctx);
-	flux_menu_dismissall(m->win->active_menu);
-	flux_popup_dismissowner(m->hwnd);
+	if (!m->win->active_menu || flux_menu_dismissall(m->win->active_menu)) flux_popup_dismissowner(m->hwnd);
 }
 
 static bool window_handle_popup_lifecycle(WindowMessage const *m) {
@@ -970,11 +969,18 @@ static bool window_handle_system_menu(WindowMessage const *m, LRESULT *result) {
 	return true;
 }
 
+static bool window_cursor_over_client(HWND hwnd) {
+	POINT pt = {0};
+	if (!GetCursorPos(&pt) || WindowFromPoint(pt) != hwnd) return false;
+	return SendMessageW(hwnd, WM_NCHITTEST, 0, MAKELPARAM(pt.x, pt.y)) == HTCLIENT;
+}
+
 static void window_forward_nc_hover(WindowMessage const *m) {
 	if (!m->win->title_bar_extended) return;
 	if (m->msg != WM_NCMOUSEMOVE && m->msg != WM_NCMOUSELEAVE) return;
 	bool over_max = m->msg == WM_NCMOUSEMOVE && m->wp == HTMAXBUTTON && !m->win->title_bar_native_buttons;
 	if (!over_max) window_set_max_pressed(m->win, false);
+	if (m->msg == WM_NCMOUSELEAVE && window_cursor_over_client(m->hwnd)) return;
 	FluxPointerEvent ev = {.kind = FLUX_POINTER_MOVE, .device = FLUX_POINTER_MOUSE, .x = -1.0f, .y = -1.0f};
 	if (over_max) window_client_point_from_lparam(m->hwnd, m->lp, m->win, &ev.x, &ev.y);
 	window_emit_pointer(m->win, &ev);
@@ -1031,6 +1037,10 @@ static bool window_is_key_down(UINT msg) { return msg == WM_KEYDOWN || msg == WM
 
 static bool window_is_key_up(UINT msg) { return msg == WM_KEYUP || msg == WM_SYSKEYUP; }
 
+static bool window_is_context_key(WPARAM vk) {
+	return vk == VK_APPS || (vk == VK_F10 && (GetKeyState(VK_SHIFT) & 0x8000) != 0);
+}
+
 static bool window_handle_text_input(WindowMessage const *m, LRESULT *result) {
 	if (window_is_key_down(m->msg)) {
 		*result = window_on_key_message(m->win, m->wp, true, (m->lp & (1l << 30)) != 0);
@@ -1040,6 +1050,7 @@ static bool window_handle_text_input(WindowMessage const *m, LRESULT *result) {
 	}
 	if (window_is_key_up(m->msg)) {
 		*result = window_on_key_message(m->win, m->wp, false, false);
+		if (window_is_context_key(m->wp)) window_on_context_menu(m->win, m->hwnd, MAKELPARAM(0xffff, 0xffff));
 		return true;
 	}
 	if (m->msg == WM_CHAR) {

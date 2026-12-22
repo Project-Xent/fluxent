@@ -1,6 +1,13 @@
 #include "app.h"
 
-bool page_tooltip_build(PageBuild *b) {
+static char const *tooltip_evts_text(GalleryApp *g) {
+	return gallery_fmt(g, "Opened/Closed events: %d", g->model.tooltip_evts);
+}
+
+static void tooltip_sync(GalleryApp *g) { gallery_settext(g, g->live_output [MSG_TOOLTIP_EVT], tooltip_evts_text(g)); }
+
+bool        page_tooltip_build(PageBuild *b) {
+	page_sync(b, tooltip_sync);
 	XtkNodeRef parent = xtk_ref_local(b->content);
 	page_header(
 	  b, parent, "ToolTip", "Attach a tooltip to any element with xtk_tooltip; it shows after a short hover."
@@ -58,5 +65,40 @@ bool page_tooltip_build(PageBuild *b) {
 		.aname_len = 4,
 	  }
 	);
+	{
+		PageDemo demo = page_demo(
+		  b,
+		  page_example(b, parent, "ToolTip with custom Placement, Offset, PlacementTarget, and Opened/Closed events.")
+		);
+		XtkLocalId btn = ui_button(b->txn, demo.items, "Hover (points to target)", NULL, XTK_BUTTON_STANDARD);
+		XtkLocalId tip = xtk_tooltip_create(
+		  b->txn, xtk_ref_local(btn),
+		  &(XtkOverlayProps) {
+			.set       = XTK_OVERLAY_TEXT_MASK
+		               | XTK_OVERLAY_PLACEMENT_MASK
+		               | XTK_OVERLAY_OFFSETX_MASK
+		               | XTK_OVERLAY_OFFSETY_MASK
+		               | XTK_OVERLAY_TARGETID_MASK,
+			.text      = "Below the pointer, or below [Anchor] on keyboard focus",
+			.placement = XTK_FLYOUT_PLACE_BOTTOM,
+			.offsetx   = 12.0f,
+			.offsety   = 6.0f,
+			.targetid  = "tip-anchor",
+		  }
+		);
+		xtk_tooltip_onopened(b->txn, xtk_ref_local(tip), page_post, page_bind(b, MSG_TOOLTIP_EVT));
+		xtk_tooltip_onclosed(b->txn, xtk_ref_local(tip), page_post, page_bind(b, MSG_TOOLTIP_EVT));
+		xtk_text_create(
+		  b->txn, demo.items,
+		  &(XtkTextProps) {
+			.set        = XTK_TEXT_TEXT_MASK | XTK_TEXT_FONTWEIGHT_MASK | XTK_TEXT_AID_MASK,
+			.text       = "[Anchor]",
+			.fontweight = FLUX_FONT_SEMI_BOLD,
+			.aid        = "tip-anchor",
+			.aid_len    = 10,
+		  }
+		);
+		page_keepout(b, MSG_TOOLTIP_EVT, page_output(b, demo.row, tooltip_evts_text(b->app)));
+	}
 	return true;
 }

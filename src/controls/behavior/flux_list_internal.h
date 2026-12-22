@@ -31,13 +31,16 @@ float              flux_list_extent(FluxListViewState const *ld);
 void               flux_list_flowseed(FluxListViewState *ld, int first, int last);
 bool               flux_list_flowsync(FluxListViewState *ld);
 
-void               flux_ranges_clear(FluxListViewState *ld);
-bool               flux_ranges_contains(FluxListViewState const *ld, int index);
-void               flux_ranges_add(FluxListViewState *ld, int first, int last);
-void               flux_ranges_remove(FluxListViewState *ld, int index);
-void               flux_ranges_cut(FluxListViewState *ld, int lo, int hi);
-void               flux_ranges_xor(FluxListViewState *ld, int lo, int hi);
-bool               flux_list_setselranges(FluxStore *store, XentNodeId list, void const *data, uint32_t len);
+XentNodeId flux_list_tabwithin(XentCtx const *ctx, XentNodeId host, XentNodeId header, XentNodeId from, XentNodeId to);
+void       flux_list_bindtab(FluxListViewState *ld);
+
+void       flux_ranges_clear(FluxListViewState *ld);
+bool       flux_ranges_contains(FluxListViewState const *ld, int index);
+void       flux_ranges_add(FluxListViewState *ld, int first, int last);
+void       flux_ranges_remove(FluxListViewState *ld, int index);
+void       flux_ranges_cut(FluxListViewState *ld, int lo, int hi);
+void       flux_ranges_xor(FluxListViewState *ld, int lo, int hi);
+bool       flux_list_setselranges(FluxStore *store, XentNodeId list, void const *data, uint32_t len);
 XtkSelRange const *flux_list_selranges(FluxStore *store, XentNodeId list, uint32_t *out_count);
 
 bool               flux_list_grouped(FluxListViewState const *ld);

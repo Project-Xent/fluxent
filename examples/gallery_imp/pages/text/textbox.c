@@ -110,6 +110,42 @@ bool        page_textbox_build(PageBuild *b) {
 		);
 		page_output(b, demo.row, "Scrollable read-only log");
 	}
+	{
+		XtkNodeRef ex   = page_example(b, parent, "Controlled selection and paste notification.");
+		PageDemo   demo = page_demo(b, ex);
+		XtkLocalId selb = xtk_textbox_create(
+		  b->txn, demo.items,
+		  &(XtkTextBoxProps) {
+			.set         = XTK_TEXTBOX_W_MASK
+		                 | XTK_TEXTBOX_TEXT_MASK
+		                 | XTK_TEXTBOX_ENABLED_MASK
+		                 | XTK_TEXTBOX_PLACEHOLDER_MASK
+		                 | XTK_TEXTBOX_SELSTART_MASK
+		                 | XTK_TEXTBOX_SELLENGTH_MASK,
+			.w           = 340.0f,
+			.text        = m->tb_sel_text,
+			.enabled     = true,
+			.placeholder = "Select or paste here",
+			.selstart    = m->tb_sel_start,
+			.sellength   = m->tb_sel_len,
+		  }
+		);
+		xtk_textbox_onchange(b->txn, xtk_ref_local(selb), page_post, page_bind(b, MSG_TB_SEL_TEXT));
+		xtk_textbox_onselection(b->txn, xtk_ref_local(selb), page_post, page_bind(b, MSG_TB_SEL_CHANGE));
+		xtk_textbox_onpaste(b->txn, xtk_ref_local(selb), page_post, page_bind(b, MSG_TB_PASTE));
+		page_keep(b, MSG_TB_SEL_TEXT, selb);
+		XtkLocalId btn = xtk_button_create(
+		  b->txn, demo.items,
+		  &(XtkButtonProps) {
+			.set = XTK_BUTTON_TEXT_MASK | XTK_BUTTON_ENABLED_MASK, .text = "Select first 5", .enabled = true}
+		);
+		xtk_button_oninvoke(b->txn, xtk_ref_local(btn), page_post, page_bind(b, MSG_TB_SEL_FIVE));
+		XtkLocalId output = page_output(
+		  b, demo.row,
+		  gallery_fmt(b->app, "Selection: %d, %d | Pastes: %d", m->tb_sel_start, m->tb_sel_len, m->tb_paste_count)
+		);
+		page_keepout(b, MSG_TB_SEL_CHANGE, output);
+	}
 	return true;
 }
 
@@ -131,4 +167,20 @@ static void page_textbox_sync(GalleryApp *g) {
 	xtk_text_settext(
 	  &g->scene, ( XtkCtrl ) g->live_output [MSG_NOTES], notes, ( uint32_t ) strlen(notes), (XtkChangeStamp) {0}
 	);
+	char const *sel = gallery_fmt(
+	  g, "Selection: %d, %d | Pastes: %d", g->model.tb_sel_start, g->model.tb_sel_len, g->model.tb_paste_count
+	);
+	xtk_text_settext(
+	  &g->scene, ( XtkCtrl ) g->live_output [MSG_TB_SEL_CHANGE], sel, ( uint32_t ) strlen(sel), (XtkChangeStamp) {0}
+	);
+	static int seen_push;
+	if (seen_push != g->model.tb_sel_push) {
+		seen_push = g->model.tb_sel_push;
+		xtk_textbox_setselstart(
+		  &g->scene, ( XtkCtrl ) g->live_control [MSG_TB_SEL_TEXT], g->model.tb_sel_start, (XtkChangeStamp) {0}
+		);
+		xtk_textbox_setsellength(
+		  &g->scene, ( XtkCtrl ) g->live_control [MSG_TB_SEL_TEXT], g->model.tb_sel_len, (XtkChangeStamp) {0}
+		);
+	}
 }

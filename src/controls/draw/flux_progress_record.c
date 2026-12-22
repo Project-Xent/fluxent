@@ -328,16 +328,24 @@ badge_icon(XentDlBuilder *b, FluxRect const *bounds, char const *icon_name, Flux
 	return flux_rec_glyphwc(b, &ir, icon, 10.0f, text);
 }
 
-bool flux_rec_badge(XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds) {
-	FluxThemeColors const *t      = flux_rec_theme(rc);
-	FluxColor              accent = t->contrast.active ? t->contrast.highlight : t->accent_default;
-	FluxColor              text   = t->contrast.active ? t->contrast.highlight_text : t->text_on_accent_primary;
+bool flux_rec_badgeat(
+  XentDlBuilder *b, FluxThemeColors const *t, FluxRect const *bounds, uint8_t mode, int32_t value, char const *icon_name
+) {
+	FluxColor accent = t->contrast.active ? t->contrast.highlight : t->accent_default;
+	FluxColor text   = t->contrast.active ? t->contrast.highlight_text : t->text_on_accent_primary;
 
-	switch (snap->u.info_badge.mode) {
+	switch (mode) {
 	case FLUX_BADGE_DOT :
 		return flux_rec_fillcircle(b, bounds->x + bounds->w * 0.5f, bounds->y + bounds->h * 0.5f, 8.0f, accent);
-	case FLUX_BADGE_NUMBER : return badge_number(b, bounds, snap->u.info_badge.value, accent, text);
-	case FLUX_BADGE_ICON   : return badge_icon(b, bounds, snap->u.info_badge.icon_name, accent, text);
+	case FLUX_BADGE_NUMBER : return badge_number(b, bounds, value, accent, text);
+	case FLUX_BADGE_ICON   : return badge_icon(b, bounds, icon_name, accent, text);
 	default                : return true;
 	}
+}
+
+bool flux_rec_badge(XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds) {
+	return flux_rec_badgeat(
+	  b, flux_rec_theme(rc), bounds, ( uint8_t ) snap->u.info_badge.mode, snap->u.info_badge.value,
+	  snap->u.info_badge.icon_name
+	);
 }

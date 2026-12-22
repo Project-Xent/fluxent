@@ -1,5 +1,6 @@
 #include "flux_control_cursor.h"
 #include "controls/behavior/flux_colheader.h"
+#include "controls/factory/flux_init_textbox.h"
 #include "store/flux_node_rec.h"
 
 #include "controls/textbox/tb_metrics.h"
@@ -26,10 +27,7 @@ static int text_input_cursor(XentCtx *ctx, FluxStore *store, XentNodeId node) {
 
 static int password_cursor(XentCtx *ctx, FluxStore *store, XentNodeId node) {
 	FluxNodeRec *nd = flux_store_find(store, node);
-	if (!nd || !nd->state.focused) return FLUX_CURSOR_IBEAM;
-
-	FluxPasswordBoxState *pd = ( FluxPasswordBoxState * ) nd->component_data;
-	if (!pd || !pd->content || !pd->content [0]) return FLUX_CURSOR_IBEAM;
+	if (!flux_password_canpeek(ctx, store, node)) return FLUX_CURSOR_IBEAM;
 
 	XentRect rect = {0};
 	xent_layout_rect(ctx, node, &rect);

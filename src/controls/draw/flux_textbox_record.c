@@ -127,36 +127,62 @@ static FluxTextStyle tb_hit_style(FluxRenderSnap const *snap) {
 	hit.locale      = snap->locale;
 	hit.font_size   = snap->font_size > 0.0f ? snap->font_size : FLUX_FONT_SIZE_DEFAULT;
 	hit.vert_align  = FLUX_TEXT_TOP;
+	hit.text_align  = ( FluxTextAlign ) snap->u.textbox.edit.text_align;
 	hit.word_wrap   = snap->u.textbox.edit.multiline;
 	hit.rtl         = snap->rtl;
 	return hit;
 }
 
-static bool
-tb_elevation_border(XentDlBuilder *b, FluxRenderCtx const *rc, FluxRect const *bounds, float radius, bool focused) {
-	FluxThemeColors const *t  = flux_rec_theme(rc);
-	float                  y0 = bounds->y + bounds->h;
-	float                  y1 = bounds->y + bounds->h - 2.0f;
-	if (focused) {
-		XentLinearGrad grad = {
-		  0.0f, y0, 0.0f, y1, 1.0f, 1.0f, flux_rec_xcolor(t->accent_default), flux_rec_xcolor(t->ctrl_stroke_default)};
-		return xent_dl_strokerrectgrad(b, flux_rec_xrect(bounds), radius, 1.0f, &grad);
-	}
-	XentLinearGrad grad = {
+static bool tb_elevation_border(XentDlBuilder *b, FluxRenderCtx const *rc, FluxRect const *bounds, float radius) {
+	FluxThemeColors const *t        = flux_rec_theme(rc);
+	float                  y0       = bounds->y + bounds->h;
+	float                  y1       = bounds->y + bounds->h - 2.0f;
+	FluxRect               centre   = {bounds->x + 0.5f, bounds->y + 0.5f, bounds->w - 1.0f, bounds->h - 1.0f};
+	float                  centre_r = radius > 0.5f ? radius - 0.5f : 0.0f;
+	XentLinearGrad         grad     = {
 	  0.0f, y0, 0.0f, y1, 0.5f, 1.0f, flux_rec_xcolor(t->ctrl_strong_stroke_default),
 	  flux_rec_xcolor(t->ctrl_stroke_default)};
-	return xent_dl_strokerrectgrad(b, flux_rec_xrect(bounds), radius, 1.0f, &grad);
+	return xent_dl_strokerrectgrad(b, flux_rec_xrect(&centre), centre_r, 1.0f, &grad);
 }
 
-static bool tb_focus_accent(XentDlBuilder *b, FluxRenderCtx const *rc, FluxRect const *bounds, float radius) {
-	FluxThemeColors const *t = flux_rec_theme(rc);
-	if (!xent_dl_pushcliprrect(b, flux_rec_xrect(bounds), radius)) return false;
-	float line_y = bounds->y + bounds->h - 1.0f;
-	bool  ok     = xent_dl_strokeline(
-	  b, bounds->x, line_y, bounds->x + bounds->w, line_y, flux_rec_xcolor(t->accent_default), 2.0f,
-	  XENT_STROKE_CAP_FLAT
-	);
-	return xent_dl_popclip(b) && ok;
+static float tb_clamp0(float v) { return v > 0.0f ? v : 0.0f; }
+
+static void  tb_path_shape(XentDlBuilder *b, FluxRect const *r, float top, float bx, float by) {
+	float x0 = r->x, y0 = r->y, x1 = r->x + r->w, y1 = r->y + r->h;
+	xent_dl_pathmove(b, x0 + top, y0);
+	xent_dl_pathline(b, x1 - top, y0);
+	xent_dl_patharc(b, top, top, 0.0f, false, true, x1, y0 + top);
+	xent_dl_pathline(b, x1, y1 - by);
+	xent_dl_patharc(b, bx, by, 0.0f, false, true, x1 - bx, y1);
+	xent_dl_pathline(b, x0 + bx, y1);
+	xent_dl_patharc(b, bx, by, 0.0f, false, true, x0, y1 - by);
+	xent_dl_pathline(b, x0, y0 + top);
+	xent_dl_patharc(b, top, top, 0.0f, false, true, x0 + top, y0);
+	xent_dl_pathclose(b);
+}
+
+static FluxRect tb_focused_inner(FluxRect const *bounds) {
+	return (FluxRect) {bounds->x + 1.0f, bounds->y + 1.0f, tb_clamp0(bounds->w - 2.0f), tb_clamp0(bounds->h - 3.0f)};
+}
+
+static bool tb_focus_surface(XentDlBuilder *b, FluxRect const *bounds, float radius, FluxColor fill) {
+	if (flux_color_af(fill) <= 0.0f) return true;
+	FluxRect inner = tb_focused_inner(bounds);
+	uint32_t path  = xent_dl_pathbegin(b);
+	tb_path_shape(b, &inner, tb_clamp0(radius - 1.0f), tb_clamp0(radius - 1.0f), tb_clamp0(radius - 2.0f));
+	return xent_dl_fillpath(b, path, XENT_FILL_EVENODD, flux_rec_xcolor(fill));
+}
+
+static bool tb_focus_ring(XentDlBuilder *b, FluxThemeColors const *t, FluxRect const *bounds, float radius) {
+	FluxRect inner = tb_focused_inner(bounds);
+	uint32_t path  = xent_dl_pathbegin(b);
+	tb_path_shape(b, bounds, radius, radius, radius);
+	tb_path_shape(b, &inner, tb_clamp0(radius - 1.0f), tb_clamp0(radius - 1.0f), tb_clamp0(radius - 2.0f));
+	float          y0   = bounds->y + bounds->h;
+	XentLinearGrad grad = {
+	  0.0f, y0, 0.0f, y0 - 2.0f, 1.0f, 1.0f, flux_rec_xcolor(t->accent_default),
+	  flux_rec_xcolor(t->ctrl_stroke_default)};
+	return xent_dl_fillpathgrad(b, path, XENT_FILL_EVENODD, &grad);
 }
 
 static FluxColor tb_contrast_border(FluxContrastColors const *p, FluxControlState const *state) {
@@ -173,9 +199,8 @@ static bool tb_draw_frame(
 		return flux_rec_strokerounded(b, bounds, radius, tb_contrast_border(&t->contrast, state), width);
 	}
 	if (!state->enabled) return flux_rec_strokerounded(b, bounds, radius, t->ctrl_stroke_default, 1.0f);
-	bool ok = tb_elevation_border(b, rc, bounds, radius, state->focused);
-	if (ok && state->focused) ok = tb_focus_accent(b, rc, bounds, radius);
-	return ok;
+	if (state->focused) return tb_focus_ring(b, t, bounds, radius);
+	return tb_elevation_border(b, rc, bounds, radius);
 }
 
 static void
@@ -317,7 +342,7 @@ static XentTextStyle tb_content_style(FluxRenderSnap const *snap) {
 	return (XentTextStyle) {
 	  .font_size   = size,
 	  .font_weight = 400u,
-	  .h_align     = 0u,
+	  .h_align     = snap->u.textbox.edit.text_align,
 	  .v_align     = 0u,
 	  .flags       = multiline ? XENT_DL_TEXT_WRAP : 0u,
 	  .font_family = snap->u.textbox.font_family,
@@ -402,10 +427,16 @@ static bool tb_draw_caret(
 	return flux_rec_fillrect(b, &caret_r, t->text_primary);
 }
 
-static FluxColor tb_text_foreground(FluxThemeColors const *t, FluxRenderSnap const *snap, bool enabled) {
+static FluxColor tb_content_disabled(FluxRenderCtx const *rc) {
+	return rc && rc->is_dark ? flux_color_rgba(0xfe, 0xfe, 0xfe, 0x5d) : flux_color_rgba(0x01, 0x01, 0x01, 0x5c);
+}
+
+static FluxColor
+tb_text_foreground(FluxRenderCtx const *rc, FluxThemeColors const *t, FluxRenderSnap const *snap, bool enabled) {
 	if (t->contrast.active) return enabled ? t->contrast.window_text : t->contrast.gray_text;
+	if (!enabled) return tb_content_disabled(rc);
 	if (flux_color_af(snap->u.textbox.text_color) > 0.0f) return snap->u.textbox.text_color;
-	return enabled ? t->text_primary : t->text_disabled;
+	return t->text_primary;
 }
 
 static bool tb_draw_edit_text(
@@ -413,7 +444,7 @@ static bool tb_draw_edit_text(
   FluxControlState const *state
 ) {
 	FluxThemeColors const *t  = flux_rec_theme(rc);
-	FluxColor              fg = tb_text_foreground(t, snap, state->enabled);
+	FluxColor              fg = tb_text_foreground(rc, t, snap, state->enabled);
 	if (!t->contrast.active && !tb_draw_selection(b, rc, snap, draw, state)) return false;
 	if (!flux_rec_textex(b, &draw->bounds, draw->content->content, &draw->style, fg)) return false;
 	if (t->contrast.active && !tb_draw_selection(b, rc, snap, draw, state)) return false;
@@ -455,13 +486,24 @@ static bool tb_draw_content(
 	return xent_dl_popclip(b) && ok;
 }
 
-static FluxColor
-tb_draw_fill(FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxControlState const *state, bool hovered) {
-	FluxThemeColors const *t = flux_rec_theme(rc);
-	( void ) flux_rec_animstate(rc, snap, state, false);
-	FluxColor fill
+static bool tb_draw_chrome(
+  XentDlBuilder *b, FluxRenderCtx const *rc, FluxRect const *bounds, FluxControlState const *state, float radius,
+  bool hovered
+) {
+	FluxThemeColors const *t       = flux_rec_theme(rc);
+	bool                   focused = state->enabled && state->focused;
+	float                  side    = t->contrast.active && focused ? 2.0f : 1.0f;
+	float                  bottom  = focused ? 2.0f : 1.0f;
+	FluxColor              fill
 	  = t->contrast.active ? t->contrast.window : flux_input_fillcolor(t, state->enabled, state->focused, hovered);
-	return flux_rec_tweenfill(rc, snap, fill);
+	FluxRect surface = {
+	  bounds->x + side, bounds->y + side, flux_maxf(0.0f, bounds->w - side * 2.0f),
+	  flux_maxf(0.0f, bounds->h - side - bottom)};
+	bool ring = focused && !t->contrast.active;
+	bool ok   = ring ? tb_focus_surface(b, bounds, radius, fill)
+	                 : flux_rec_fillsink(b, rc, &surface, flux_maxf(0.0f, radius - side), fill);
+	if (!ok) return false;
+	return tb_draw_frame(b, rc, bounds, state, radius);
 }
 
 static FluxColor tb_helper_foreground(FluxThemeColors const *t, bool hovered, bool pressed) {
@@ -475,8 +517,15 @@ static bool tb_draw_helper_fill(
   XentDlBuilder *b, FluxRect const *btn, float radius, FluxThemeColors const *t, bool hovered, bool pressed
 ) {
 	if (t->contrast.active) return !pressed || flux_rec_fillrounded(b, btn, radius, t->contrast.highlight);
-	if (pressed) return flux_rec_fillrounded(b, btn, radius, t->ctrl_alt_fill_tertiary);
-	return !hovered || flux_rec_fillrounded(b, btn, radius, t->ctrl_alt_fill_secondary);
+	if (pressed) return flux_rec_fillrounded(b, btn, radius, t->subtle_fill_tertiary);
+	return !hovered || flux_rec_fillrounded(b, btn, radius, t->subtle_fill_secondary);
+}
+
+static bool tb_draw_helper_button(
+  XentDlBuilder *b, FluxRect const *btn, float radius, FluxThemeColors const *t, bool hovered, bool pressed
+) {
+	FluxRect inner = {btn->x + 1.0f, btn->y + 1.0f, flux_maxf(0.0f, btn->w - 2.0f), flux_maxf(0.0f, btn->h - 2.0f)};
+	return tb_draw_helper_fill(b, &inner, flux_maxf(0.0f, radius - 1.0f), t, hovered, pressed);
 }
 
 static bool tb_draw_delete(
@@ -490,7 +539,7 @@ static bool tb_draw_delete(
 	bool hovered             = state->hovered && snap->hover_local_x >= col0_w && snap->hover_local_x < col0_w + col1_w;
 	bool pressed             = hovered && state->pressed;
 	FluxThemeColors const *t = flux_rec_theme(rc);
-	bool                   ok = tb_draw_helper_fill(b, &btn, radius, t, hovered, pressed);
+	bool                   ok = tb_draw_helper_button(b, &btn, radius, t, hovered, pressed);
 	char const            *x  = "\xEE\xA2\x94";
 	FluxColor              ic = tb_helper_foreground(t, hovered, pressed);
 	if (ok)
@@ -537,20 +586,19 @@ bool flux_rec_textboxframe(
   FluxControlState const *state
 ) {
 	if (bounds->w <= 0.0f || bounds->h <= 0.0f) return true;
-	float     radius   = snap->corner_radius > 0.0f ? snap->corner_radius : FLUX_CORNER_RADIUS;
-	bool      has_text = snap->u.textbox.text_content && snap->u.textbox.text_content [0];
-	bool      combo    = snap->u.textbox.combo_editor;
-	bool      show_del = tb_show_delete(snap, state, has_text);
-	float     col1_w   = combo    ? FLUX_COMBO_EDITOR_RESERVE
-	                   : show_del ? tb_clear_button_width(snap->u.textbox.suggest_editor)
-	                              : 0.0f;
-	float     col0_w   = flux_maxf(0.0f, bounds->w - col1_w - snap->u.textbox.query_reserve);
+	float    radius   = snap->corner_radius > 0.0f ? snap->corner_radius : FLUX_CORNER_RADIUS;
+	bool     has_text = snap->u.textbox.text_content && snap->u.textbox.text_content [0];
+	bool     combo    = snap->u.textbox.combo_editor;
+	bool     show_del = tb_show_delete(snap, state, has_text);
+	float    col1_w   = combo    ? FLUX_COMBO_EDITOR_RESERVE
+	                  : show_del ? tb_clear_button_width(snap->u.textbox.suggest_editor)
+	                             : 0.0f;
+	float    col0_w   = flux_maxf(0.0f, bounds->w - col1_w - snap->u.textbox.query_reserve);
 
-	FluxColor fill     = tb_draw_fill(rc, snap, state, state->hovered);
-	bool      bare     = tb_combo_bare(snap, bounds, state);
-	bool ok = bare || (flux_rec_fillsink(b, rc, bounds, radius, fill) && tb_draw_frame(b, rc, bounds, state, radius));
+	bool     bare     = tb_combo_bare(snap, bounds, state);
+	bool     ok       = bare || tb_draw_chrome(b, rc, bounds, state, radius, state->hovered);
 
-	FluxRect tb = {
+	FluxRect tb       = {
 	  bounds->x + FLUX_TEXTBOX_PAD_L, bounds->y + FLUX_TEXTBOX_PAD_T,
 	  flux_maxf(0.0f, col0_w - FLUX_TEXTBOX_PAD_L - FLUX_TEXTBOX_PAD_R),
 	  flux_maxf(0.0f, bounds->h - FLUX_TEXTBOX_PAD_T - FLUX_TEXTBOX_PAD_B)};
@@ -566,14 +614,15 @@ pb_masked_snapshot(FluxRenderSnap const *snap, bool has_text, bool revealed, cha
 	if (!has_text || revealed) return masked;
 
 	uint32_t text_len = ( uint32_t ) strlen(snap->u.textbox.text_content);
-	pb_build_mask(snap->u.textbox.text_content, text_len, mask_buf, ( uint32_t ) mask_cap);
+	PbGlyph  g        = pb_glyph(snap->u.textbox.mask_char);
+	pb_build_mask(snap->u.textbox.text_content, text_len, mask_buf, ( uint32_t ) mask_cap, g);
 	masked.u.textbox.text_content = mask_buf;
 	masked.u.textbox.edit.cursor_position
-	  = pb_original_offset_to_mask(snap->u.textbox.text_content, text_len, snap->u.textbox.edit.cursor_position);
+	  = pb_original_offset_to_mask(snap->u.textbox.text_content, text_len, snap->u.textbox.edit.cursor_position, g);
 	masked.u.textbox.edit.selection_start
-	  = pb_original_offset_to_mask(snap->u.textbox.text_content, text_len, snap->u.textbox.edit.selection_start);
+	  = pb_original_offset_to_mask(snap->u.textbox.text_content, text_len, snap->u.textbox.edit.selection_start, g);
 	masked.u.textbox.edit.selection_end
-	  = pb_original_offset_to_mask(snap->u.textbox.text_content, text_len, snap->u.textbox.edit.selection_end);
+	  = pb_original_offset_to_mask(snap->u.textbox.text_content, text_len, snap->u.textbox.edit.selection_end, g);
 	masked.u.textbox.edit.composition_text   = NULL;
 	masked.u.textbox.edit.composition_length = 0;
 	masked.u.textbox.edit.composition_cursor = 0;
@@ -588,7 +637,7 @@ static bool password_record_reveal(
 	bool     hovered = state->hovered && snap->hover_local_x >= text_width;
 	bool     pressed = hovered && state->pressed;
 	if (t->contrast.active && snap->u.textbox.is_checked) pressed = true;
-	if (!tb_draw_helper_fill(b, &btn, radius, t, hovered, pressed)) return false;
+	if (!tb_draw_helper_button(b, &btn, radius, t, hovered, pressed)) return false;
 
 	XentTextStyle style = {
 	  .font_size   = 12.0f,
@@ -608,20 +657,18 @@ bool flux_rec_password(
 ) {
 	float                  radius      = snap->corner_radius > 0.0f ? snap->corner_radius : FLUX_CORNER_RADIUS;
 	bool                   has_text    = snap->u.textbox.text_content && snap->u.textbox.text_content [0];
-	bool                   show_reveal = state->enabled && has_text && state->focused;
+	bool                   show_reveal = snap->u.textbox.reveal == FLUX_REVEAL_PEEK;
 	bool                   revealed    = snap->u.textbox.is_checked;
 	float                  col1_w      = show_reveal ? FLUX_PASSWORD_REVEAL_BTN_W : 0.0f;
 	float                  col0_w      = flux_maxf(0.0f, bounds->w - col1_w);
 
 	FluxThemeColors const *t           = flux_rec_theme(rc);
-	FluxColor              fill        = tb_draw_fill(rc, snap, state, state->hovered);
-	bool                   ok          = flux_rec_fillsink(b, rc, bounds, radius, fill);
-	if (ok) ok = tb_draw_frame(b, rc, bounds, state, radius);
+	bool                   ok          = tb_draw_chrome(b, rc, bounds, state, radius, state->hovered);
 
-	char           mask_buf [2048];
-	FluxRenderSnap masked = pb_masked_snapshot(snap, has_text, revealed, mask_buf, sizeof(mask_buf));
+	char                   mask_buf [2048];
+	FluxRenderSnap         masked = pb_masked_snapshot(snap, has_text, revealed, mask_buf, sizeof(mask_buf));
 
-	FluxRect       tb     = {
+	FluxRect               tb     = {
 	  bounds->x + FLUX_TEXTBOX_PAD_L, bounds->y + FLUX_TEXTBOX_PAD_T,
 	  flux_maxf(0.0f, col0_w - FLUX_TEXTBOX_PAD_L - FLUX_TEXTBOX_PAD_R),
 	  flux_maxf(0.0f, bounds->h - FLUX_TEXTBOX_PAD_T - FLUX_TEXTBOX_PAD_B)};
@@ -652,11 +699,12 @@ static FluxRect        nb_inner(FluxRect const *outer, NbMargins m) {
 	return (FluxRect) {outer->x + m.l, outer->y + m.t, outer->w - m.l - m.r, outer->h - m.t - m.b};
 }
 
-static int nb_hover_zone(FluxRenderSnap const *snap, FluxRect const *bounds, bool show_delete, bool spin_visible) {
+static int
+nb_hover_zone(FluxRenderSnap const *snap, FluxRect const *bounds, bool show_delete, float trail_w, bool spin_visible) {
 	float lx       = snap->hover_local_x;
 	float bounds_w = bounds->w;
 	if (lx < 0.0f) return NB_ZONE_NONE;
-	float spin_start = spin_visible ? bounds_w - FLUX_NUMBER_BOX_SPIN_W : bounds_w;
+	float spin_start = bounds_w - trail_w;
 	float del_start  = show_delete ? spin_start - FLUX_NUMBER_BOX_DELETE_BTN_W : spin_start;
 	if (lx < del_start) return NB_ZONE_TEXT;
 	if (lx < spin_start) return NB_ZONE_DELETE;
@@ -750,32 +798,45 @@ static bool nb_draw_spin(
 	    && nb_draw_spin_button(b, &down, radius, ds, icon_fs, t, false);
 }
 
+static bool nb_draw_popup_indicator(XentDlBuilder *b, FluxRect const *bounds, FluxThemeColors const *t) {
+	FluxRect      r     = {bounds->x + bounds->w - FLUX_NUMBER_BOX_POPUP_IND_W, bounds->y, 12.0f, bounds->h};
+	XentTextStyle style = {
+	  .font_size   = 12.0f,
+	  .font_weight = 400u,
+	  .h_align     = 1u,
+	  .v_align     = 1u,
+	  .flags       = XENT_DL_TEXT_ICON,
+	  .font_family = flux_icon_fontfamily(),
+	};
+	return flux_rec_textex(b, &r, "\xEE\xB2\x8F", &style, t->contrast.active ? t->base_medium : t->text_secondary);
+}
+
 bool flux_rec_number(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds,
   FluxControlState const *state
 ) {
 	bool  spin_visible = snap->u.textbox.nb_spin_placement == FLUX_NB_SPIN_INLINE;
+	bool  compact      = snap->u.textbox.nb_spin_placement == FLUX_NB_SPIN_COMPACT;
 	bool  has_text     = snap->u.textbox.text_content && snap->u.textbox.text_content [0];
 	bool  show_del     = has_text && state->focused && !snap->u.textbox.edit.readonly && state->enabled;
-	float spin_w       = spin_visible ? FLUX_NUMBER_BOX_SPIN_W : 0.0f;
+	float spin_w       = spin_visible ? FLUX_NUMBER_BOX_SPIN_W : compact ? FLUX_NUMBER_BOX_POPUP_IND_W : 0.0f;
 	float del_w        = show_del ? FLUX_NUMBER_BOX_DELETE_BTN_W : 0.0f;
 	float text_col_w   = flux_maxf(0.0f, bounds->w - del_w - spin_w);
 	float radius       = snap->corner_radius > 0.0f ? snap->corner_radius : FLUX_CORNER_RADIUS;
 
 	int   zone         = NB_ZONE_NONE;
-	if (state->hovered) zone = nb_hover_zone(snap, bounds, show_del, spin_visible);
+	if (state->hovered) zone = nb_hover_zone(snap, bounds, show_del, spin_w, spin_visible);
 
 	FluxThemeColors const *t          = flux_rec_theme(rc);
 	bool                   chrome_hov = zone == NB_ZONE_TEXT;
-	FluxColor              fill       = tb_draw_fill(rc, snap, state, chrome_hov);
-	bool                   ok         = flux_rec_fillsink(b, rc, bounds, radius, fill);
-	if (ok) ok = tb_draw_frame(b, rc, bounds, state, radius);
+	bool                   ok         = tb_draw_chrome(b, rc, bounds, state, radius, chrome_hov);
 
-	FluxRect tb = {
+	FluxRect               tb         = {
 	  bounds->x + FLUX_TEXTBOX_PAD_L, bounds->y + FLUX_TEXTBOX_PAD_T,
 	  flux_maxf(0.0f, text_col_w - FLUX_TEXTBOX_PAD_L - FLUX_TEXTBOX_PAD_R),
 	  flux_maxf(0.0f, bounds->h - FLUX_TEXTBOX_PAD_T - FLUX_TEXTBOX_PAD_B)};
 	if (!ok || !tb_draw_content(b, rc, snap, &tb, state)) return false;
 	if (show_del && !nb_draw_delete(b, bounds, text_col_w, radius, zone, state->pressed, t)) return false;
+	if (compact) return nb_draw_popup_indicator(b, bounds, t);
 	return !spin_visible || nb_draw_spin(b, bounds, radius, zone, state, snap, t);
 }

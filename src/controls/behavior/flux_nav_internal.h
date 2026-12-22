@@ -55,6 +55,8 @@ float                 flux_nav_topbackwidth(FluxNavViewState const *d);
 void                  flux_nav_setpanetitle(FluxStore *store, XentNodeId nav, char const *title);
 void                  flux_nav_openforsearch(FluxNavViewState *d);
 void                  flux_nav_onquery(FluxStore *store, XentNodeId origin, int chosen);
+void                  flux_nav_emitexpand(FluxNavViewState *d, int index, bool expanded);
+float                 flux_nav_badgew(uint8_t mode, int32_t value);
 
 void                  flux_nav_chromesetup(FluxNavViewState *d);
 void                  flux_nav_chromesync(FluxNavViewState *d);

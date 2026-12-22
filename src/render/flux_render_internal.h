@@ -40,6 +40,7 @@ struct FluxRenderCtx {
 	double                *next_redraw;
 	bool                   is_dark;
 	bool                   animations_enabled;
+	bool                   window_active;
 	FluxFillSink          *fill_sink;
 	char const            *node_locale;
 };

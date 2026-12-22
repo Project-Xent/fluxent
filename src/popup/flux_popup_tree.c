@@ -115,7 +115,7 @@ bool flux_popup_treepaint(
 	xent_layout(tree->ctx, tree->root, box.w, box.h);
 	bool syncing = popup_tree_sync(tree, tree->root);
 	if (xent_layout_dirty(tree->ctx, tree->root)) xent_layout(tree->ctx, tree->root, box.w, box.h);
-	flux_engine_collect(tree->engine, tree->ctx, tree->root);
+	flux_engine_collect(tree->engine, tree->ctx, tree->root, GetActiveWindow() == flux_window_hwnd(tree->owner));
 
 	int64_t         now    = flux_perf_now();
 	FluxThemeColors colors = popup_tree_colors(tree, popup);

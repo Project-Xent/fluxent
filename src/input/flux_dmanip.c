@@ -354,6 +354,8 @@ void flux_dmanip_vpsetaxes(FluxDManipViewport *vp, bool x, bool y) {
 	if (SUCCEEDED(IDirectManipulationViewport_ActivateConfiguration(vp->viewport, cfg))) vp->config = cfg;
 }
 
+bool flux_dmanip_vpactive(FluxDManipViewport const *vp) { return vp && viewport_status_active(vp->status); }
+
 void flux_dmanip_vponchange(FluxDManipViewport *vp, FluxDManipContentUpdatedFn cb, void *ctx) {
 	if (!vp) return;
 	vp->on_updated     = cb;

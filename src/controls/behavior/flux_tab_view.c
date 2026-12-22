@@ -10,13 +10,14 @@
 
 #include "controls/factory/flux_init_nav.h"
 #include "fluxent/flux_host.h"
-#include "fluxent/flux_input.h"
+#include "input/flux_input_internal.h"
 #include "fluxent/flux_window.h"
 #include <xtk/xtk_catalog.h>
 #include "controls/state/flux_scroll_state.h"
 #include "controls/state/flux_tab_view_state.h"
 
 #include <float.h>
+#include <limits.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,6 +29,8 @@
 #define TAB_SCROLL_ANIM_MS  250.0f
 #define TAB_REPEAT_DELAY_MS 400
 #define TAB_REPEAT_INTERVAL 100
+#define TAB_CLOSE_BATCH     32
+#define TAB_REFOCUS_FRAMES  3
 #define TAB_SCROLL_RESERVE  (2.0f * (FLUX_TAB_SCROLL_W + FLUX_TAB_SCROLL_PAD_OUT + FLUX_TAB_SCROLL_PAD_IN))
 
 static FluxTabViewState *tv_data(FluxStore *store, XentNodeId node) {
@@ -77,7 +80,7 @@ static void tv_route_move(FluxTabViewState *tv, int from, int to) {
 }
 
 static bool tv_slot_open(FluxTabViewState const *tv, int slot) {
-	return !tv->tabs [slot].closed && tv->tabs [slot].kind == FLUX_TAB_KIND_TAB;
+	return !tv->slots [slot]->tab.closed && tv->slots [slot]->tab.kind == FLUX_TAB_KIND_TAB;
 }
 
 static int tv_order_pos(FluxTabViewState const *tv, int slot) {
@@ -126,7 +129,7 @@ static FluxScrollState *tv_scroll(FluxTabViewState const *tv) {
 
 static void tv_attach_content(FluxTabViewState *tv, int idx, bool attach) {
 	if (idx < 0 || idx >= tv->count) return;
-	XentNodeId c = tv->tabs [idx].content;
+	XentNodeId c = tv->slots [idx]->tab.content;
 	if (c == XENT_NODE_INVALID) return;
 	if (attach) xent_node_append(tv->ctx, tv->content, c);
 	else xent_node_remove(tv->ctx, tv->content, c);
@@ -146,25 +149,65 @@ static void tv_scroll_into_view(FluxTabViewState *tv, int slot) {
 	if (!sd || !tv->scroll_visible) return;
 	if (!xent_layout_rect(tv->ctx, tv->tabs_host, &hr) || hr.w <= 0.0f) return;
 
-	float x0 = 0.0f;
+	float x0 = FLUX_TAB_LIST_PAD;
 	for (int p = 0; p < tv_order_pos(tv, slot); p++)
-		if (tv_slot_open(tv, tv->order [p])) x0 += tv->tabs [tv->order [p]].cur_w;
-	float x1 = x0 + tv->tabs [slot].cur_w;
+		if (tv_slot_open(tv, tv->order [p])) x0 += tv->slots [tv->order [p]]->tab.cur_w;
+	float x1  = x0 + tv->slots [slot]->tab.cur_w;
+	x0       -= FLUX_TAB_LIST_PAD;
+	x1       += FLUX_TAB_LIST_PAD;
 	if (x0 < sd->scroll_x) tv_scroll_to(tv, x0);
 	else if (x1 > sd->scroll_x + hr.w) tv_scroll_to(tv, x1 - hr.w);
+}
+
+static bool tv_note_focus(FluxTabViewState *tv, XentNodeId scope, int tab) {
+	XentNodeId focus = flux_input_focus(tv->input);
+	if (focus == XENT_NODE_INVALID || !input_within(tv->ctx, focus, scope)) return false;
+	FluxNodeRec const *nd  = flux_store_find(tv->store, focus);
+	tv->refocus_frames     = TAB_REFOCUS_FRAMES;
+	tv->refocus_suppressed = !nd || nd->state.suppress_focus;
+	tv->refocus_tab        = tab;
+	tv->refocus_from       = focus;
+	return true;
+}
+
+static bool tv_focus_lost(FluxTabViewState const *tv) {
+	XentNodeId focus = flux_input_focus(tv->input);
+	if (focus == XENT_NODE_INVALID || !xent_node_valid(tv->ctx, focus)) return true;
+	if (focus != tv->refocus_from) return false;
+	XentNodeId top = tv->root;
+	while (xent_node_parent(tv->ctx, top) != XENT_NODE_INVALID) top = xent_node_parent(tv->ctx, top);
+	return !input_within(tv->ctx, focus, top);
+}
+
+static void tv_restore_focus(FluxTabViewState *tv) {
+	if (!tv->refocus_frames) return;
+	tv->refocus_frames--;
+	if (!tv_focus_lost(tv)) return;
+	int last = tv_open_count(tv) - 1;
+	int tab  = tv->refocus_tab < last ? tv->refocus_tab : last;
+	int slot = tv->refocus_tab < 0 ? tv->selected : tv_model_slot(tv, tab);
+	if (slot < 0) {
+		if (tv->add_visible && tv->add_node != XENT_NODE_INVALID)
+			flux_input_setfocus(tv->input, tv->add_node, tv->refocus_suppressed);
+		return;
+	}
+	if (tv->refocus_tab < 0 && flux_input_focuswithin(tv->input, tv->content, tv->refocus_suppressed)) return;
+	flux_input_setfocus(tv->input, tv->slots [slot]->tab.tab_node, tv->refocus_suppressed);
 }
 
 static bool tv_select_apply(FluxTabViewState *tv, int idx) {
 	if (idx < 0 || idx >= tv->count || !tv_slot_open(tv, idx)) return false;
 	if (idx == tv->selected) return false;
+	tv_note_focus(tv, tv->content, -1);
 	if (tv->selected >= 0) tv_attach_content(tv, tv->selected, false);
 	int prev     = tv->selected;
 	tv->selected = idx;
+	if (idx >= 0) tv->focus_node = tv->slots [idx]->tab.tab_node;
 	tv_attach_content(tv, idx, true);
-	if (prev >= 0) xent_sem_setselected(tv->ctx, tv->tabs [prev].tab_node, false);
-	xent_sem_setselected(tv->ctx, tv->tabs [idx].tab_node, true);
-	if (prev >= 0) tv_sync_close(tv, &tv->tabs [prev]);
-	tv_sync_close(tv, &tv->tabs [idx]);
+	if (prev >= 0) xent_sem_setselected(tv->ctx, tv->slots [prev]->tab.tab_node, false);
+	xent_sem_setselected(tv->ctx, tv->slots [idx]->tab.tab_node, true);
+	if (prev >= 0) tv_sync_close(tv, &tv->slots [prev]->tab);
+	tv_sync_close(tv, &tv->slots [idx]->tab);
 	if (tv->width_mode == FLUX_TAB_WIDTH_COMPACT) tv_update_widths(tv, true);
 	tv_scroll_into_view(tv, idx);
 	tv_repaint(tv);
@@ -200,7 +243,8 @@ static float tv_node_width(FluxTabViewState *tv, XentNodeId node) {
 static float tv_avail_base(FluxTabViewState *tv) {
 	XentRect sr = {0};
 	if (!xent_layout_rect(tv->ctx, tv->strip, &sr) || sr.w <= 0.0f) return -1.0f;
-	float base = sr.w - tv_node_width(tv, tv->strip_header) - tv_node_width(tv, tv->strip_footer);
+	float left = tv->strip_header == XENT_NODE_INVALID ? FLUX_TAB_STRIP_LEFT_MIN : tv_node_width(tv, tv->strip_header);
+	float base = sr.w - left - tv_node_width(tv, tv->strip_footer);
 	if (tv->add_visible) base -= FLUX_TAB_ADD_PAD_L + FLUX_TAB_ADD_W;
 	return base;
 }
@@ -271,18 +315,22 @@ static void tv_show_scroll_buttons(FluxTabViewState *tv, bool show) {
 	xent_setm(tv->ctx, tv->scroll_inc, tv_scroll_btn_margin(show, FLUX_TAB_SCROLL_PAD_IN, FLUX_TAB_SCROLL_PAD_OUT));
 }
 
+static float tv_equal_width(int n, float avail) {
+	return flux_clampf((avail - FLUX_TAB_LIST_PAD * 2.0f) / ( float ) n, FLUX_TAB_MIN_W, FLUX_TAB_MAX_W);
+}
+
 static float tv_mode_total(FluxTabViewState *tv, int n, float avail) {
-	float equal_w = flux_clampf(avail / ( float ) n, FLUX_TAB_MIN_W, FLUX_TAB_MAX_W);
-	float total   = 0.0f;
+	float equal_w = tv_equal_width(n, avail);
+	float total   = FLUX_TAB_LIST_PAD * 2.0f;
 	for (int i = 0; i < tv->count; i++)
-		if (tv_slot_open(tv, i)) total += tv_mode_width(tv, &tv->tabs [i], equal_w);
+		if (tv_slot_open(tv, i)) total += tv_mode_width(tv, &tv->slots [i]->tab, equal_w);
 	return total;
 }
 
 static float tv_apply_tab_widths(FluxTabViewState *tv, float equal_w, bool animate) {
-	float total = 0.0f;
+	float total = FLUX_TAB_LIST_PAD * 2.0f;
 	for (int i = 0; i < tv->count; i++) {
-		FluxTabViewItem *it = &tv->tabs [i];
+		FluxTabViewItem *it = &tv->slots [i]->tab;
 		if (!tv_slot_open(tv, i)) continue;
 		if (!it->closing) {
 			it->cur_w = tv_mode_width(tv, it, equal_w);
@@ -294,9 +342,9 @@ static float tv_apply_tab_widths(FluxTabViewState *tv, float equal_w, bool anima
 }
 
 static float tv_display_width(FluxTabViewState const *tv) {
-	float width = 0.0f;
+	float width = FLUX_TAB_LIST_PAD * 2.0f;
 	for (int i = 0; i < tv->count; i++)
-		if (tv_slot_open(tv, i)) width += tv->tabs [i].disp_w;
+		if (tv_slot_open(tv, i)) width += tv->slots [i]->tab.disp_w;
 	return width;
 }
 
@@ -331,7 +379,7 @@ static void tv_update_widths(FluxTabViewState *tv, bool animate) {
 	tv->layout_w     = base;
 	bool  overflow   = tv_mode_total(tv, n, base) > base + 0.5f;
 	float avail      = base - (overflow ? TAB_SCROLL_RESERVE : 0.0f);
-	float equal_w    = flux_clampf(avail / ( float ) n, FLUX_TAB_MIN_W, FLUX_TAB_MAX_W);
+	float equal_w    = tv_equal_width(n, avail);
 	float total      = tv_apply_tab_widths(tv, equal_w, animate);
 
 	tv_show_scroll_buttons(tv, overflow);
@@ -377,10 +425,11 @@ typedef struct TvCloseDispatch {
 } TvCloseDispatch;
 
 static TvCloseEvent tv_finalize_close(FluxTabViewState *tv, int idx) {
-	FluxTabViewItem *it     = &tv->tabs [idx];
+	FluxTabViewItem *it     = &tv->slots [idx]->tab;
 	int              closed = tv_model_index(tv, idx);
 	it->closing             = false;
 	it->closed              = true;
+	if (!tv_note_focus(tv, it->tab_node, closed)) tv_note_focus(tv, tv->content, -1);
 	if (tv->selected == idx) {
 		tv_attach_content(tv, idx, false);
 		tv->selected = -1;
@@ -411,8 +460,8 @@ static TvCloseEvent tv_finalize_close(FluxTabViewState *tv, int idx) {
 }
 
 static void tv_begin_close(FluxTabViewState *tv, int idx, bool pointer_close) {
-	if (idx < 0 || idx >= tv->count || !tv_slot_open(tv, idx) || tv->tabs [idx].closing) return;
-	if (!tv->tabs [idx].closable) return;
+	if (idx < 0 || idx >= tv->count || !tv_slot_open(tv, idx) || tv->slots [idx]->tab.closing) return;
+	if (!tv->slots [idx]->tab.closable) return;
 	FluxStore *store = tv->store;
 	XentNodeId root  = tv->root;
 	if (tv->on_close_requested) {
@@ -421,14 +470,14 @@ static void tv_begin_close(FluxTabViewState *tv, int idx, bool pointer_close) {
 		if (!close || !tv || idx < 0 || idx >= tv->count || !tv_slot_open(tv, idx)) return;
 	}
 	XentRect r = {0};
-	xent_layout_rect(tv->ctx, tv->tabs [idx].tab_node, &r);
-	tv->tabs [idx].w_anim             = false;
-	tv->tabs [idx].close_w0           = r.w > 0.0f ? r.w : tv->tabs [idx].disp_w;
-	tv->tabs [idx].close_start        = flux_anim_now();
-	tv->tabs [idx].closing            = true;
-	bool last                         = tv_model_index(tv, idx) == tv_open_count(tv) - 1;
-	tv->tabs [idx].defer_width_update = pointer_close && !last && tv_pointer_in_strip(tv);
-	tv_sync_close(tv, &tv->tabs [idx]);
+	xent_layout_rect(tv->ctx, tv->slots [idx]->tab.tab_node, &r);
+	tv->slots [idx]->tab.w_anim             = false;
+	tv->slots [idx]->tab.close_w0           = r.w > 0.0f ? r.w : tv->slots [idx]->tab.disp_w;
+	tv->slots [idx]->tab.close_start        = flux_anim_now();
+	tv->slots [idx]->tab.closing            = true;
+	bool last                               = tv_model_index(tv, idx) == tv_open_count(tv) - 1;
+	tv->slots [idx]->tab.defer_width_update = pointer_close && !last && tv_pointer_in_strip(tv);
+	tv_sync_close(tv, &tv->slots [idx]->tab);
 	tv_anim_start(tv);
 }
 
@@ -471,13 +520,13 @@ static void tv_scroll_btn_release(void *ctx) {
 static void tv_rebuild_tab_order(FluxTabViewState *tv) {
 	for (int p = 0; p < tv->count; p++) {
 		int slot = tv->order [p];
-		if (tv->tabs [slot].closed) continue;
-		xent_node_remove(tv->ctx, tv->tabs_host, tv->tabs [slot].tab_node);
+		if (tv->slots [slot]->tab.closed) continue;
+		xent_node_remove(tv->ctx, tv->tabs_host, tv->slots [slot]->tab.tab_node);
 	}
 	for (int p = 0; p < tv->count; p++) {
 		int slot = tv->order [p];
-		if (tv->tabs [slot].closed) continue;
-		xent_node_append(tv->ctx, tv->tabs_host, tv->tabs [slot].tab_node);
+		if (tv->slots [slot]->tab.closed) continue;
+		xent_node_append(tv->ctx, tv->tabs_host, tv->slots [slot]->tab.tab_node);
 	}
 }
 
@@ -494,10 +543,10 @@ static float tv_drag_reorder_step(FluxTabViewState *tv, FluxTabViewItem *it, flo
 		int pos      = tv_order_pos(tv, it->index);
 		int neighbor = tv_open_from(tv, pos, dir);
 		if (neighbor < 0) return dx;
-		float nw = tv->tabs [neighbor].cur_w;
+		float nw = tv->slots [neighbor]->tab.cur_w;
 		if (fabsf(dx) <= nw * 0.5f) return dx;
 		tv_drag_swap(tv, pos, tv_order_pos(tv, neighbor));
-		FluxTabViewItem *nb  = &tv->tabs [neighbor];
+		FluxTabViewItem *nb  = &tv->slots [neighbor]->tab;
 		nb->slide_x0         = (dx > 0.0f) ? it->disp_w : -it->disp_w;
 		nb->slide_start      = flux_anim_now();
 		nb->sliding          = true;
@@ -507,7 +556,7 @@ static float tv_drag_reorder_step(FluxTabViewState *tv, FluxTabViewItem *it, flo
 }
 
 static void tv_drag_note(FluxTabViewState *tv, bool cancel) {
-	XentNodeId tab = tv->tabs [tv->drag_slot].tab_node;
+	XentNodeId tab = tv->slots [tv->drag_slot]->tab.tab_node;
 	if (cancel) {
 		flux_uia_note(tv->store, tab, -1, FLUX_UIA_EVT_DRAG_CANCEL);
 		flux_uia_note(tv->store, tv->root, -1, FLUX_UIA_EVT_DRAG_LEAVE);
@@ -523,7 +572,7 @@ static void tv_drag_end(FluxTabViewState *tv, bool cancel) {
 		if (to >= 0 && to != tv->drag_from) tv_route_move(tv, tv->drag_from, to);
 	}
 	if (tv->drag_slot >= 0) {
-		FluxNodeRec *nd = flux_store_find(tv->store, tv->tabs [tv->drag_slot].tab_node);
+		FluxNodeRec *nd = flux_store_find(tv->store, tv->slots [tv->drag_slot]->tab.tab_node);
 		if (nd) nd->render_translate_x = 0.0f;
 	}
 	tv->drag_slot   = -1;
@@ -590,15 +639,42 @@ static void tv_item_middle_click(void *ctx) {
 	if (it->kind == FLUX_TAB_KIND_TAB) tv_begin_close(it->tv, it->index, true);
 }
 
-static bool tv_ctrl_down(void) { return flux_key_held(FLUX_KEY_CONTROL); }
+static bool tv_key_edge(FluxTabViewState *tv, bool last) {
+	int target = last ? tv_open_from(tv, tv->count, -1) : tv_open_from(tv, -1, +1);
+	if (target >= 0 && tv->input) flux_input_setfocus(tv->input, tv->slots [target]->tab.tab_node, false);
+	return true;
+}
 
-static bool tv_key_focus(FluxTabViewState *tv, int from_slot, FluxKey key) {
-	int target = -1;
-	if (key == FLUX_KEY_LEFT) target = tv_open_from(tv, tv_order_pos(tv, from_slot), -1);
-	if (key == FLUX_KEY_RIGHT) target = tv_open_from(tv, tv_order_pos(tv, from_slot), +1);
-	if (key == FLUX_KEY_HOME) target = tv_open_from(tv, -1, +1);
-	if (key == FLUX_KEY_END) target = tv_open_from(tv, tv->count, -1);
-	if (target >= 0 && tv->input) flux_input_setfocus(tv->input, tv->tabs [target].tab_node, false);
+static bool tv_close_shown(FluxTabViewState const *tv, FluxTabViewItem const *it) {
+	XentRect r = {0};
+	if (it->closing || it->close_node == XENT_NODE_INVALID) return false;
+	return xent_layout_rect(tv->ctx, it->close_node, &r) && r.w > 0.0f;
+}
+
+static XentNodeId tv_key_edge_stop(FluxTabViewState const *tv, int slot, int dir) {
+	if (slot < 0) return XENT_NODE_INVALID;
+	FluxTabViewItem const *it = &tv->slots [slot]->tab;
+	return dir < 0 && tv_close_shown(tv, it) ? it->close_node : it->tab_node;
+}
+
+static XentNodeId tv_key_next_stop(FluxTabViewState const *tv, FluxTabViewItem const *from, int dir) {
+	bool add = from->kind == FLUX_TAB_KIND_ADD;
+	if (from->kind == FLUX_TAB_KIND_TAB && dir > 0 && tv_close_shown(tv, from)) return from->close_node;
+	if (from->kind == FLUX_TAB_KIND_CLOSE && dir < 0) return tv->slots [from->index]->tab.tab_node;
+	int pos  = add ? (dir > 0 ? -1 : tv->count) : tv_order_pos(tv, from->index);
+	int slot = tv_open_from(tv, pos, dir);
+	if (slot < 0 && !add && tv->add_visible && tv->add_node != XENT_NODE_INVALID) return tv->add_node;
+	if (slot < 0) slot = tv_open_from(tv, dir > 0 ? -1 : tv->count, dir);
+	return tv_key_edge_stop(tv, slot, dir);
+}
+
+static bool tv_key_step(FluxTabViewItem const *it, int dir) {
+	FluxTabViewState *tv = it->tv;
+	if (flux_key_held(FLUX_KEY_ALT) && flux_key_held(FLUX_KEY_SHIFT)) return true;
+	XentNodeId next = tv_key_next_stop(tv, it, dir);
+	if (next == XENT_NODE_INVALID || !tv->input) return true;
+	xent_setfocusable(tv->ctx, next, true);
+	flux_input_setfocus(tv->input, next, false);
 	return true;
 }
 
@@ -606,43 +682,54 @@ static bool tv_key_ctrl_tab(FluxTabViewState *tv) {
 	int dir = flux_key_held(FLUX_KEY_SHIFT) ? -1 : +1;
 	int n   = tv_open_from(tv, tv_order_pos(tv, tv->selected), dir);
 	if (n < 0) n = tv_open_from(tv, dir > 0 ? -1 : tv->count, dir);
-	if (n >= 0) tv_select(tv, n);
+	if (n < 0 || n == tv->selected) return false;
+	tv_select(tv, n);
 	return true;
 }
 
 static bool tv_key_ctrl_f4(FluxTabViewState *tv) {
-	if (!tv_ctrl_down()) return false;
+	if (tv->selected < 0 || !tv->slots [tv->selected]->tab.closable) return false;
 	tv_begin_close(tv, tv->selected, false);
 	return true;
 }
 
+bool flux_tabs_accelerator(FluxStore *store, XentNodeId tabview, FluxKey key) {
+	FluxTabViewState *tv = tv_data(store, tabview);
+	if (!tv) return false;
+	if (key == FLUX_KEY_TAB) return tv_key_ctrl_tab(tv);
+	return key == FLUX_KEY_F4 && !flux_key_held(FLUX_KEY_SHIFT) && tv_key_ctrl_f4(tv);
+}
+
 static bool tv_item_key(void *ctx, FluxKey key, bool down) {
+	FluxTabViewItem *it = ( FluxTabViewItem * ) ctx;
+	if (it->kind != FLUX_TAB_KIND_TAB && flux_input_keyactivate(it->tv->input, key, down)) return true;
 	if (!down) return false;
-	FluxTabViewItem  *it = ( FluxTabViewItem * ) ctx;
-	FluxTabViewState *tv = it->tv;
-	switch (key) {
-	case FLUX_KEY_LEFT  :
-	case FLUX_KEY_RIGHT :
-	case FLUX_KEY_HOME  :
-	case FLUX_KEY_END   : return tv_key_focus(tv, it->index, key);
-	case FLUX_KEY_TAB   : return tv_ctrl_down() ? tv_key_ctrl_tab(tv) : false;
-	case FLUX_KEY_F4    : return tv_key_ctrl_f4(tv);
-	default             : return false;
-	}
+	if (key == FLUX_KEY_LEFT) return tv_key_step(it, -1);
+	if (key == FLUX_KEY_RIGHT) return tv_key_step(it, +1);
+	if (it->kind == FLUX_TAB_KIND_ADD) return false;
+	if (key == FLUX_KEY_HOME || key == FLUX_KEY_END) return tv_key_edge(it->tv, key == FLUX_KEY_END);
+	return false;
+}
+
+static bool tv_close_tab(void *ctx, bool shift, bool entering) {
+	( void ) shift;
+	FluxTabViewItem *it = ( FluxTabViewItem * ) ctx;
+	if (!entering && it->tv->input) flux_input_setfocus(it->tv->input, it->tv->slots [it->index]->tab.tab_node, false);
+	return false;
 }
 
 static bool
-tv_tick_close_anims(FluxTabViewState *tv, DWORD now, TvCloseEvent events [FLUX_TAB_VIEW_MAX_TABS], int *event_count) {
+tv_tick_close_anims(FluxTabViewState *tv, DWORD now, TvCloseEvent events [TAB_CLOSE_BATCH], int *event_count) {
 	bool active = false;
 	for (int i = 0; i < tv->count; i++) {
-		FluxTabViewItem *it = &tv->tabs [i];
+		FluxTabViewItem *it = &tv->slots [i]->tab;
 		if (!it->closing) continue;
 		float t = ( float ) (now - it->close_start) / TAB_CLOSE_MS;
-		if (t >= 1.0f) {
+		if (t >= 1.0f && *event_count < TAB_CLOSE_BATCH) {
 			events [(*event_count)++] = tv_finalize_close(tv, i);
 			continue;
 		}
-		it->disp_w = it->close_w0 * (1.0f - flux_ease_outcubic(t));
+		it->disp_w = it->close_w0 * (1.0f - flux_ease_outcubic(fminf(t, 1.0f)));
 		it->cur_w  = it->disp_w;
 		xent_setsize(tv->ctx, it->tab_node, (XentSize) {it->disp_w, FLUX_TAB_MIN_H});
 		active = true;
@@ -653,7 +740,7 @@ tv_tick_close_anims(FluxTabViewState *tv, DWORD now, TvCloseEvent events [FLUX_T
 static bool tv_tick_width_anims(FluxTabViewState *tv, DWORD now) {
 	bool active = false;
 	for (int i = 0; i < tv->count; i++) {
-		FluxTabViewItem *it = &tv->tabs [i];
+		FluxTabViewItem *it = &tv->slots [i]->tab;
 		if (!tv_slot_open(tv, i) || it->closing || !it->w_anim) continue;
 		float t = ( float ) (now - it->w_start) / TAB_WIDTH_ANIM_MS;
 		if (t >= 1.0f) {
@@ -672,7 +759,7 @@ static bool tv_tick_width_anims(FluxTabViewState *tv, DWORD now) {
 static bool tv_tick_slides(FluxTabViewState *tv, DWORD now) {
 	bool active = false;
 	for (int i = 0; i < tv->count; i++) {
-		FluxTabViewItem *it = &tv->tabs [i];
+		FluxTabViewItem *it = &tv->slots [i]->tab;
 		if (!tv_slot_open(tv, i) || !it->sliding) continue;
 		FluxNodeRec *nd = flux_store_find(tv->store, it->tab_node);
 		float        t  = ( float ) (now - it->slide_start) / TAB_SLIDE_MS;
@@ -724,8 +811,7 @@ static bool tv_tick_pending_widths(FluxTabViewState *tv) {
 	return false;
 }
 
-static bool
-tv_tick_one(FluxTabViewState *tv, DWORD now, TvCloseEvent events [FLUX_TAB_VIEW_MAX_TABS], int *event_count) {
+static bool tv_tick_one(FluxTabViewState *tv, DWORD now, TvCloseEvent events [TAB_CLOSE_BATCH], int *event_count) {
 	bool active  = tv_tick_close_anims(tv, now, events, event_count);
 	active      |= tv_tick_pending_widths(tv);
 	active      |= tv_tick_width_anims(tv, now);
@@ -757,7 +843,7 @@ static bool tv_emit_close_event(TvCloseDispatch const *dispatch, TvCloseEvent ev
 
 static bool tv_step(void *ctx, unsigned long now) {
 	FluxTabViewState *tv = ( FluxTabViewState * ) ctx;
-	TvCloseEvent      events [FLUX_TAB_VIEW_MAX_TABS];
+	TvCloseEvent      events [TAB_CLOSE_BATCH];
 	int               event_count = 0;
 	bool              active      = tv_tick_one(tv, ( DWORD ) now, events, &event_count);
 	tv_repaint(tv);
@@ -791,9 +877,13 @@ static void tv_destroy(void *component_data) {
 	tv_anim_remove(tv);
 	flux_window_delresizeobs(tv->window, tv_on_window_resize, tv);
 	for (int i = 0; i < tv->count; i++) {
-		flux_str_free(tv->tabs [i].label);
-		flux_str_free(tv->tabs [i].icon_name);
+		flux_str_free(tv->slots [i]->tab.label);
+		flux_str_free(tv->slots [i]->tab.icon_name);
 	}
+	for (int i = 0; i < tv->cap; i++) free(tv->slots [i]);
+	free(tv->slots);
+	free(tv->order);
+	free(tv->not_closable);
 	free(tv);
 }
 
@@ -871,6 +961,14 @@ static FluxUiaHooks const tv_uia_list  = {
   .sub           = &tv_uia_items,
   .select_shared = true};
 
+static XentNodeId tv_tab_entry(void *ctx, XentNodeId group) {
+	( void ) group;
+	FluxTabViewState *tv = ( FluxTabViewState * ) ctx;
+	for (int slot = tv_open_from(tv, -1, +1); slot >= 0; slot = tv_open_from(tv, tv_order_pos(tv, slot), +1))
+		if (tv->slots [slot]->tab.tab_node == tv->focus_node) return tv->focus_node;
+	return tv->selected >= 0 ? tv->slots [tv->selected]->tab.tab_node : XENT_NODE_INVALID;
+}
+
 static void tv_make_tabs_host(FluxTabViewState *tv) {
 	tv->tabs_host = flux_factory_createnode(tv->ctx, tv->store, tv->strip, FLUX_CONTROL_SCROLL);
 	flux_uia_parthooks(tv->store, tv->tabs_host, &tv_uia_list);
@@ -878,6 +976,7 @@ static void tv_make_tabs_host(FluxTabViewState *tv) {
 	xent_setflexdir(tv->ctx, tv->tabs_host, XENT_FLEX_ROW);
 	xent_setitems(tv->ctx, tv->tabs_host, XENT_FLEX_ALIGN_END);
 	xent_setsize(tv->ctx, tv->tabs_host, (XentSize) {NAN, FLUX_TAB_MIN_H});
+	xent_setp(tv->ctx, tv->tabs_host, (XentInsets) {FLUX_TAB_LIST_PAD, 0.0f, FLUX_TAB_LIST_PAD, 0.0f});
 
 	FluxNodeRec     *nd = flux_store_find(tv->store, tv->tabs_host);
 	FluxScrollState *sd = ( FluxScrollState * ) calloc(1, sizeof(*sd));
@@ -885,11 +984,13 @@ static void tv_make_tabs_host(FluxTabViewState *tv) {
 		free(sd);
 		return;
 	}
-	sd->h_vis          = FLUX_SCROLL_NEVER;
-	sd->v_vis          = FLUX_SCROLL_NEVER;
-	sd->content_h      = FLUX_TAB_MIN_H;
-	sd->content_manual = 1;
-	nd->component_type = FLUX_CONTROL_SCROLL;
+	sd->h_vis                  = FLUX_SCROLL_NEVER;
+	sd->v_vis                  = FLUX_SCROLL_NEVER;
+	sd->content_h              = FLUX_TAB_MIN_H;
+	sd->content_manual         = 1;
+	nd->component_type         = FLUX_CONTROL_SCROLL;
+	nd->behavior.tab_entry     = tv_tab_entry;
+	nd->behavior.tab_entry_ctx = tv;
 	flux_store_trackframe(tv->store, tv->tabs_host, FLUX_CONTROL_SCROLL);
 	nd->component_data         = sd;
 	nd->destroy_component_data = free;
@@ -902,6 +1003,10 @@ static void tv_make_add_button(FluxTabViewState *tv) {
 	tv_make_strip_item(tv, &tv->add_item, tv->add_node, FLUX_TAB_KIND_ADD);
 	tv_set_uia(tv, tv->add_node, &tv_uia_button, "Add New Tab");
 	xent_setfocusable(tv->ctx, tv->add_node, true);
+	FluxNodeRec *nd = flux_store_find(tv->store, tv->add_node);
+	if (!nd) return;
+	nd->behavior.on_key     = tv_item_key;
+	nd->behavior.on_key_ctx = &tv->add_item;
 }
 
 static void tv_build_tree(FluxTabViewState *tv, XentNodeId root) {
@@ -914,7 +1019,7 @@ static void tv_build_tree(FluxTabViewState *tv, XentNodeId root) {
 	xent_setflexdir(tv->ctx, tv->strip, XENT_FLEX_ROW);
 	xent_setitems(tv->ctx, tv->strip, XENT_FLEX_ALIGN_END);
 	xent_setsize(tv->ctx, tv->strip, (XentSize) {NAN, FLUX_TAB_STRIP_H});
-	xent_setp(tv->ctx, tv->strip, (XentInsets) {0.0f, FLUX_TAB_STRIP_TOP_PAD, 0.0f, 0.0f});
+	xent_setp(tv->ctx, tv->strip, (XentInsets) {FLUX_TAB_STRIP_LEFT_MIN, FLUX_TAB_STRIP_TOP_PAD, 0.0f, 0.0f});
 
 	tv_make_scroll_button(tv, &tv->scroll_dec, &tv->scroll_items [0], FLUX_TAB_KIND_SCROLL_DEC);
 	tv_make_tabs_host(tv);
@@ -980,11 +1085,23 @@ static void tv_close_click(void *ctx) {
 	tv_begin_close(it->tv, it->index, true);
 }
 
+static void tv_item_focus(void *ctx) {
+	FluxTabViewItem   *it = ( FluxTabViewItem * ) ctx;
+	FluxNodeRec const *nd = flux_store_find(it->tv->store, it->tab_node);
+	if (it->kind == FLUX_TAB_KIND_TAB) it->tv->focus_node = it->tab_node;
+	if (nd && nd->state.focused && !nd->state.suppress_focus) tv_scroll_into_view(it->tv, it->index);
+}
+
+static void tv_close_blur(void *ctx) {
+	FluxTabViewItem *it = ( FluxTabViewItem * ) ctx;
+	xent_setfocusable(it->tv->ctx, it->tab_node, false);
+}
+
 static void tv_make_close_button(FluxTabViewState *tv, FluxTabViewItem *slot) {
 	slot->close_node = flux_factory_createnode(tv->ctx, tv->store, slot->tab_node, FLUX_CONTROL_TAB_VIEW_ITEM);
 	xent_setsize(tv->ctx, slot->close_node, (XentSize) {0.0f, 0.0f});
 	FluxNodeRec     *cn = flux_store_find(tv->store, slot->close_node);
-	FluxTabViewItem *ci = &tv->close_items [slot->index];
+	FluxTabViewItem *ci = &tv->slots [slot->index]->close;
 	if (!cn) return;
 	*ci = (FluxTabViewItem) {
 	  .tv         = tv,
@@ -998,6 +1115,14 @@ static void tv_make_close_button(FluxTabViewState *tv, FluxTabViewItem *slot) {
 	cn->behavior.on_click_ctx         = ci;
 	cn->behavior.on_hover_changed     = tv_hover_changed;
 	cn->behavior.on_hover_changed_ctx = slot;
+	cn->behavior.on_key               = tv_item_key;
+	cn->behavior.on_key_ctx           = ci;
+	cn->behavior.on_tab               = tv_close_tab;
+	cn->behavior.on_tab_ctx           = ci;
+	cn->behavior.on_focus             = tv_item_focus;
+	cn->behavior.on_focus_ctx         = ci;
+	cn->behavior.on_blur              = tv_close_blur;
+	cn->behavior.on_blur_ctx          = ci;
 }
 
 static void tv_bind_tab_node(FluxTabViewState *tv, FluxTabViewItem *slot, XentNodeId tab, char const *label) {
@@ -1018,21 +1143,39 @@ static void tv_bind_tab_node(FluxTabViewState *tv, FluxTabViewItem *slot, XentNo
 		tn->behavior.on_hover_changed_ctx = slot;
 		tn->behavior.on_key               = tv_item_key;
 		tn->behavior.on_key_ctx           = slot;
+		tn->behavior.on_focus             = tv_item_focus;
+		tn->behavior.on_focus_ctx         = slot;
 	}
 	xent_setfocusable(tv->ctx, tab, true);
 	xent_sem_setrole(tv->ctx, tab, XENT_SEM_ROLE_BUTTON);
 	if (label) xent_sem_setlabel(tv->ctx, tab, label);
 }
 
+static bool tv_reserve(FluxTabViewState *tv) {
+	if (tv->count < tv->cap) return true;
+	int  cap   = tv->cap ? tv->cap * 2 : 8;
+	int *order = ( int * ) realloc(tv->order, sizeof(*order) * ( size_t ) cap);
+	if (order) tv->order = order;
+	FluxTabSlot **slots = order ? ( FluxTabSlot ** ) realloc(tv->slots, sizeof(*slots) * ( size_t ) cap) : NULL;
+	if (!slots) return false;
+	tv->slots = slots;
+	while (tv->cap < cap) {
+		slots [tv->cap] = ( FluxTabSlot * ) calloc(1, sizeof(FluxTabSlot));
+		if (!slots [tv->cap]) break;
+		tv->cap++;
+	}
+	return tv->count < tv->cap;
+}
+
 static int tv_alloc_slot(FluxTabViewState *tv) {
 	for (int slot = 0; slot < tv->count; slot++) {
-		if (!tv->tabs [slot].closed) continue;
+		if (!tv->slots [slot]->tab.closed) continue;
 		int pos = tv_order_pos(tv, slot);
 		for (int p = pos; p + 1 < tv->count; p++) tv->order [p] = tv->order [p + 1];
 		tv->order [tv->count - 1] = slot;
 		return slot;
 	}
-	if (tv->count >= FLUX_TAB_VIEW_MAX_TABS) return -1;
+	if (!tv_reserve(tv)) return -1;
 	int slot         = tv->count++;
 	tv->order [slot] = slot;
 	return slot;
@@ -1068,18 +1211,18 @@ int flux_tabs_addtab(
 
 	XentNodeId tab = flux_factory_createnode(tv->ctx, tv->store, tv->tabs_host, FLUX_CONTROL_TAB_VIEW_ITEM);
 	if (tab == XENT_NODE_INVALID) {
-		tv->tabs [idx].closed = true;
+		tv->slots [idx]->tab.closed = true;
 		return -1;
 	}
 
 	XentNodeId content;
 	if (!tv_make_content(tv, out_content != NULL, &content)) {
 		flux_tree_drop(tv->store, tab);
-		tv->tabs [idx].closed = true;
+		tv->slots [idx]->tab.closed = true;
 		return -1;
 	}
 
-	FluxTabViewItem *slot = &tv->tabs [idx];
+	FluxTabViewItem *slot = &tv->slots [idx]->tab;
 	*slot                 = (FluxTabViewItem) {
 	  .tv        = tv,
 	  .tab_node  = tab,
@@ -1109,15 +1252,13 @@ int flux_tabs_addtab(
 static void tv_clear_tabs(FluxTabViewState *tv) {
 	tv_anim_remove(tv);
 	for (int i = 0; i < tv->count; i++) {
-		FluxTabViewItem *it = &tv->tabs [i];
+		FluxTabViewItem *it = &tv->slots [i]->tab;
 		if (it->tab_node != XENT_NODE_INVALID) flux_tree_drop(tv->store, it->tab_node);
 		if (it->content != XENT_NODE_INVALID) flux_tree_drop(tv->store, it->content);
 		flux_str_free(it->label);
 		flux_str_free(it->icon_name);
 	}
-	memset(tv->tabs, 0, sizeof(tv->tabs));
-	memset(tv->close_items, 0, sizeof(tv->close_items));
-	memset(tv->order, 0, sizeof(tv->order));
+	for (int i = 0; i < tv->count; i++) *tv->slots [i] = (FluxTabSlot) {0};
 	tv->count               = 0;
 	tv->selected            = -1;
 	tv->widths_valid        = false;
@@ -1129,7 +1270,7 @@ static void tv_clear_tabs(FluxTabViewState *tv) {
 		scroll->scroll_x  = 0.0f;
 		scroll->content_w = 0.0f;
 	}
-	xent_setsize(tv->ctx, tv->tabs_host, (XentSize) {0.0f, FLUX_TAB_MIN_H});
+	xent_setsize(tv->ctx, tv->tabs_host, (XentSize) {FLUX_TAB_LIST_PAD * 2.0f, FLUX_TAB_MIN_H});
 }
 
 static bool tv_string_equal(char const *a, char const *b) {
@@ -1137,52 +1278,55 @@ static bool tv_string_equal(char const *a, char const *b) {
 	return strcmp(a, b) == 0;
 }
 
-static bool
-tv_item_matches(FluxTabViewState const *tv, int index, char const *const *icons, char const *const *labels) {
-	int slot = tv_model_slot(tv, index);
-	if (slot < 0) return false;
-	char const *icon  = icons ? icons [index] : NULL;
-	char const *label = labels ? labels [index] : NULL;
-	return tv_string_equal(tv->tabs [slot].icon_name, icon) && tv_string_equal(tv->tabs [slot].label, label);
+static char const *tv_pair_icon(char const *const *pairs, int index) {
+	char const *icon = pairs [index * 2];
+	return icon && icon [0] ? icon : NULL;
 }
 
-static bool tv_items_match(FluxTabViewState const *tv, char const *const *icons, char const *const *labels, int count) {
-	if (tv_open_count(tv) != count) return false;
-	for (int i = 0; i < count; i++)
-		if (!tv_item_matches(tv, i, icons, labels)) return false;
-	return true;
-}
-
-static bool
-tv_items_prefix(FluxTabViewState const *tv, char const *const *icons, char const *const *labels, int count) {
-	if (tv_open_count(tv) + 1 != count) return false;
-	for (int i = 0; i + 1 < count; i++)
-		if (!tv_item_matches(tv, i, icons, labels)) return false;
-	return true;
-}
-
-static bool tv_replace_items(FluxTabViewState *tv, char const *const *icons, char const *const *labels, int count) {
-	tv_clear_tabs(tv);
+static bool tv_items_match(FluxTabViewState const *tv, char const *const *pairs, int count) {
 	for (int i = 0; i < count; i++) {
-		char const *icon  = icons ? icons [i] : NULL;
-		char const *label = labels ? labels [i] : NULL;
-		if (flux_tabs_addtab(tv->store, tv->root, icon, label, NULL) < 0) return false;
+		int slot = tv_model_slot(tv, i);
+		if (slot < 0
+		    || !tv_string_equal(tv->slots [slot]->tab.icon_name, tv_pair_icon(pairs, i))
+		    || !tv_string_equal(tv->slots [slot]->tab.label, pairs [i * 2 + 1]))
+			return false;
 	}
 	return true;
 }
 
-bool flux_tabs_setitems(
-  FluxStore *store, XentNodeId tabview, char const *const *icons, char const *const *labels, int count
-) {
+static void tv_apply_closable(FluxTabViewState *tv) {
+	bool changed = false;
+	for (int i = 0;; i++) {
+		int slot = tv_model_slot(tv, i);
+		if (slot < 0) break;
+		bool             closable = i >= tv->not_closable_count || !tv->not_closable [i];
+		FluxTabViewItem *it       = &tv->slots [slot]->tab;
+		if (it->closable == closable) continue;
+		it->closable = closable;
+		it->width    = tv_measure_width(tv, it->icon_name, it->label, closable);
+		tv_sync_close(tv, it);
+		changed = true;
+	}
+	if (!changed) return;
+	tv->widths_valid = false;
+	tv_update_widths(tv, true);
+	tv_repaint(tv);
+}
+
+bool flux_tabs_setitems(FluxStore *store, XentNodeId tabview, char const *const *pairs, int count) {
 	FluxTabViewState *tv = tv_data(store, tabview);
-	if (!tv || count < 0 || count > FLUX_TAB_VIEW_MAX_TABS) return false;
-	if (tv_items_match(tv, icons, labels, count)) return true;
-	if (tv_items_prefix(tv, icons, labels, count))
-		return flux_tabs_addtab(
-				 store, tabview, icons ? icons [count - 1] : NULL, labels ? labels [count - 1] : NULL, NULL
-			   )
-		    >= 0;
-	return tv_replace_items(tv, icons, labels, count);
+	if (!tv || count < 0) return false;
+	int  open   = tv_open_count(tv);
+	bool append = open <= count && open + 1 >= count && tv_items_match(tv, pairs, open);
+	if (append && open == count) return true;
+	if (!append) {
+		tv_clear_tabs(tv);
+		open = 0;
+	}
+	for (int i = open; i < count; i++)
+		if (flux_tabs_addtab(store, tabview, tv_pair_icon(pairs, i), pairs [i * 2 + 1], NULL) < 0) return false;
+	tv_apply_closable(tv);
+	return true;
 }
 
 XentNodeId flux_tabs_contentnode(FluxStore *store, XentNodeId tabview) {
@@ -1193,6 +1337,7 @@ XentNodeId flux_tabs_contentnode(FluxStore *store, XentNodeId tabview) {
 void flux_tabs_synclayout(FluxStore *store, XentNodeId tabview) {
 	FluxTabViewState *tv = tv_data(store, tabview);
 	if (!tv) return;
+	tv_restore_focus(tv);
 	float base = tv_avail_base(tv);
 	if (base <= 0.0f) return;
 	if (!tv->layout_sync_pending && tv->widths_valid && fabsf(base - tv->layout_w) < 0.5f) return;
@@ -1226,24 +1371,59 @@ void flux_tabs_setaddvisible(FluxStore *store, XentNodeId tabview, bool visible)
 	tv_repaint(tv);
 }
 
+void flux_tabs_setwidthmode(FluxStore *store, XentNodeId tabview, int mode) {
+	FluxTabViewState *tv = tv_data(store, tabview);
+	if (!tv || tv->width_mode == ( FluxTabWidthMode ) mode) return;
+	tv->width_mode          = ( FluxTabWidthMode ) mode;
+	tv->layout_sync_pending = true;
+	tv->widths_valid        = false;
+	tv_update_widths(tv, true);
+	tv_repaint(tv);
+}
+
+void flux_tabs_setcloseoverlay(FluxStore *store, XentNodeId tabview, int overlay) {
+	FluxTabViewState *tv = tv_data(store, tabview);
+	if (!tv || tv->close_overlay == ( FluxTabCloseOverlayMode ) overlay) return;
+	tv->close_overlay = ( FluxTabCloseOverlayMode ) overlay;
+	for (int i = 0; i < tv->count; i++)
+		if (tv_slot_open(tv, i)) tv_sync_close(tv, &tv->slots [i]->tab);
+	tv_repaint(tv);
+}
+
+void flux_tabs_setclosable(FluxStore *store, XentNodeId tabview, uint8_t const *not_closable, uint32_t count) {
+	FluxTabViewState *tv = tv_data(store, tabview);
+	if (!tv || count > INT_MAX) return;
+	uint8_t *copy = count && not_closable ? ( uint8_t * ) malloc(count) : NULL;
+	if (count && !copy) return;
+	if (copy) memcpy(copy, not_closable, count);
+	free(tv->not_closable);
+	tv->not_closable       = copy;
+	tv->not_closable_count = ( int ) count;
+	tv_apply_closable(tv);
+}
+
+void flux_tabs_setcanreorder(FluxStore *store, XentNodeId tabview, bool can_reorder) {
+	FluxTabViewState *tv = tv_data(store, tabview);
+	if (tv) tv->can_reorder = can_reorder;
+}
+
 bool flux_tabs_mountitems(
-  FluxStore *store, XentNodeId tabview, char const *const *icons, char const *const *labels, int count, int selected,
-  bool add_visible
+  FluxStore *store, XentNodeId tabview, char const *const *pairs, int count, int selected, bool add_visible
 ) {
-	if (!flux_tabs_setitems(store, tabview, icons, labels, count)) return false;
+	if (!flux_tabs_setitems(store, tabview, pairs, count)) return false;
 	FluxTabViewState *tv = tv_data(store, tabview);
 	if (!tv) return false;
 	int slot = tv_model_slot(tv, selected);
 	if (slot >= 0) ( void ) tv_select_apply(tv, slot);
 	else if (selected < 0 && tv->selected >= 0) {
 		tv_attach_content(tv, tv->selected, false);
-		xent_sem_setselected(tv->ctx, tv->tabs [tv->selected].tab_node, false);
+		xent_sem_setselected(tv->ctx, tv->slots [tv->selected]->tab.tab_node, false);
 		tv->selected = -1;
 	}
 	flux_tabs_setaddvisible(store, tabview, add_visible);
 	tv_anim_remove(tv);
 	for (int i = 0; i < tv->count; i++) {
-		FluxTabViewItem *item = &tv->tabs [i];
+		FluxTabViewItem *item = &tv->slots [i]->tab;
 		if (!tv_slot_open(tv, i)) continue;
 		item->w_anim = false;
 		item->cur_w  = item->width;

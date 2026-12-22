@@ -82,7 +82,7 @@ static void split_toggle_flyout(FluxSplitButtonBinding const *b, FluxMenuInputKi
 			FluxRect anchor = flux_binding_screenanchor(b->window, b->ctx, b->store, b->node);
 			flux_menu_setrtl(b->menu, xent_resolved_dir(b->ctx, b->node) == XENT_DIRECTION_RTL);
 			flux_menu_bind(b->menu, b->store, b->node);
-			flux_menu_showinput(b->menu, anchor, FLUX_PLACEMENT_BOTTOM_EDGE_LEFT, kind);
+			flux_menu_showinput(b->menu, anchor, flux_menu_placement(b->menu, FLUX_PLACEMENT_BOTTOM_EDGE_LEFT), kind);
 		}
 		return;
 	}

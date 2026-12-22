@@ -14,9 +14,17 @@ typedef struct FluxControlState FluxControlState;
 
 typedef struct FluxColorPickerSnap {
 	FluxColor color;
+	FluxColor previous_color;
 	float     hue, saturation, value;
+	int16_t   min_hue, max_hue;
+	int16_t   min_sat, max_sat;
+	int16_t   min_val, max_val;
 	uint8_t   spectrum;
+	uint8_t   shape;
+	bool      has_previous_color;
 	bool      alpha, hsv, large;
+	bool      spectrum_vis, preview_vis, slider_vis, alpha_slider_vis;
+	bool      channel_input_vis, alpha_input_vis, hex_input_vis;
 	bool      more_button, opened, more_hover, more_pressed, more_focus;
 } FluxColorPickerSnap;
 

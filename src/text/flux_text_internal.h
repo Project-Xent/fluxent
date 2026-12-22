@@ -33,6 +33,7 @@ typedef struct FluxFormatCacheKey {
 	int                  vert_align;
 	DWRITE_WORD_WRAPPING wrapping;
 	int                  rtl;
+	int                  font_slant;
 } FluxFormatCacheKey;
 
 typedef struct FluxFormatCacheEntry {
@@ -55,6 +56,7 @@ typedef struct FluxLayoutCacheKey {
 	uint32_t           run_count;
 	XentTextTrim       trim;
 	uint32_t           max_lines;
+	uint8_t            decorations;
 	uint32_t           max_w_bits;
 	uint32_t           max_h_bits;
 	FluxFormatCacheKey fmt_spec;
@@ -121,6 +123,7 @@ DWRITE_WORD_WRAPPING       policy_to_dwrite_wrapping(XentLineBreakPolicy policy,
 float                      constraint_for_mode(float width_constraint, XentMeasureMode mode);
 DWRITE_TEXT_ALIGNMENT      to_dw_align(FluxTextAlign a);
 DWRITE_PARAGRAPH_ALIGNMENT to_dw_para(FluxTextVAlign a);
+DWRITE_FONT_STYLE          to_dw_slant(XentFontSlant slant);
 bool                       read_line_metrics(IDWriteTextLayout *layout, TextLineMetrics *out);
 void                       free_line_metrics(TextLineMetrics *m);
 float                      kept_line_height(TextLineMetrics const *m, uint32_t max_lines);

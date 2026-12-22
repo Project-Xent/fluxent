@@ -40,12 +40,16 @@ static int inline flux_calendar_fit(float extent, float item) {
 	return n < 1 ? 1 : (n > FLUX_CAL_YD_DIM ? FLUX_CAL_YD_DIM : n);
 }
 
+static int inline flux_calendar_weeks(FluxCalendarState const *d) {
+	return d && d->weeks_in_view >= 2 && d->weeks_in_view <= 8 ? d->weeks_in_view : FLUX_CAL_WEEKS;
+}
+
 static void inline flux_calendar_dims(
   FluxCalendarState const *d, int view, FluxRect const *viewport, int *cols, int *rows
 ) {
 	if (view == FLUX_CAL_MONTH) {
 		*cols = 7;
-		*rows = FLUX_CAL_WEEKS;
+		*rows = flux_calendar_weeks(d);
 		return;
 	}
 	*cols = flux_calendar_fit(viewport->w, d->item [view].w);
@@ -83,7 +87,7 @@ static XentSize inline flux_calendar_desired(FluxCalendarState const *d) {
 	        + 2.0f
 	        + flux_calendar_weekdayh(d)
 	        + 2.0f
-	        + FLUX_CAL_WEEKS * FLUX_CAL_DAY_CELL
+	        + ( float ) flux_calendar_weeks(d) * FLUX_CAL_DAY_CELL
 	        + 2.0f;
 	return ( XentSize ) {w, h};
 }

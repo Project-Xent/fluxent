@@ -52,7 +52,18 @@ int        flux_nav_addseparator(FluxStore *store, XentNodeId nav);
 int        flux_nav_addheader(FluxStore *store, XentNodeId nav, char const *label);
 int        flux_nav_addfooterheader(FluxStore *store, XentNodeId nav, char const *label);
 
-int flux_nav_addchild(FluxStore *store, XentNodeId nav, int parent_index, char const *icon_name, char const *label);
+int  flux_nav_addchild(FluxStore *store, XentNodeId nav, int parent_index, char const *icon_name, char const *label);
+void flux_nav_setitemmeta(
+  FluxStore *store, XentNodeId nav, int index, bool unrealized, bool expanded, bool has_badge, uint8_t badge_mode,
+  int32_t badge_value, char const *badge_icon
+);
+void flux_nav_finishload(FluxStore *store, XentNodeId nav);
+void flux_nav_setshowpanetoggle(FluxStore *store, XentNodeId nav, bool show);
+void flux_nav_setopenpanelength(FluxStore *store, XentNodeId nav, float length);
+void flux_nav_setcompactpanelength(FluxStore *store, XentNodeId nav, float length);
+void flux_nav_setcompactthreshold(FluxStore *store, XentNodeId nav, float width);
+void flux_nav_setexpandedthreshold(FluxStore *store, XentNodeId nav, float width);
+void flux_nav_setfollowfocus(FluxStore *store, XentNodeId nav, bool enabled);
 
 typedef struct FluxTabViewDesc {
 	XentCtx    *ctx;
@@ -80,21 +91,23 @@ int        flux_tabs_addtab(
   FluxStore *store, XentNodeId tabview, char const *icon_name, char const *label, XentNodeId *out_content
 );
 
-bool flux_tabs_setitems(
-  FluxStore *store, XentNodeId tabview, char const *const *icons, char const *const *labels, int count
-);
+bool flux_tabs_setitems(FluxStore *store, XentNodeId tabview, char const *const *pairs, int count);
 bool flux_tabs_mountitems(
-  FluxStore *store, XentNodeId tabview, char const *const *icons, char const *const *labels, int count, int selected,
-  bool add_visible
+  FluxStore *store, XentNodeId tabview, char const *const *pairs, int count, int selected, bool add_visible
 );
 
 XentNodeId flux_tabs_contentnode(FluxStore *store, XentNodeId tabview);
 
+bool       flux_tabs_accelerator(FluxStore *store, XentNodeId tabview, FluxKey key);
 void       flux_tabs_synclayout(FluxStore *store, XentNodeId tabview);
 
 void       flux_tabs_select(FluxStore *store, XentNodeId tabview, int index);
 
 void       flux_tabs_setaddvisible(FluxStore *store, XentNodeId tabview, bool visible);
+void       flux_tabs_setwidthmode(FluxStore *store, XentNodeId tabview, int mode);
+void       flux_tabs_setcloseoverlay(FluxStore *store, XentNodeId tabview, int overlay);
+void       flux_tabs_setclosable(FluxStore *store, XentNodeId tabview, uint8_t const *not_closable, uint32_t count);
+void       flux_tabs_setcanreorder(FluxStore *store, XentNodeId tabview, bool can_reorder);
 
 typedef struct FluxTitleBarDesc {
 	XentCtx    *ctx;
@@ -126,6 +139,7 @@ void       flux_titlebar_setback(FluxStore *store, XentNodeId id, bool show, boo
 void       flux_titlebar_settoggle(FluxStore *store, XentNodeId id, bool show);
 
 void       flux_titlebar_seticon(FluxStore *store, XentNodeId id, char const *icon);
+void       flux_titlebar_seticonimage(FluxStore *store, XentNodeId id, char const *path);
 void       flux_titlebar_setwindowintegration(FluxStore *store, XentNodeId id, bool integrate);
 
 typedef struct FluxMenuBarDesc {
@@ -239,5 +253,8 @@ void flux_pips_setcount(FluxStore *store, XentNodeId pips, int count);
 void flux_pips_setselected(FluxStore *store, XentNodeId pips, int selected);
 void flux_pips_setmaxvisible(FluxStore *store, XentNodeId pips, int max_visible);
 void flux_pips_setnavvisibility(FluxStore *store, XentNodeId pips, int nav_vis);
+void flux_pips_setprevvisibility(FluxStore *store, XentNodeId pips, int prev_vis);
+void flux_pips_setnextvisibility(FluxStore *store, XentNodeId pips, int next_vis);
+void flux_pips_setwrap(FluxStore *store, XentNodeId pips, int wrap);
 
 #endif

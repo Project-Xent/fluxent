@@ -8,11 +8,13 @@
 #include "render/flux_icon.h"
 #include "runtime/flux_anim_driver.h"
 #include "runtime/flux_str.h"
+#include "text/flux_utf.h"
 
 #include "controls/factory/flux_init_items.h"
 #include "fluxent/flux_host.h"
 #include "fluxent/flux_input.h"
 #include "fluxent/flux_window.h"
+#include "controls/behavior/flux_list_internal.h"
 #include "controls/behavior/flux_tree_internal.h"
 #include <xtk/xtk_catalog.h>
 
@@ -33,7 +35,16 @@ static FluxTreeViewState *tree_data(FluxStore *store, XentNodeId id) {
 	return ( FluxTreeViewState * ) nd->component_data;
 }
 
+static FluxTreeViewState *tree_item_owner(XentCtx *ctx, FluxStore *store, XentNodeId parent) {
+	XentNodeId scroll = parent != XENT_NODE_INVALID ? xent_node_parent(ctx, parent) : XENT_NODE_INVALID;
+	XentNodeId list   = scroll != XENT_NODE_INVALID ? xent_node_parent(ctx, scroll) : XENT_NODE_INVALID;
+	XentNodeId root   = list != XENT_NODE_INVALID ? xent_node_parent(ctx, list) : XENT_NODE_INVALID;
+	return root != XENT_NODE_INVALID ? tree_data(store, root) : NULL;
+}
+
 static bool tree_valid(FluxTreeViewState const *d, int h) { return h >= 0 && h < d->node_count && d->nodes [h].in_use; }
+
+static bool tree_has_children(FluxTreeNode const *n) { return n->first_child >= 0 || n->unrealized; }
 
 static bool tree_multi(FluxTreeViewState const *d) { return d->sel_mode == XTK_TREE_SELECT_MULTIPLE; }
 
@@ -169,7 +180,22 @@ static XentNodeId tree_make_row(FluxTreeViewState *d) {
 	xent_sem_setrole(d->ctx, node, XENT_SEM_ROLE_BUTTON);
 	xent_setwpct(d->ctx, node, 1.0f);
 	xent_seth(d->ctx, node, tree_pitch(d));
+	it->internal = true;
 	return node;
+}
+
+static bool tree_is_external_row(FluxStore *store, XentNodeId node) {
+	FluxNodeRec *nd = flux_store_find(store, node);
+	if (!nd || nd->component_type != FLUX_CONTROL_TREE_ITEM || !nd->component_data) return false;
+	return !(( FluxTreeItemState * ) nd->component_data)->internal;
+}
+
+static void tree_drop_internal_rows(FluxTreeViewState *d) {
+	while (d->row_count > 0) {
+		XentNodeId r = d->rows [--d->row_count];
+		if (!tree_is_external_row(d->store, r)) flux_tree_drop(d->store, r);
+	}
+	d->win_count = 0;
 }
 
 static void tree_window_range(FluxTreeViewState *d, int *first, int *last) {
@@ -190,15 +216,19 @@ static void tree_window_range(FluxTreeViewState *d, int *first, int *last) {
 	if (*last > d->flat_count - 1) *last = d->flat_count - 1;
 }
 
+static bool tree_ensure_row_cap(FluxTreeViewState *d, int count) {
+	if (count <= d->row_cap) return true;
+	int cap = d->row_cap ? d->row_cap * 2 : 16;
+	if (cap < count) cap = count;
+	XentNodeId *r = ( XentNodeId * ) realloc(d->rows, sizeof(*r) * ( size_t ) cap);
+	if (!r) return false;
+	d->rows    = r;
+	d->row_cap = cap;
+	return true;
+}
+
 static bool tree_ensure_rows(FluxTreeViewState *d, int count) {
-	if (count > d->row_cap) {
-		int cap = d->row_cap ? d->row_cap * 2 : 16;
-		if (cap < count) cap = count;
-		XentNodeId *r = ( XentNodeId * ) realloc(d->rows, sizeof(*r) * ( size_t ) cap);
-		if (!r) return false;
-		d->rows    = r;
-		d->row_cap = cap;
-	}
+	if (!tree_ensure_row_cap(d, count)) return false;
 	while (d->row_count > count) flux_tree_drop(d->store, d->rows [--d->row_count]);
 	while (d->row_count < count) {
 		XentNodeId row = tree_make_row(d);
@@ -208,7 +238,56 @@ static bool tree_ensure_rows(FluxTreeViewState *d, int count) {
 	return true;
 }
 
-static void tree_bind_row(FluxTreeViewState *d, XentNodeId row, int flat, float pitch) {
+static float tree_scroll_origin(FluxStore *store, XentNodeId list, bool x_axis) {
+	FluxNodeRec     *lnd = flux_store_find(store, list);
+	FluxScrollState *sd  = NULL;
+	XentNodeId       sc  = lnd ? xent_node_first(flux_store_ctx(store), list) : XENT_NODE_INVALID;
+	FluxNodeRec     *snd = sc != XENT_NODE_INVALID ? flux_store_find(store, sc) : NULL;
+	if (snd && snd->component_type == FLUX_CONTROL_SCROLL) sd = ( FluxScrollState * ) snd->component_data;
+	return sd ? (x_axis ? sd->origin_x : sd->origin_y) : 0.0f;
+}
+
+static float tree_custom_left_pad(FluxTreeViewState const *d, FluxTreeNode const *n) {
+	int16_t depth = n->depth;
+	if (n->header) return FLUX_TREE_ROW_MARGIN_H;
+	float zone = tree_multi(d) ? (FLUX_TREE_MULTI_CHEVRON_X + FLUX_TREE_CHEVRON_ZONE_MULTI) : FLUX_TREE_CHEVRON_ZONE;
+	return FLUX_TREE_ROW_MARGIN_H + FLUX_TREE_INDENT * ( float ) depth + zone;
+}
+
+static void tree_bind_custom_row(FluxTreeViewState *d, XentNodeId row, int flat, float pitch, float ox, float oy) {
+	FluxNodeRec       *nd = flux_store_find(d->store, row);
+	FluxTreeItemState *it = nd ? ( FluxTreeItemState * ) nd->component_data : NULL;
+	if (!it) return;
+	it->owner             = d;
+	it->press_on_chevron  = false;
+	it->press_on_checkbox = false;
+	xent_seth(d->ctx, row, pitch);
+	if (d->content_w > 0.0f) xent_setw(d->ctx, row, d->content_w);
+	else xent_setwpct(d->ctx, row, 1.0f);
+	if (flat < 0 || flat >= d->flat_count) {
+		it->flat_index = -1;
+		xent_setpos(d->ctx, row, (XentPoint) {-10000.0f, -10000.0f});
+		return;
+	}
+	FluxTreeNode const *n = &d->nodes [d->flat [flat]];
+	it->flat_index        = flat;
+	xent_setp(
+	  d->ctx, row,
+	  (XentInsets) {tree_custom_left_pad(d, n), FLUX_TREE_ROW_MARGIN_V, FLUX_TREE_ROW_MARGIN_H, FLUX_TREE_ROW_MARGIN_V}
+	);
+	xent_setpos(d->ctx, row, (XentPoint) {-ox, ( float ) flat * pitch - oy});
+	xent_sem_setenabled(d->ctx, row, !n->disabled);
+	if (n->text && n->text [0]) xent_sem_setlabel(d->ctx, row, n->text);
+}
+
+static void tree_bind_custom_rows(FluxTreeViewState *d) {
+	float pitch = tree_pitch(d);
+	float ox    = tree_scroll_origin(d->store, d->list, true);
+	float oy    = tree_scroll_origin(d->store, d->list, false);
+	for (int i = 0; i < d->row_count; i++) tree_bind_custom_row(d, d->rows [i], d->win_first + i, pitch, ox, oy);
+}
+
+static void tree_bind_row(FluxTreeViewState *d, XentNodeId row, int flat, float pitch, float oy) {
 	FluxNodeRec *nd = flux_store_find(d->store, row);
 	if (!nd || !nd->component_data) return;
 	FluxTreeItemState  *it = ( FluxTreeItemState * ) nd->component_data;
@@ -218,23 +297,44 @@ static void tree_bind_row(FluxTreeViewState *d, XentNodeId row, int flat, float 
 	it->press_on_checkbox  = false;
 	nd->render_opacity     = 1.0f;
 	nd->render_translate_y = 0.0f;
-	xent_setpos(d->ctx, row, (XentPoint) {0.0f, ( float ) flat * pitch});
+	xent_setpos(d->ctx, row, (XentPoint) {0.0f, ( float ) flat * pitch - oy});
 	xent_sem_setenabled(d->ctx, row, !n->disabled);
 	if (n->text) xent_sem_setlabel(d->ctx, row, n->text);
+}
+
+static void tree_emit_realize(FluxTreeViewState *d, int first, int last) {
+	XtkHost *host = flux_store_host(d->store);
+	if (!host) return;
+	XtkEvent event = {
+	  .id             = XTK_EVENT_REALIZE,
+	  .target         = ( XtkCtrl ) d->root,
+	  .source         = ( XtkCtrl ) d->root,
+	  .current_target = ( XtkCtrl ) d->root,
+	  .phase          = XTK_EVENT_PHASE_TARGET,
+	  .cause          = XTK_EVENT_CAUSE_PROGRAM,
+	  .payload        = {.kind = XTK_EVENT_PAYLOAD_WINDOW, .u.window = {first, last, 1}},
+	};
+	flux_host_route(host, &event);
 }
 
 static void tree_realize(FluxTreeViewState *d) {
 	int first = 0, last = -1;
 	if (d->flat_count > 0) tree_window_range(d, &first, &last);
+	if (d->custom_items) {
+		tree_bind_custom_rows(d);
+		tree_emit_realize(d, first, last);
+		return;
+	}
 	int count = last - first + 1;
 	if (count < 0) count = 0;
 	if (!tree_ensure_rows(d, count)) return;
 
-	float pitch = tree_pitch(d);
-	for (int i = 0; i < d->row_count; i++) tree_bind_row(d, d->rows [i], first + i, pitch);
 	d->win_first = first;
 	d->win_count = d->row_count;
 	flux_list_setrealized(d->store, d->list, first, first + d->row_count - 1, 1);
+	float pitch = tree_pitch(d);
+	float oy    = tree_scroll_origin(d->store, d->list, false);
+	for (int i = 0; i < d->row_count; i++) tree_bind_row(d, d->rows [i], first + i, pitch, oy);
 }
 
 static XentNodeId tree_row_for_flat(FluxTreeViewState const *d, int flat) {
@@ -245,6 +345,10 @@ static XentNodeId tree_row_for_flat(FluxTreeViewState const *d, int flat) {
 static void tree_sync_flat(FluxTreeViewState *d) {
 	tree_rebuild_flat(d);
 	flux_list_setextent(d->store, d->list, d->flat_count, tree_pitch(d), 0.0f, 1);
+	if (d->custom_items) {
+		tree_bind_custom_rows(d);
+		return;
+	}
 	tree_realize(d);
 }
 
@@ -282,7 +386,7 @@ static bool tree_step(void *ctx, unsigned long now) {
 
 static void tree_on_stale(void *ctx) {
 	FluxTreeViewState *d = ( FluxTreeViewState * ) ctx;
-	if (!d->window) {
+	if (!d->window || d->custom_items) {
 		tree_realize(d);
 		return;
 	}
@@ -315,15 +419,17 @@ static XtkEventPayload tree_state_payload(int flat, bool value) {
 static void tree_toggle_expand(FluxTreeViewState *d, int flat) {
 	int           h = d->flat [flat];
 	FluxTreeNode *n = &d->nodes [h];
-	if (n->first_child < 0) return;
+	if (!tree_has_children(n)) return;
 	n->expanded = !n->expanded;
 	tree_sync_flat(d);
+	if (d->custom_items) flux_tree_notifystale(d->store, d->root);
 
 	d->anim_count = 0;
 	if (n->expanded && d->window) {
-		d->anim_first = flat + 1;
-		d->anim_count = tree_visible_descendants(d, flat);
-		d->anim_start = flux_anim_now();
+		d->anim_parent = flat;
+		d->anim_first  = flat + 1;
+		d->anim_count  = tree_visible_descendants(d, flat);
+		d->anim_start  = flux_anim_now();
 		if (d->anim_count > 0) {
 			flux_anim_register(d, tree_step);
 			tree_tick_entrance(d, d->anim_start);
@@ -367,6 +473,25 @@ static void tree_focus_flat(FluxTreeViewState *d, int flat) {
 	if (row != XENT_NODE_INVALID && d->input) flux_input_setfocus(d->input, row, false);
 }
 
+static int tree_skip_headers(FluxTreeViewState const *d, int target, int step, int fallback) {
+	while (target >= 0 && target < d->flat_count && d->nodes [d->flat [target]].header) target += step;
+	return target < 0 || target >= d->flat_count ? fallback : target;
+}
+
+static XentNodeId tree_tab_entry(void *ctx, XentNodeId group) {
+	FluxTreeViewState *d = ( FluxTreeViewState * ) ctx;
+	( void ) group;
+	int flat = d->focused_flat;
+	for (int i = 0; flat < 0 && d->selected >= 0 && i < d->flat_count; i++)
+		if (d->flat [i] == d->selected) flat = i;
+	return tree_row_for_flat(d, flat < 0 ? tree_skip_headers(d, 0, 1, 0) : flat);
+}
+
+static XentNodeId tree_tab_within(void *ctx, XentNodeId from, XentNodeId to) {
+	FluxTreeViewState *d = ( FluxTreeViewState * ) ctx;
+	return flux_list_tabwithin(d->ctx, d->host, XENT_NODE_INVALID, from, to);
+}
+
 static int tree_page_rows(FluxTreeViewState *d) {
 	float offset = 0.0f, extent = 0.0f, cross = 0.0f;
 	if (flux_list_viewport(d->store, d->list, &offset, &extent, &cross) && tree_pitch(d) > 0.0f) {
@@ -392,6 +517,8 @@ static bool tree_key_nav(FluxTreeViewState *d, int flat, FluxKey key) {
 	int target = tree_nav_delta(d, flat, key);
 	if (target < 0) target = 0;
 	if (target > d->flat_count - 1) target = d->flat_count - 1;
+	bool up = key == FLUX_KEY_UP || key == FLUX_KEY_PAGE_UP || key == FLUX_KEY_END;
+	target  = tree_skip_headers(d, target, up ? -1 : 1, flat);
 	if (target == flat && key != FLUX_KEY_HOME && key != FLUX_KEY_END) return true;
 	FluxStore *store = d->store;
 	XentNodeId root  = d->root;
@@ -402,11 +529,12 @@ static bool tree_key_nav(FluxTreeViewState *d, int flat, FluxKey key) {
 }
 
 static bool tree_key_right(FluxTreeViewState *d, FluxTreeNode const *n, int flat) {
-	if (n->first_child < 0) return false;
+	if (!tree_has_children(n)) return false;
 	if (!n->expanded) {
 		tree_toggle_expand(d, flat);
 		return true;
 	}
+	if (n->first_child < 0) return true;
 	FluxStore *store = d->store;
 	XentNodeId root  = d->root;
 	tree_select_single(d, flat + 1);
@@ -416,7 +544,7 @@ static bool tree_key_right(FluxTreeViewState *d, FluxTreeNode const *n, int flat
 }
 
 static bool tree_key_left(FluxTreeViewState *d, FluxTreeNode const *n, int flat) {
-	if (n->expanded && n->first_child >= 0) {
+	if (n->expanded && tree_has_children(n)) {
 		tree_toggle_expand(d, flat);
 		return true;
 	}
@@ -463,6 +591,22 @@ static bool tree_key_is_nav(FluxKey key) {
 	    || key == FLUX_KEY_PAGE_DOWN;
 }
 
+static bool tree_key_cell(FluxTreeViewState *d, FluxKey key) {
+	int step   = key == FLUX_KEY_RIGHT ? 1 : -1;
+	int target = d->focus_cell + step;
+	if (target >= 0 && target < d->cells && target != d->focus_cell) {
+		d->focus_cell = target;
+		tree_repaint(d);
+	}
+	return true;
+}
+
+static bool tree_key_enter_cells(FluxTreeViewState *d, FluxTreeNode const *n, int flat) {
+	if (!tree_has_children(n)) return tree_key_invoke(d, n, flat);
+	tree_toggle_expand(d, flat);
+	return true;
+}
+
 static bool tree_item_key(void *ctx, FluxKey key, bool down) {
 	if (!down) return false;
 	FluxTreeItemState *it   = ( FluxTreeItemState * ) ctx;
@@ -473,8 +617,10 @@ static bool tree_item_key(void *ctx, FluxKey key, bool down) {
 
 	if (tree_key_is_nav(key)) return tree_key_nav(d, flat, key);
 	if (key == FLUX_KEY_SPACE) return tree_key_space(d, n, flat);
-	if (key == FLUX_KEY_ENTER) return tree_key_invoke(d, n, flat);
 	bool plain = !key_down(FLUX_KEY_CONTROL) && !key_down(FLUX_KEY_SHIFT) && !key_down(FLUX_KEY_ALT);
+	if (d->cells > 0 && key == FLUX_KEY_ENTER) return tree_key_enter_cells(d, n, flat);
+	if (d->cells > 0 && plain && (key == FLUX_KEY_LEFT || key == FLUX_KEY_RIGHT)) return tree_key_cell(d, key);
+	if (key == FLUX_KEY_ENTER) return tree_key_invoke(d, n, flat);
 	if (key == FLUX_KEY_RIGHT) return plain && tree_key_right(d, n, flat);
 	if (key == FLUX_KEY_LEFT) return plain && tree_key_left(d, n, flat);
 	return false;
@@ -482,7 +628,6 @@ static bool tree_item_key(void *ctx, FluxKey key, bool down) {
 
 static void tree_item_down(void *ctx, float x, float y, int clicks) {
 	( void ) y;
-	( void ) clicks;
 	FluxTreeItemState *it   = ( FluxTreeItemState * ) ctx;
 	FluxTreeViewState *d    = it->owner;
 	int                flat = it->flat_index;
@@ -504,7 +649,7 @@ static void tree_item_down(void *ctx, float x, float y, int clicks) {
 	}
 	else chevron = x >= ix && x < ix + FLUX_TREE_CHEVRON_ZONE;
 
-	if (chevron && n->first_child >= 0) {
+	if ((chevron || clicks == 2) && tree_has_children(n)) {
 		it->press_on_chevron = true;
 		tree_toggle_expand(d, flat);
 	}
@@ -549,6 +694,115 @@ static void tree_destroy(void *component_data) {
 	free(d->flat);
 	free(d->rows);
 	free(d);
+}
+
+XentNodeId flux_treeitem_init(FluxListItemDesc const *info) {
+	if (!info || !info->ctx || !info->store) return XENT_NODE_INVALID;
+	XentNodeId node = flux_factory_createnode(info->ctx, info->store, info->parent, FLUX_CONTROL_TREE_ITEM);
+	if (node == XENT_NODE_INVALID) return XENT_NODE_INVALID;
+
+	FluxNodeRec       *nd = flux_store_find(info->store, node);
+	FluxTreeItemState *it = nd ? ( FluxTreeItemState * ) calloc(1, sizeof(FluxTreeItemState)) : NULL;
+	if (!nd || !it) {
+		free(it);
+		return flux_factory_failnode(info->ctx, info->store, node);
+	}
+	it->owner                        = tree_item_owner(info->ctx, info->store, info->parent);
+	it->flat_index                   = -1;
+	it->internal                     = false;
+	nd->component_data               = it;
+	nd->destroy_component_data       = free;
+	nd->behavior.on_click            = tree_item_click;
+	nd->behavior.on_click_ctx        = it;
+	nd->behavior.on_pointer_down     = tree_item_down;
+	nd->behavior.on_pointer_down_ctx = it;
+	nd->behavior.on_key              = tree_item_key;
+	nd->behavior.on_key_ctx          = it;
+
+	xent_setproto(info->ctx, node, XENT_PROTOCOL_FLEX);
+	xent_setflexdir(info->ctx, node, XENT_FLEX_ROW);
+	xent_setitems(info->ctx, node, XENT_FLEX_ALIGN_CENTER);
+	xent_setwpct(info->ctx, node, 1.0f);
+	xent_setfocusable(info->ctx, node, true);
+	xent_sem_setrole(info->ctx, node, XENT_SEM_ROLE_BUTTON);
+	return node;
+}
+
+void flux_treeitem_bindowner(FluxStore *store, XentNodeId item) {
+	FluxNodeRec       *nd = flux_store_find(store, item);
+	FluxTreeItemState *it = nd ? ( FluxTreeItemState * ) nd->component_data : NULL;
+	if (!it || it->owner) return;
+	XentCtx   *ctx    = flux_store_ctx(store);
+	XentNodeId parent = ctx ? xent_node_parent(ctx, item) : XENT_NODE_INVALID;
+	it->owner         = parent != XENT_NODE_INVALID ? tree_item_owner(ctx, store, parent) : NULL;
+}
+
+XentNodeId flux_tree_contentnode(FluxStore *store, XentNodeId tree) {
+	FluxTreeViewState *d = tree_data(store, tree);
+	return d ? d->host : XENT_NODE_INVALID;
+}
+
+void flux_tree_setrealizedfirst(FluxStore *store, XentNodeId tree, int first) {
+	FluxTreeViewState *d = tree_data(store, tree);
+	if (d) d->realized_first = first > 0 ? first : 0;
+}
+
+void flux_tree_setcontentw(FluxStore *store, XentNodeId tree, float content_w) {
+	FluxTreeViewState *d = tree_data(store, tree);
+	if (!d) return;
+	d->content_w = isfinite(content_w) && content_w > 0.0f ? content_w : 0.0f;
+	flux_list_setcontentw(store, d->list, content_w);
+	if (d->custom_items) tree_bind_custom_rows(d);
+}
+
+void flux_tree_setscroll(FluxStore *store, XentNodeId tree, float x, float y) {
+	FluxTreeViewState *d = tree_data(store, tree);
+	if (d) flux_list_setscroll(store, d->list, x, y);
+}
+
+void flux_tree_applypending(FluxStore *store, XentNodeId tree) {
+	FluxTreeViewState *d = tree_data(store, tree);
+	if (!d || d->host == XENT_NODE_INVALID) return;
+	int count = 0;
+	for (XentNodeId c = xent_node_first(d->ctx, d->host); c != XENT_NODE_INVALID; c = xent_node_next(d->ctx, c))
+		if (tree_is_external_row(store, c)) count++;
+	if (count == 0 && !d->custom_items) return;
+	if (!d->custom_items) {
+		tree_drop_internal_rows(d);
+		d->custom_items = true;
+	}
+	if (!tree_ensure_row_cap(d, count)) return;
+	int idx = 0;
+	for (XentNodeId c = xent_node_first(d->ctx, d->host); c != XENT_NODE_INVALID && idx < count;
+	  c               = xent_node_next(d->ctx, c))
+	{
+		if (tree_is_external_row(store, c)) d->rows [idx++] = c;
+	}
+	d->row_count = idx;
+	d->win_first = d->realized_first;
+	d->win_count = idx;
+	int last     = idx > 0 ? d->win_first + idx - 1 : d->win_first - 1;
+	flux_list_setextent(d->store, d->list, d->flat_count, tree_pitch(d), 0.0f, 1);
+	flux_list_setrealized(d->store, d->list, d->win_first, last, 1);
+	tree_bind_custom_rows(d);
+}
+
+void flux_tree_notifystale(FluxStore *store, XentNodeId tree) {
+	FluxTreeViewState *d = tree_data(store, tree);
+	if (!d || !d->custom_items) return;
+	int first = 0, last = -1;
+	if (d->flat_count > 0) tree_window_range(d, &first, &last);
+	if (first < d->win_first || last > d->win_first + d->win_count - 1 || d->win_count == 0)
+		tree_emit_realize(d, first, last);
+}
+
+uint32_t flux_tree_stick(XentCtx *ctx, FluxStore *store, XentNodeId node, struct FluxNodeRec *nd) {
+	( void ) ctx;
+	( void ) node;
+	FluxTreeViewState *d = nd ? ( FluxTreeViewState * ) nd->component_data : NULL;
+	if (!d || !d->custom_items) return 0u;
+	tree_bind_custom_rows(d);
+	return 0u;
 }
 
 XentNodeId flux_tree_init(FluxTreeViewDesc const *info) {
@@ -603,9 +857,23 @@ XentNodeId flux_tree_init(FluxTreeViewDesc const *info) {
 	flux_list_onstale(info->store, list, tree_on_stale, d);
 	flux_list_uiaflatten(info->store, list);
 	FluxNodeRec *list_nd = flux_store_find(info->store, list);
-	if (list_nd) list_nd->uia = &tree_uia_hidden;
+	if (list_nd) {
+		list_nd->uia                    = &tree_uia_hidden;
+		list_nd->behavior.tab_entry     = tree_tab_entry;
+		list_nd->behavior.tab_within    = tree_tab_within;
+		list_nd->behavior.tab_entry_ctx = d;
+	}
 	xent_sem_setrole(info->ctx, root, XENT_SEM_ROLE_CONTAINER);
 	return root;
+}
+
+static uint32_t tree_parse_glyph(char const *glyph) {
+	if (!glyph || !glyph [0]) return 0u;
+	wchar_t const *wc = flux_icon_lookup(glyph);
+	if (wc && wc [0]) return ( uint32_t ) wc [0];
+	uint32_t cp = 0u;
+	flux_utf8_decode(glyph, ( uint32_t ) strlen(glyph), 0u, &cp);
+	return cp;
 }
 
 static int tree_add_node(FluxTreeViewState *d, int parent, char const *text, char const *icon) {
@@ -671,10 +939,15 @@ static bool tree_model_build(FluxTreeViewState *next, XtkTreeModelView const *mo
 		int handle = tree_add_node(next, parent, item.text, item.icon);
 		if (handle < 0) return false;
 		next->nodes [handle].expanded = (item.flags & XTK_TREE_MODEL_EXPANDED) != 0u;
-		next->nodes [handle].disabled = (item.flags & XTK_TREE_MODEL_DISABLED) != 0u;
+		next->nodes [handle].disabled
+		  = (item.flags & XTK_TREE_MODEL_DISABLED) != 0u || (item.flags & XTK_TREE_MODEL_HEADER);
+		next->nodes [handle].header     = (item.flags & XTK_TREE_MODEL_HEADER) != 0u;
+		next->nodes [handle].unrealized = (item.flags & XTK_TREE_MODEL_UNREALIZED) != 0u;
 		next->nodes [handle].sel_state
 		  = (item.flags & XTK_TREE_MODEL_CHECKED) ? FLUX_TREE_SEL_SELECTED : FLUX_TREE_SEL_NONE;
-		handles [i] = handle;
+		next->nodes [handle].glyph_open   = tree_parse_glyph(item.expanded_glyph);
+		next->nodes [handle].glyph_closed = tree_parse_glyph(item.collapsed_glyph);
+		handles [i]                       = handle;
 	}
 	for (uint32_t i = model->count; i > 0u; i--) {
 		int h = handles [i - 1u];
@@ -694,6 +967,17 @@ static void tree_model_adopt(FluxTreeViewState *d, FluxTreeViewState *next) {
 	next->nodes   = NULL;
 }
 
+static void tree_extend_entrance(FluxTreeViewState *d) {
+	if (d->anim_count <= 0 || d->anim_parent >= d->flat_count) return;
+	int count = tree_visible_descendants(d, d->anim_parent);
+	if (count == d->anim_count) return;
+	d->anim_first = d->anim_parent + 1;
+	d->anim_count = count;
+	if (count <= 0) return;
+	d->anim_start = flux_anim_now();
+	flux_anim_register(d, tree_step);
+}
+
 bool flux_tree_setmodel(FluxStore *store, XentNodeId tree, XtkTreeModelView const *model) {
 	FluxTreeViewState *d = tree_data(store, tree);
 	if (!d || !model || model->count > INT_MAX) return false;
@@ -708,6 +992,7 @@ bool flux_tree_setmodel(FluxStore *store, XentNodeId tree, XtkTreeModelView cons
 	}
 	tree_model_adopt(d, &next);
 	tree_sync_flat(d);
+	tree_extend_entrance(d);
 	tree_repaint(d);
 	return true;
 }
@@ -727,6 +1012,24 @@ void flux_tree_setmode(FluxStore *store, XentNodeId tree, XtkTreeSelMode mode) {
 	d->selected = -1;
 	for (int i = 0; i < d->node_count; i++)
 		if (d->nodes [i].in_use) d->nodes [i].sel_state = FLUX_TREE_SEL_NONE;
+	if (d->custom_items) tree_bind_custom_rows(d);
+	tree_repaint(d);
+}
+
+void flux_tree_setcells(FluxStore *store, XentNodeId tree, int cells) {
+	FluxTreeViewState *d = tree_data(store, tree);
+	if (!d) return;
+	d->cells = cells > 0 ? cells : 0;
+	if (d->focus_cell >= d->cells) d->focus_cell = d->cells > 0 ? d->cells - 1 : 0;
+	tree_repaint(d);
+}
+
+void flux_tree_setglyph(FluxStore *store, XentNodeId tree, char const *glyph, bool expanded) {
+	FluxTreeViewState *d = tree_data(store, tree);
+	if (!d) return;
+	uint32_t cp = tree_parse_glyph(glyph);
+	if (expanded) d->glyph_open = cp;
+	else d->glyph_closed = cp;
 	tree_repaint(d);
 }
 
@@ -761,7 +1064,7 @@ int flux_tree_uiaexpand(FluxStore *store, XentNodeId node) {
 	FluxTreeItemState *it = tree_item_data(store, node);
 	if (!it) return 3;
 	FluxTreeNode const *n = &it->owner->nodes [it->owner->flat [it->flat_index]];
-	if (n->first_child < 0) return 3;
+	if (!tree_has_children(n)) return 3;
 	return n->expanded ? 1 : 0;
 }
 

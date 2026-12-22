@@ -327,12 +327,10 @@ XtkEl *wizard_view(XtkUi *ui, void *model) {
 		  xtk_dialog(
 			ui, m->installing ? "Cancel installation?" : "Exit setup?",
 			(XtkDialogDesc) {
-			  .open     = m->exit_open,
-			  .primary  = m->installing ? "Cancel installation" : "Exit setup",
-			  .close    = m->installing ? "Keep installing" : "Continue",
-			  .w        = 420,
-			  .contenth = 48,
-			  .result   = xtk_msg(MSG_EXIT_RESULT)},
+			  .open    = m->exit_open,
+			  .primary = m->installing ? "Cancel installation" : "Exit setup",
+			  .close   = m->installing ? "Keep installing" : "Continue",
+			  .result  = xtk_msg(MSG_EXIT_RESULT)},
 			xtk_kids(xtk_text(
 			  ui, m->installing ? "Files copied so far will be removed." : "Xent Sample has not been installed yet.",
 			  (XtkTextDesc) {.size = 14}

@@ -2,7 +2,10 @@
 
 XtkEl *page_scroll_bar(XtkUi *ui, Model const *m) {
 	return xtk_column(
-	  ui, (XtkStackDesc) {.gap = 20, .align = XENT_FLEX_ALIGN_STRETCH},
+	  ui,
+	  (XtkStackDesc) {
+		.gap = 20, .align = XENT_FLEX_ALIGN_STRETCH
+    },
 	  xtk_kids(
 		page_header(
 		  ui, "ScrollBar",
@@ -54,6 +57,63 @@ XtkEl *page_scroll_bar(XtkUi *ui, Model const *m) {
 			  NAN, 200
 			),
 			NULL, NULL
+		  )
+		),
+		example(
+		  ui,
+		  "ScrollViewer: visible horizontal bar, hidden vertical bar with VerticalAnchorRatio=1 (left) vs "
+		  "VerticalScrollMode=Disabled (right).",
+		  demo_card(
+			ui,
+			xtk_row(
+			  ui, (XtkStackDesc) {.gap = 16},
+			  xtk_kids(
+				xtk_automation(
+				  ui,
+				  xtk_sized(
+					xtk_scroll(
+					  ui,
+					  (XtkScrollDesc) {
+						.hbar      = XTK_SCROLLBAR_VIS_VISIBLE,
+						.vbar      = XTK_SCROLLBAR_VIS_HIDDEN,
+						.vanchor   = 1.0f,
+						.completed = xtk_msg(MSG_SCROLL_DONE),
+					  },
+					  xtk_kids(xtk_sized(
+						xtk_card(
+						  ui, (XtkStackDesc) {.padding = {12, 12, 12, 12}},
+						  xtk_kids(xtk_text(ui, "H Visible / V Hidden / VAnchor=1.0", (XtkTextDesc) {0}))
+						),
+						600, 400
+					  ))
+					),
+					260, 160
+				  ),
+				  &(XtkAutomation) {.id = "scroll-sv-main", .name = "ScrollViewer Anchor"}
+				),
+				xtk_automation(
+				  ui,
+				  xtk_sized(
+					xtk_scroll(
+					  ui,
+					  (XtkScrollDesc) {
+						.vmode = XTK_SCROLL_MODE_DISABLED,
+					  },
+					  xtk_kids(xtk_sized(
+						xtk_card(
+						  ui, (XtkStackDesc) {.padding = {12, 12, 12, 12}},
+						  xtk_kids(xtk_text(ui, "VScrollMode=Disabled", (XtkTextDesc) {0}))
+						),
+						600, 400
+					  ))
+					),
+					260, 160
+				  ),
+				  &(XtkAutomation) {.id = "scroll-sv-locked", .name = "ScrollViewer VLocked"}
+				)
+			  )
+			),
+			xtk_fmt(ui, "Scroll completed: %d", m->scroll_done), NULL
 		  )
 		)
 	  )

@@ -47,6 +47,9 @@ void        flux_picker_setenabled(FluxStore *store, XentNodeId id, bool enabled
 void        flux_datepicker_setdate(FluxStore *store, XentNodeId id, int date);
 void        flux_datepicker_setminyear(FluxStore *store, XentNodeId id, int year);
 void        flux_datepicker_setmaxyear(FluxStore *store, XentNodeId id, int year);
+void        flux_datepicker_setvisible(FluxStore *store, XentNodeId id, int kind, bool visible);
+void        flux_datepicker_setformat(FluxStore *store, XentNodeId id, int kind, char const *fmt);
+void        flux_datepicker_setcalendar(FluxStore *store, XentNodeId id, char const *calendar_id);
 
 void        flux_timepicker_settime(FluxStore *store, XentNodeId id, int minutes);
 void        flux_timepicker_setclock(FluxStore *store, XentNodeId id, int clock);

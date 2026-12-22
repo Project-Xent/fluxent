@@ -185,11 +185,12 @@ static float top_layout_width(FluxNavViewState const *d, XentNodeId node) {
 
 static void top_measure_presenter(FluxNavViewState const *d, FluxNavViewItem const *it, bool icon) {
 	bool     header = it->kind == FLUX_NAV_ITEM_HEADER;
+	bool     kids   = it->has_children || it->unrealized;
 	XentCtx *ctx    = d->ctx;
 	float    pad    = header ? 0.0f : TOP_ROOT_MARGIN;
 	xent_setp(ctx, d->top_measure_row, (XentInsets) {pad, 0, pad, 0});
 	xent_setcollapsed(ctx, d->top_measure_icon, !icon);
-	xent_setcollapsed(ctx, d->top_measure_chevron, !it->has_children);
+	xent_setcollapsed(ctx, d->top_measure_chevron, !kids);
 	xent_setm(
 	  ctx, d->top_measure_chevron, (XentInsets) {icon ? TOP_CHEVRON_ICON_INSET : TOP_CHEVRON_TEXT_INSET, 0, 0, 0}
 	);
@@ -203,10 +204,11 @@ static void top_measure_presenter(FluxNavViewState const *d, FluxNavViewItem con
 static float top_measure_item(FluxNavViewState const *d, FluxNavViewItem const *it) {
 	if (it->kind == FLUX_NAV_ITEM_SETTINGS) return TOP_ICON_ONLY_W;
 	if (it->kind == FLUX_NAV_ITEM_SEPARATOR) return FLUX_NAV_SEP_TOP_W;
-	bool icon = flux_icon_lookup(it->icon_name) != NULL;
-	if (icon && (!it->label || !it->label [0])) return TOP_ICON_ONLY_W;
+	bool  icon    = flux_icon_lookup(it->icon_name) != NULL;
+	float badge_w = it->has_badge ? fmaxf(0.0f, flux_nav_badgew(it->badge_mode, it->badge_value) - 14.0f) : 0.0f;
+	if (icon && (!it->label || !it->label [0])) return TOP_ICON_ONLY_W + badge_w;
 	top_measure_presenter(d, it, icon);
-	return top_layout_width(d, d->top_measure_row);
+	return top_layout_width(d, d->top_measure_row) + badge_w;
 }
 
 float flux_nav_topitemw(FluxNavViewState const *d, FluxNavViewItem *it) {
@@ -484,7 +486,7 @@ void flux_nav_toplayout(FluxNavViewState *d, bool top) {
 	xent_setcollapsed(d->ctx, d->top_spacer, !top);
 	flux_uia_parthooks(d->store, d->items_host, top ? &top_uia_primary : &top_uia_menu_host);
 	flux_uia_parthooks(d->store, d->footer_host, top ? &top_uia_footer : &top_uia_repeater);
-	if (d->title_bar != XENT_NODE_INVALID) flux_titlebar_settoggle(d->store, d->title_bar, !top);
+	if (d->title_bar != XENT_NODE_INVALID) flux_titlebar_settoggle(d->store, d->title_bar, !top && d->show_pane_toggle);
 	if (!top) top_clear_overflow(d);
 	for (int i = 0; i < d->count; i++) d->items [i].top_w = 0.0f;
 	top_restack(d);

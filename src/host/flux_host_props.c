@@ -144,6 +144,14 @@ void flux_host_clearprops(FluxHostState *R, XtkCtrl control) {
 	}
 }
 
+void flux_host_clearpropsmask(FluxHostState *R, uint8_t const *bits, uint32_t nbits) {
+	for (uint32_t i = 0; i < R->prop_cap; i++) {
+		if (R->props [i].slot_state != PROP_LIVE) continue;
+		uint32_t index = xent_node_index(flux_host_asnode(R->props [i].control));
+		if (index < nbits && (bits [index >> 3] & (1u << (index & 7u)))) prop_erase(R, &R->props [i]);
+	}
+}
+
 void flux_host_rollbackprop(FluxHostState *R, UndoProp *prop) {
 	PropEntry *e = flux_host_propfind(R, prop->control, prop->id);
 	if (!prop->had_value) {

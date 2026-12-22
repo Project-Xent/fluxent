@@ -1,6 +1,7 @@
 #include "controls/draw/flux_control_record_internal.h"
 
 #include "controls/state/flux_title_bar_state.h"
+#include "render/flux_resource_intern.h"
 
 static bool titlebar_hit(float hx, float hy, FluxRect const *r) {
 	return hx >= r->x && hx < r->x + r->w && hy >= r->y && hy < r->y + r->h;
@@ -39,8 +40,14 @@ static bool titlebar_draw_icon(
   XentDlBuilder *b, FluxRect const *bounds, FluxRect const *ir, FluxTitleBarSnap const *tb, FluxThemeColors const *t
 ) {
 	char const *glyph = tb->icon_glyph;
+	FluxRect    r     = {bounds->x + ir->x, bounds->y + ir->y, ir->w, ir->h};
+	if (tb->icon_image) {
+		if (tb->inactive && !xent_dl_pushopacity(b, 0.5f)) return false;
+		bool ok
+		  = xent_dl_drawimg(b, flux_rec_xrect(&r), flux_resource_internpath(tb->icon_image), XENT_IMAGE_FIT_UNIFORM);
+		return (!tb->inactive || xent_dl_popopacity(b)) && ok;
+	}
 	if (!glyph || !glyph [0]) return true;
-	FluxRect      r     = {bounds->x + ir->x, bounds->y + ir->y, ir->w, ir->h};
 	XentTextStyle style = {
 	  .font_size   = FLUX_TB_ICON,
 	  .font_weight = 400u,
@@ -129,7 +136,7 @@ bool flux_rec_titlebar(
 	FluxTitleBarSnap const *tb    = &snap->u.title_bar;
 	FluxRect                local = {0.0f, 0.0f, bounds->w, bounds->h};
 	FluxTitleBarLayout      l     = flux_titlebar_layout(
-	  &local, tb->show_back, tb->show_pane_toggle, tb->icon_glyph && tb->icon_glyph [0], &tb->frame
+	  &local, tb->show_back, tb->show_pane_toggle, (tb->icon_glyph && tb->icon_glyph [0]) || tb->icon_image, &tb->frame
 	);
 	if (!flux_rec_fillbg(b, snap, bounds)) return false;
 	FluxPoint pointer = {state->hovered ? snap->hover_local_x : -1.0f, snap->hover_local_y};

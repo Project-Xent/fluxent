@@ -25,6 +25,8 @@ void                              flux_dmanip_vpsetrect(FluxDManipViewport *vp, 
 void                              flux_dmanip_vpsetcontent(FluxDManipViewport *vp, int x, int w, int h);
 void                              flux_dmanip_vpsetaxes(FluxDManipViewport *vp, bool x, bool y);
 
+bool                              flux_dmanip_vpactive(FluxDManipViewport const *vp);
+
 void                              flux_dmanip_vpsetdpi(FluxDManipViewport *vp, float scale);
 
 void                              flux_dmanip_vpsetsnapy(FluxDManipViewport *vp, float interval);

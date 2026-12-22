@@ -19,7 +19,7 @@ static bool menu_set_keyboard_index(FluxMenu *m, int idx) {
 }
 
 static bool menu_handle_move_key(FluxMenu *m, int from, int dir) {
-	int idx = find_next(m, from, dir, m->parent == NULL);
+	int idx = find_next(m, from, dir);
 	return menu_set_keyboard_index(m, idx);
 }
 

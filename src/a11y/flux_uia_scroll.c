@@ -44,12 +44,13 @@ static void uia_redraw_scroll_popup(FluxUiaContext const *info, XentNodeId node)
 }
 
 static void uia_scroll_apply(FluxUiaContext const *info, UiaScrollView const *sv, float x, float y) {
-	if (sv->sd->reports) flux_scroll_request(info->store, sv->node, x, y);
-	else {
-		sv->sd->scroll_x = x;
-		sv->sd->scroll_y = y;
-		flux_scroll_offsetchanged(sv->sd);
+	sv->sd->scroll_x = x;
+	sv->sd->scroll_y = y;
+	if (sv->sd->reports) {
+		sv->sd->user_moved     = 1;
+		sv->sd->settle_pending = 1;
 	}
+	flux_scroll_offsetchanged(sv->sd);
 	uia_redraw_scroll_popup(info, sv->node);
 }
 
@@ -107,10 +108,11 @@ static HRESULT STDMETHODCALLTYPE scr_scroll(IScrollProvider *p, enum ScrollAmoun
 	if (hk && hk->scroll_by) hk->scroll_by(self->info.store, self->node, uia_item_step(v));
 	if (hk) return S_OK;
 	if (!uia_scroll_view(&self->info, self->node, &sv)) return UIA_E_ELEMENTNOTAVAILABLE;
-	if ((h != ScrollAmount_NoAmount && sv.max_x <= 0.0f) || (v != ScrollAmount_NoAmount && sv.max_y <= 0.0f))
-		return UIA_E_INVALIDOPERATION;
-	float x = uia_clamp(sv.sd->scroll_x + uia_scroll_step(h, sv.rect.w), sv.max_x);
-	float y = uia_clamp(sv.sd->scroll_y + uia_scroll_step(v, sv.rect.h), sv.max_y);
+	bool can_x = !sv.sd->h_locked && sv.max_x > 0.0f;
+	bool can_y = !sv.sd->v_locked && sv.max_y > 0.0f;
+	if ((h != ScrollAmount_NoAmount && !can_x) || (v != ScrollAmount_NoAmount && !can_y)) return UIA_E_INVALIDOPERATION;
+	float x = can_x ? uia_clamp(sv.sd->scroll_x + uia_scroll_step(h, sv.rect.w), sv.max_x) : sv.sd->scroll_x;
+	float y = can_y ? uia_clamp(sv.sd->scroll_y + uia_scroll_step(v, sv.rect.h), sv.max_y) : sv.sd->scroll_y;
 	uia_scroll_apply(&self->info, &sv, x, y);
 	return S_OK;
 }
@@ -124,6 +126,8 @@ static HRESULT STDMETHODCALLTYPE scr_set_percent(IScrollProvider *p, double h, d
 	if (!uia_scroll_view(&self->info, self->node, &sv)) return UIA_E_ELEMENTNOTAVAILABLE;
 	if ((h != UIA_NO_SCROLL && (h < 0.0 || h > 100.0)) || (v != UIA_NO_SCROLL && (v < 0.0 || v > 100.0)))
 		return E_INVALIDARG;
+	if ((h != UIA_NO_SCROLL && sv.sd->h_locked) || (v != UIA_NO_SCROLL && sv.sd->v_locked))
+		return UIA_E_INVALIDOPERATION;
 	float x = h == UIA_NO_SCROLL ? sv.sd->scroll_x : ( float ) (h / 100.0) * sv.max_x;
 	float y = v == UIA_NO_SCROLL ? sv.sd->scroll_y : ( float ) (v / 100.0) * sv.max_y;
 	uia_scroll_apply(&self->info, &sv, x, y);
@@ -171,7 +175,9 @@ static HRESULT                   uia_scrollable(IScrollProvider *p, BOOL *out, b
 	if (!out) return E_POINTER;
 	if (hk) *out = vertical && hk->scroll_info(self->info.store, self->node, &percent, &view);
 	if (hk) return S_OK;
-	*out = uia_scroll_view(&self->info, self->node, &sv) && (vertical ? sv.max_y : sv.max_x) > 0.0f;
+	bool ok     = uia_scroll_view(&self->info, self->node, &sv);
+	bool locked = ok && (vertical ? sv.sd->v_locked : sv.sd->h_locked);
+	*out        = ok && !locked && (vertical ? sv.max_y : sv.max_x) > 0.0f;
 	return S_OK;
 }
 

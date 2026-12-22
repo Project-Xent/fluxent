@@ -72,6 +72,7 @@ typedef enum FluxAppBarKind
 	FLUX_APPBAR_BUTTON = 0,
 	FLUX_APPBAR_TOGGLE,
 	FLUX_APPBAR_SEPARATOR,
+	FLUX_APPBAR_ELEMENT,
 } FluxAppBarKind;
 
 typedef enum FluxAppBarView
@@ -87,6 +88,9 @@ typedef struct FluxAppBarItemState {
 	FluxStore  *store;
 	FluxText   *text;
 	XentNodeId  node;
+	XentNodeId  content_box;
+	XentNodeId  fly_node;
+	XentInsets  pad;
 	uint8_t     kind;
 	uint8_t     view;
 	char const *label;
@@ -137,6 +141,7 @@ typedef struct FluxCmdBarState {
 	bool             enabled;
 	uint8_t          mode;
 	uint8_t          label_pos;
+	bool             flat;
 	uint8_t          more_vis;
 	bool             open_up;
 	bool             with_button;
@@ -178,6 +183,9 @@ typedef struct FluxCmdBarState {
 	bool             anim_open;
 	bool             animating;
 	float            reveal;
+	bool             overflow_pending;
+	bool             overflow_announced;
+	int32_t          overflow_action;
 } FluxCmdBarState;
 
 #endif

@@ -84,16 +84,41 @@ XtkEl *page_slider(XtkUi *ui, Model const *m) {
 			  xtk_slider(
 				ui,
 				(XtkSliderDesc) {
-				  .range          = true,
-				  .range_start    = m->slider_range_lo,
-				  .range_end      = m->slider_range_hi,
-				  .tick           = 10,
-				  .tick_placement = XTK_TICK_OUTSIDE,
-				  .change_range   = xtk_msg(MSG_SLIDER_RANGE)}
+				  .range            = true,
+				  .range_start      = m->slider_range_lo,
+				  .range_end        = m->slider_range_hi,
+				  .tick             = 10,
+				  .tick_placement   = XTK_TICK_OUTSIDE,
+				  .change_range     = xtk_msg(MSG_SLIDER_RANGE),
+				  .thumb_drag_start = xtk_msg(MSG_SLIDER_DRAG_START),
+				  .thumb_drag_end   = xtk_msg(MSG_SLIDER_DRAG_END)}
 			  ),
 			  300, NAN
 			),
-			xtk_fmt(ui, "%.0f - %.0f", m->slider_range_lo, m->slider_range_hi), NULL
+			xtk_fmt(
+			  ui, "%.0f - %.0f | drags: %d%s", m->slider_range_lo, m->slider_range_hi, m->slider_drags,
+			  m->slider_dragging ? " (dragging)" : ""
+			),
+			NULL
+		  )
+		),
+		example(
+		  ui, "A reversed Slider with a Header and no thumb tooltip.",
+		  demo_card(
+			ui,
+			xtk_sized(
+			  xtk_slider(
+				ui,
+				(XtkSliderDesc) {
+				  .value            = m->slider_rev,
+				  .reversed         = true,
+				  .no_thumb_tooltip = true,
+				  .header           = "Volume",
+				  .change           = xtk_msg(MSG_SLIDER_REV)}
+			  ),
+			  300, NAN
+			),
+			xtk_fmt(ui, "%.0f", m->slider_rev), NULL
 		  )
 		)
 	  )

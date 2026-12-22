@@ -452,9 +452,13 @@ static XentNodeId tree_child_host(FluxHostState *R, XentNodeId parent, XentNodeI
 	return tree->content ? tree->content(R->store, parent) : XENT_NODE_INVALID;
 }
 
+static bool attached_overlay(FluxHostState const *R, XentNodeId node) {
+	XtkCtrlId t = flux_host_typesget(R, node);
+	return t == XTK_CTRL_MENUFLY || t == XTK_CTRL_TOOLTIP || t == XTK_CTRL_FLYOUT;
+}
+
 static XentNodeId content_parent(FluxHostState *R, XentNodeId parent, XentNodeId child) {
-	if (flux_host_typesget(R, child) == XTK_CTRL_MENUFLY && flux_node_type(R->store, parent) != FLUX_CONTROL_MENU_BAR)
-		return parent;
+	if (attached_overlay(R, child) && flux_node_type(R->store, parent) != FLUX_CONTROL_MENU_BAR) return parent;
 	XentNodeId host = tree_child_host(R, parent, child);
 	return host != XENT_NODE_INVALID ? host : parent;
 }
@@ -469,8 +473,7 @@ static bool stage_place_invalidations(Prepare *P, XentNodeId parent, XentNodeId 
 static XentNodeId
 place_before(FluxHostState *R, XentNodeId logical, XentNodeId physical, XentNodeId child, XentNodeId before) {
 	if (before == XENT_NODE_INVALID || xent_node_parent(R->ctx, before) == physical) return before;
-	if (flux_host_typesget(R, child) == XTK_CTRL_MENUFLY || flux_host_typesget(R, before) == XTK_CTRL_MENUFLY)
-		return XENT_NODE_INVALID;
+	if (attached_overlay(R, child) || attached_overlay(R, before)) return XENT_NODE_INVALID;
 	FluxTreeHooks const *tree = tree_hooks(R, logical);
 	if (!tree || !tree->slot_value) return before;
 	XentNodeId sibling_host = slot_parent(R, tree, logical, before);

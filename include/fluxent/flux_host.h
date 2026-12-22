@@ -38,7 +38,22 @@ XtkBackend *flux_app_backend(FluxApp *app);
 
 bool        flux_host_registercomp(XtkHost *host, XtkCompType const *type);
 bool        flux_host_setproviders(XtkHost *host, XtkProviderDesc const *providers, uint32_t count);
+
+typedef enum FluxPixelFormat
+{
+	FLUX_PIXEL_BGRA8 = 0,
+	FLUX_PIXEL_RGBA8,
+	FLUX_PIXEL_BGRA8_PREMUL,
+	FLUX_PIXEL_RGBA8_PREMUL,
+} FluxPixelFormat;
+
 /** Copies `path`. The caller may free it. The id remains valid for the rest of the process. */
 XtkResource flux_image_respath(char const *path);
+XtkResource
+flux_image_respixels(void const *pixels, uint32_t width, uint32_t height, uint32_t stride, FluxPixelFormat format);
+bool flux_image_resupdate(
+  XtkResource res, void const *pixels, uint32_t width, uint32_t height, uint32_t stride, FluxPixelFormat format
+);
+void flux_image_resfree(XtkResource res);
 
 #endif

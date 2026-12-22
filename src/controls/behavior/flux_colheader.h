@@ -9,6 +9,7 @@
 XentNodeId flux_colheader_init(XentCtx *ctx, FluxStore *store, FluxWindow *window);
 XentNodeId flux_colitem_init(XentCtx *ctx, FluxStore *store, FluxWindow *window);
 XentNodeId flux_colheader_content(FluxStore *store, XentNodeId node);
+XentNodeId flux_colitem_content(FluxStore *store, XentNodeId node);
 void       flux_colheader_retarget(XentCtx *ctx, FluxStore *store, XentNodeId node);
 void       flux_colitem_retarget(XentCtx *ctx, FluxStore *store, XentNodeId node);
 bool       flux_colheader_step(void *ctx, unsigned long now);
@@ -25,6 +26,7 @@ void       flux_colitem_setalign(FluxStore *store, XentNodeId node, uint32_t ali
 void       flux_colitem_setsort(FluxStore *store, XentNodeId node, uint32_t sort);
 void       flux_colitem_setsortable(FluxStore *store, XentNodeId node, bool sortable);
 void       flux_colitem_setresizable(FluxStore *store, XentNodeId node, bool resizable);
+void       flux_colitem_setpad(FluxStore *store, XentNodeId node, XentInsets pad);
 int        flux_colitem_cursor(FluxStore *store, XentNodeId node);
 
 #endif

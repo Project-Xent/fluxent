@@ -52,6 +52,27 @@ bool        page_rating_build(PageBuild *b) {
 		);
 		page_output(b, demo.row, "Value: 3.5");
 	}
+	{
+		XtkNodeRef ex     = page_example(b, parent, "Custom ItemInfo glyphs.");
+		PageDemo   demo   = page_demo(b, ex);
+		XtkLocalId rating = xtk_rating_create(
+		  b->txn, demo.items,
+		  &(XtkRatingProps) {
+			.set        = XTK_RATING_VALUE_MASK
+		                | XTK_RATING_MAX_MASK
+		                | XTK_RATING_CLEAR_MASK
+		                | XTK_RATING_GLYPH_MASK
+		                | XTK_RATING_UNSETGLYPH_MASK,
+			.value      = m->rating_value,
+			.max        = 5.0,
+			.clear      = true,
+			.glyph      = "\xEE\xAD\x92",
+			.unsetglyph = "\xEE\xAD\x91",
+		  }
+		);
+		xtk_rating_onrating(b->txn, xtk_ref_local(rating), page_post, page_bind(b, MSG_RATING));
+		page_keepout(b, MSG_RATING, page_output(b, demo.row, out));
+	}
 	return true;
 }
 

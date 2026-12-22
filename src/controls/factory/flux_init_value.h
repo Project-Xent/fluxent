@@ -48,8 +48,6 @@ typedef struct FluxRatingDesc {
 	char const *caption;
 	double      item_spacing;
 	double      star_size;
-	uint32_t    set_glyph;
-	uint32_t    unset_glyph;
 	void        (*on_change)(void *ctx, double value, int stars);
 	void       *userdata;
 } FluxRatingDesc;
@@ -67,6 +65,8 @@ void       flux_rating_setreadonly(FluxStore *store, XentNodeId id, bool read_on
 void       flux_rating_setbehavior(
   FluxStore *store, XentNodeId id, double placeholder, int initial_value, bool clear_enabled
 );
+void flux_rating_setglyph(FluxStore *store, XentNodeId id, char const *glyph, FluxRatingIcon icon);
+void flux_rating_setimage(FluxStore *store, XentNodeId id, char const *path, FluxRatingIcon icon);
 
 typedef struct FluxScrollBarDesc {
 	XentCtx                 *ctx;

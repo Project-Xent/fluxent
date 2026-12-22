@@ -5,6 +5,7 @@
 #include "controls/state/flux_rating_state.h"
 
 #include "render/flux_anim.h"
+#include "render/flux_resource_intern.h"
 #include "render/flux_slider_geom.h"
 
 #include <math.h>
@@ -44,6 +45,7 @@ slider_geom(FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState
 	FluxSliderSnap const *s = &snap->u.slider;
 	SliderGeom            g = {.track_h = track_height, .thumb_outer = FLUX_SLIDER_THUMB_OUTER};
 	g.line                  = flux_slider_line(bounds->x, bounds->y, bounds->w, bounds->h, s->vertical);
+	g.line.reversed         = s->reversed;
 	g.range                 = s->max_value - s->min_value;
 	g.thumbs                = s->is_range ? 2 : 1;
 	for (int i = 0; i < g.thumbs; i++) {
@@ -67,10 +69,11 @@ static float slider_track_edge(SliderGeom const *g) { return g->line.cross - g->
 static bool  slider_draw_tick_run(
   XentDlBuilder *b, SliderGeom const *g, float cross, float h, int count, float interval_px, FluxColor color
 ) {
+	bool invert = g->line.vertical ^ g->line.reversed;
 	for (int j = 0; j < count; j++) {
 		float    offset = ( float ) j * interval_px;
-		float    a = g->line.vertical ? g->line.start + g->line.length - offset - 0.5f : g->line.start + offset - 0.5f;
-		FluxRect tick = slider_span(g, a, a + 1.0f, cross, h);
+		float    a      = invert ? g->line.start + g->line.length - offset - 0.5f : g->line.start + offset - 0.5f;
+		FluxRect tick   = slider_span(g, a, a + 1.0f, cross, h);
 		if (!flux_rec_fillrect(b, &tick, color)) return false;
 	}
 	return true;
@@ -141,9 +144,10 @@ static bool slider_draw_track(XentDlBuilder *b, SliderGeom const *g, SliderColor
 	FluxRect track = slider_span(g, lo, hi, edge, g->track_h);
 	if (!flux_rec_fillrounded(b, &track, g->track_h * 0.5f, c->track_bg)) return false;
 	if (g->fill_hi <= g->fill_lo && g->thumbs == 2) return true;
-	float    a0   = g->thumbs == 2 ? flux_slider_along(&g->line, g->fill_lo) : (g->line.vertical ? hi : lo);
-	float    a1   = flux_slider_along(&g->line, g->fill_hi);
-	FluxRect fill = slider_span(g, a0, a1, edge, g->track_h);
+	bool     invert = g->line.vertical ^ g->line.reversed;
+	float    a0     = g->thumbs == 2 ? flux_slider_along(&g->line, g->fill_lo) : (invert ? hi : lo);
+	float    a1     = flux_slider_along(&g->line, g->fill_hi);
+	FluxRect fill   = slider_span(g, a0, a1, edge, g->track_h);
 	return flux_rec_fillrounded(b, &fill, g->track_h * 0.5f, c->val);
 }
 
@@ -222,15 +226,26 @@ bool flux_rec_buildslider(
 	return ok;
 }
 
+static bool rating_draw_item(
+  XentDlBuilder *b, FluxRect const *box, char const *image, wchar_t const *wc, float size, FluxColor color
+) {
+	if (image && image [0]) {
+		XentRect r = flux_rec_xrect(box);
+		return xent_dl_drawimg(b, r, flux_resource_internpath(image), XENT_IMAGE_FIT_UNIFORM);
+	}
+	return flux_rec_glyphwc(b, box, wc, size, color);
+}
+
 static bool rating_star_fill(
-  XentDlBuilder *b, FluxRect const *box, double fill_v, int i, wchar_t const *set, float size, FluxColor fill
+  XentDlBuilder *b, FluxRect const *box, double fill_v, int i, char const *image, wchar_t const *set, float size,
+  FluxColor fill
 ) {
 	if (( double ) i >= fill_v) return true;
-	if (( double ) i + 1.0 <= fill_v) return flux_rec_glyphwc(b, box, set, size, fill);
+	if (( double ) i + 1.0 <= fill_v) return rating_draw_item(b, box, image, set, size, fill);
 	float    frac = ( float ) (fill_v - floor(fill_v));
 	FluxRect cell = {box->x, box->y, box->w * frac, box->h};
 	if (!xent_dl_pushcliprect(b, flux_rec_xrect(&cell))) return false;
-	bool ok = flux_rec_glyphwc(b, box, set, size, fill);
+	bool ok = rating_draw_item(b, box, image, set, size, fill);
 	return xent_dl_popclip(b) && ok;
 }
 
@@ -254,6 +269,13 @@ static FluxColor rating_unselected_color(FluxThemeColors const *theme) {
 	return theme->contrast.active ? theme->contrast.button_text : theme->text_secondary;
 }
 
+static FluxRatingIcon rating_state_icon(FluxRenderSnap const *snap, bool enabled, bool hovering) {
+	bool set = snap->u.rating.value >= 0.0;
+	if (!enabled) return FLUX_RATING_DISABLED;
+	if (hovering) return set ? FLUX_RATING_HOVER : FLUX_RATING_HOVER_PLACEHOLDER;
+	return set ? FLUX_RATING_SET : FLUX_RATING_PLACEHOLDER;
+}
+
 static double rating_display_value(FluxRenderSnap const *snap) {
 	return snap->u.rating.value >= 0.0 ? snap->u.rating.value : fmax(0.0, snap->u.rating.placeholder_value);
 }
@@ -272,13 +294,17 @@ static bool rating_draw_stars(
 	bool      hovering  = hover_v >= 0.0;
 	double    fill_v    = hovering ? hover_v : rating_display_value(snap);
 	FluxColor fill      = rating_fill_color(t, state, hovering, has_value);
-	wchar_t   unset [2] = {( wchar_t ) snap->u.rating.unset_glyph, 0};
-	wchar_t   set [2]   = {( wchar_t ) snap->u.rating.set_glyph, 0};
+	int       icon      = rating_state_icon(snap, state->enabled, hovering);
+	wchar_t   unset [2] = {( wchar_t ) snap->u.rating.glyph [FLUX_RATING_UNSET], 0};
+	wchar_t   set [2]   = {( wchar_t ) snap->u.rating.glyph [icon], 0};
 
 	for (int i = 0; i < max; i++) {
 		FluxRect box = {bounds->x + ( float ) i * (size + gap), y, size, size};
-		if (!flux_rec_glyphwc(b, &box, unset, size, rating_unselected_color(t))) return false;
-		if (!rating_star_fill(b, &box, fill_v, i, set, size, fill)) return false;
+		if (!rating_draw_item(
+			  b, &box, snap->u.rating.image [FLUX_RATING_UNSET], unset, size, rating_unselected_color(t)
+			))
+			return false;
+		if (!rating_star_fill(b, &box, fill_v, i, snap->u.rating.image [icon], set, size, fill)) return false;
 	}
 	return true;
 }

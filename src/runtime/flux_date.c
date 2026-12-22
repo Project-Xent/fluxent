@@ -92,31 +92,83 @@ int flux_locale_firstday(void) {
 	return (monday_first + 1) % 7;
 }
 
-static bool locale_pattern(wchar_t const *tmpl, wchar_t *out, size_t cap) {
+static void locale_wide(char const *utf8, wchar_t *out, int cap) {
+	if (cap <= 0) return;
+	out [0] = L'\0';
+	if (!utf8 || !utf8 [0]) return;
+	if (MultiByteToWideChar(CP_UTF8, 0, utf8, -1, out, cap) <= 0) out [0] = L'\0';
+}
+
+static IID const kIterableStringIid = {
+  0xe2fcc7c1, 0x3bfc, 0x5a0b, {0xb2, 0xb0, 0x72, 0xe7, 0x69, 0xd1, 0xcb, 0x7e}
+};
+
+static WGLDA_DateTimeFormatter *locale_formatter_ctx(
+  WGLDA_IDateTimeFormatterFactory *factory, WGLDA_DateTimeFormatter *base, cwinrt_hstring name, wchar_t const *calendar,
+  wchar_t const *clock
+) {
+	WFOCO_IVectorView_HSTRING *langs = NULL;
+	WFOCO_IIterable_HSTRING   *names = NULL;
+	cwinrt_hstring             reg = NULL, cal = NULL, clk = NULL;
+	WGLDA_DateTimeFormatter   *ctx_fmt = NULL;
+	bool                       ok
+	  = SUCCEEDED(wglda_date_time_formatter_get__languages(base, &langs))
+	 && SUCCEEDED(
+	   (( IUnknown * ) langs)->lpVtbl->QueryInterface(( IUnknown * ) langs, &kIterableStringIid, ( void ** ) &names)
+	 )
+	 && SUCCEEDED(wglda_date_time_formatter_get__geographic_region(base, &reg))
+	 && (calendar ? SUCCEEDED(cwinrt_hstring_from(calendar, &cal)) : SUCCEEDED(wglda_date_time_formatter_get__calendar(base, &cal)))
+	 && (clock ? SUCCEEDED(cwinrt_hstring_from(clock, &clk)) : SUCCEEDED(wglda_date_time_formatter_get__clock(base, &clk)));
+	if (ok)
+		( void ) wglda_date_time_formatter_factory_create_date_time_formatter_context(
+		  factory, name, names, reg, cal, clk, &ctx_fmt
+		);
+	if (clk) cwinrt_hstring_free(clk);
+	if (cal) cwinrt_hstring_free(cal);
+	if (reg) cwinrt_hstring_free(reg);
+	if (names) (( IUnknown * ) names)->lpVtbl->Release(( IUnknown * ) names);
+	if (langs) (( IUnknown * ) langs)->lpVtbl->Release(( IUnknown * ) langs);
+	return ctx_fmt;
+}
+
+static WGLDA_DateTimeFormatter *
+locale_create_formatter(wchar_t const *tmpl, wchar_t const *calendar, wchar_t const *clock) {
 	WGLDA_IDateTimeFormatterFactory *factory = NULL;
-	WGLDA_DateTimeFormatter         *fmt     = NULL;
-	WFOCO_IVectorView_HSTRING       *list    = NULL;
-	cwinrt_hstring                   name = NULL, first = NULL;
-	bool                             ok = false;
+	WGLDA_DateTimeFormatter         *base    = NULL;
+	cwinrt_hstring                   name    = NULL;
 	if (FAILED(cwinrt_factory_get_statics(
 		  L"Windows.Globalization.DateTimeFormatting.DateTimeFormatter", &CWINRT_IID_WGLDA_IDateTimeFormatterFactory,
 		  ( void ** ) &factory
 		)))
-		return false;
-	if (SUCCEEDED(cwinrt_hstring_from(tmpl, &name))
-	    && SUCCEEDED(wglda_date_time_formatter_factory_create_date_time_formatter(factory, name, &fmt))
-	    && SUCCEEDED(wglda_date_time_formatter_get__patterns(fmt, &list)))
-	{
+		return NULL;
+	bool ok                      = SUCCEEDED(cwinrt_hstring_from(tmpl, &name))
+	                            && SUCCEEDED(wglda_date_time_formatter_factory_create_date_time_formatter(factory, name, &base));
+	WGLDA_DateTimeFormatter *out = base;
+	if (ok && ((calendar && calendar [0]) || (clock && clock [0]))) {
+		out = locale_formatter_ctx(factory, base, name, calendar && calendar [0] ? calendar : NULL, clock);
+		(( IUnknown * ) base)->lpVtbl->Release(( IUnknown * ) base);
+	}
+	if (name) cwinrt_hstring_free(name);
+	(( IUnknown * ) factory)->lpVtbl->Release(( IUnknown * ) factory);
+	return out;
+}
+
+static bool
+locale_pattern_ctx(wchar_t const *tmpl, wchar_t const *calendar, wchar_t const *clock, wchar_t *out, size_t cap) {
+	WGLDA_DateTimeFormatter   *fmt   = locale_create_formatter(tmpl, calendar, clock);
+	WFOCO_IVectorView_HSTRING *list  = NULL;
+	cwinrt_hstring             first = NULL;
+	if (!fmt) return false;
+	bool ok = false;
+	if (SUCCEEDED(wglda_date_time_formatter_get__patterns(fmt, &list))) {
 		typedef HRESULT(STDMETHODCALLTYPE * GetAt)(void *, UINT32, HSTRING *);
 		GetAt get_at = ( GetAt ) ((*( void *** ) list) [6]);
 		ok           = SUCCEEDED(get_at(list, 0, ( HSTRING * ) &first)) && first;
 	}
 	if (ok) wcsncpy_s(out, cap, WindowsGetStringRawBuffer(( HSTRING ) first, NULL), _TRUNCATE);
 	if (first) cwinrt_hstring_free(first);
-	if (name) cwinrt_hstring_free(name);
 	if (list) (( IUnknown * ) list)->lpVtbl->Release(( IUnknown * ) list);
-	if (fmt) (( IUnknown * ) fmt)->lpVtbl->Release(( IUnknown * ) fmt);
-	(( IUnknown * ) factory)->lpVtbl->Release(( IUnknown * ) factory);
+	(( IUnknown * ) fmt)->lpVtbl->Release(( IUnknown * ) fmt);
 	return ok;
 }
 
@@ -138,24 +190,29 @@ static void locale_columns(int const rank [3], bool rtl, int order [3]) {
 
 #define LOCALE_RTL_MARK 8207
 
-void flux_locale_dateorder(int order [3]) {
+void flux_locale_dateorder_cal(char const *calendar_id, int order [3]) {
 	static wchar_t const *const keys [3] = {L"{day", L"{month", L"{year"};
-	wchar_t                     pattern [128];
+	wchar_t                     pattern [128], cal [64];
 	int                         rank [3] = {1, 0, 2};
 	bool                        rtl      = false;
-	if (locale_pattern(L"day month.full year", pattern, 128)) {
+	locale_wide(calendar_id, cal, 64);
+	if (locale_pattern_ctx(L"day month.full year", cal [0] ? cal : NULL, NULL, pattern, 128)) {
 		rtl = pattern [0] == LOCALE_RTL_MARK;
 		locale_rank(pattern, keys, rank);
 	}
 	locale_columns(rank, rtl, order);
 }
 
-void flux_locale_timeorder(int order [3]) {
+void flux_locale_dateorder(int order [3]) { flux_locale_dateorder_cal(NULL, order); }
+
+void flux_locale_timeorder_clock(bool h12, int order [3]) {
 	static wchar_t const *const keys [3] = {L"{hour", L"{minute", L"{period"};
 	wchar_t                     pattern [128];
 	int                         rank [3] = {0, 1, 2};
-	bool                        rtl = locale_pattern(L"month.full", pattern, 128) && pattern [0] == LOCALE_RTL_MARK;
-	if (locale_pattern(L"hour minute", pattern, 128)) locale_rank(pattern, keys, rank);
+	bool                        rtl
+	  = locale_pattern_ctx(L"month.full", L"GregorianCalendar", NULL, pattern, 128) && pattern [0] == LOCALE_RTL_MARK;
+	if (locale_pattern_ctx(L"hour minute", NULL, h12 ? L"12HourClock" : L"24HourClock", pattern, 128))
+		locale_rank(pattern, keys, rank);
 	if (rtl) {
 		int t    = rank [0];
 		rank [0] = rank [1];
@@ -164,7 +221,18 @@ void flux_locale_timeorder(int order [3]) {
 	locale_columns(rank, rtl, order);
 }
 
+void flux_locale_timeorder(int order [3]) { flux_locale_timeorder_clock(!flux_locale_isclock24(), order); }
+
 bool flux_locale_isclock24(void) {
+	WGLDA_DateTimeFormatter *fmt   = locale_create_formatter(L"{hour.integer(1)}", NULL, NULL);
+	cwinrt_hstring           clock = NULL;
+	if (fmt) {
+		bool ok  = SUCCEEDED(wglda_date_time_formatter_get__clock(fmt, &clock)) && clock;
+		bool h24 = ok && wcscmp(WindowsGetStringRawBuffer(( HSTRING ) clock, NULL), L"12HourClock") != 0;
+		if (clock) cwinrt_hstring_free(clock);
+		(( IUnknown * ) fmt)->lpVtbl->Release(( IUnknown * ) fmt);
+		if (ok) return h24;
+	}
 	wchar_t text [8] = {0};
 	return locale_info(LOCALE_ITIME, text, 8) > 0 && text [0] == L'1';
 }
@@ -197,27 +265,51 @@ static bool locale_winrt_date(int date, WF_DateTime *out) {
 	return true;
 }
 
-void flux_locale_formattemplate(int date, wchar_t const *tmpl, char *out, size_t size) {
-	WGLDA_IDateTimeFormatterFactory *factory = NULL;
-	WGLDA_DateTimeFormatter         *fmt     = NULL;
-	cwinrt_hstring                   name = NULL, text = NULL;
-	WF_DateTime                      when = {0};
+static bool locale_format_one(WGLDA_DateTimeFormatter *fmt, int date, char *out, size_t size) {
+	WF_DateTime    when = {0};
+	cwinrt_hstring text = NULL;
 	if (size) out [0] = '\0';
-	if (!locale_winrt_date(date, &when)
-	    || FAILED(cwinrt_factory_get_statics(
-		  L"Windows.Globalization.DateTimeFormatting.DateTimeFormatter", &CWINRT_IID_WGLDA_IDateTimeFormatterFactory,
-		  ( void ** ) &factory
-		)))
-		return;
-	if (SUCCEEDED(WindowsCreateString(tmpl, ( UINT32 ) wcslen(tmpl), ( HSTRING * ) &name))
-	    && SUCCEEDED(wglda_date_time_formatter_factory_create_date_time_formatter(factory, name, &fmt))
-	    && SUCCEEDED(wglda_date_time_formatter_format(fmt, when, &text))
-	    && text)
-		locale_utf8(WindowsGetStringRawBuffer(( HSTRING ) text, NULL), out, size);
-	if (text) WindowsDeleteString(( HSTRING ) text);
-	if (name) WindowsDeleteString(( HSTRING ) name);
-	if (fmt) (( IUnknown * ) fmt)->lpVtbl->Release(( IUnknown * ) fmt);
-	(( IUnknown * ) factory)->lpVtbl->Release(( IUnknown * ) factory);
+	if (!fmt || !locale_winrt_date(date, &when)) return false;
+	bool ok = SUCCEEDED(wglda_date_time_formatter_format(fmt, when, &text)) && text;
+	if (ok) locale_utf8(WindowsGetStringRawBuffer(( HSTRING ) text, NULL), out, size);
+	if (text) cwinrt_hstring_free(text);
+	return ok && out [0] != '\0';
+}
+
+void flux_locale_formattemplate(int date, wchar_t const *tmpl, char *out, size_t size) {
+	if (size) out [0] = '\0';
+	WGLDA_DateTimeFormatter *fmt = locale_create_formatter(tmpl, NULL, NULL);
+	if (!fmt) return;
+	( void ) locale_format_one(fmt, date, out, size);
+	(( IUnknown * ) fmt)->lpVtbl->Release(( IUnknown * ) fmt);
+}
+
+bool flux_locale_formatcontext(int date, char const *tmpl_utf8, char const *calendar_utf8, char *out, size_t size) {
+	wchar_t tmpl [96], cal [64];
+	if (size) out [0] = '\0';
+	locale_wide(tmpl_utf8, tmpl, 96);
+	locale_wide(calendar_utf8, cal, 64);
+	if (!tmpl [0]) return false;
+	WGLDA_DateTimeFormatter *fmt = locale_create_formatter(tmpl, cal [0] ? cal : NULL, NULL);
+	if (!fmt) return false;
+	bool ok = locale_format_one(fmt, date, out, size);
+	(( IUnknown * ) fmt)->lpVtbl->Release(( IUnknown * ) fmt);
+	return ok;
+}
+
+bool flux_locale_formatseries(
+  int const *dates, int count, char const *tmpl_utf8, char const *calendar_utf8, char (*out) [64]
+) {
+	wchar_t tmpl [96], cal [64];
+	locale_wide(tmpl_utf8, tmpl, 96);
+	locale_wide(calendar_utf8, cal, 64);
+	if (!tmpl [0] || count <= 0) return false;
+	WGLDA_DateTimeFormatter *fmt = locale_create_formatter(tmpl, cal [0] ? cal : NULL, NULL);
+	if (!fmt) return false;
+	bool ok = true;
+	for (int i = 0; i < count; i++) ok = locale_format_one(fmt, dates [i], out [i], sizeof(out [i])) && ok;
+	(( IUnknown * ) fmt)->lpVtbl->Release(( IUnknown * ) fmt);
+	return ok;
 }
 
 void flux_locale_shortestday(int weekday, char *out, size_t size) {

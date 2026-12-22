@@ -47,6 +47,7 @@ enum
 	FLUX_TREE_ROW_EXPANDED     = 1 << 1,
 	FLUX_TREE_ROW_MULTI        = 1 << 2,
 	FLUX_TREE_ROW_DISABLED     = 1 << 3,
+	FLUX_TREE_ROW_CUSTOM       = 1 << 4,
 };
 
 typedef struct FluxTreeNode {
@@ -56,10 +57,14 @@ typedef struct FluxTreeNode {
 	char const *text;
 	char const *icon_name;
 	uint32_t    glyph;
+	uint32_t    glyph_open;
+	uint32_t    glyph_closed;
 	int16_t     depth;
 	uint8_t     sel_state;
 	bool        expanded;
 	bool        disabled;
+	bool        header;
+	bool        unrealized;
 	bool        in_use;
 } FluxTreeNode;
 
@@ -94,11 +99,20 @@ typedef struct FluxTreeViewState {
 	int            win_count;
 
 	int            focused_flat;
+	int            cells;
+	int            focus_cell;
+	uint32_t       glyph_open;
+	uint32_t       glyph_closed;
 
+	int            anim_parent;
 	int            anim_first;
 	int            anim_count;
 	DWORD          anim_start;
 	bool           realize_pending;
+	bool           custom_items;
+	bool           stale_pending;
+	int            realized_first;
+	float          content_w;
 
 	void           (*on_invoke)(void *ctx, int flat_index);
 	void          *invoke_ctx;
@@ -113,6 +127,7 @@ typedef struct FluxTreeItemState {
 	int                flat_index;
 	bool               press_on_chevron;
 	bool               press_on_checkbox;
+	bool               internal;
 } FluxTreeItemState;
 
 #endif

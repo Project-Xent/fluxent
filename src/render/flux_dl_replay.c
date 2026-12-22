@@ -150,8 +150,11 @@ static void xtk_draw_text(FluxBackendXtkState *S, XentDl const *list, XentDlCmd 
 	style.rtl         = (cmd->u.text.flags & XENT_DL_TEXT_RTL) != 0u;
 	style.max_lines   = cmd->u.text.max_lines;
 	style.trim        = ( XentTextTrim ) cmd->u.text.trim;
+	style.slant       = ( XentFontSlant ) (cmd->u.text.style & 3u);
+	style.decorations = ( uint8_t ) ((cmd->u.text.style >> 2) & 3u);
 	style.color       = xtk_color_to_flux(cmd->u.text.color);
-	if (cmd->u.text.font_len > 0u)
+	if ((cmd->u.text.flags & XENT_DL_TEXT_ICON) && !flux_icon_isglyph(text)) style.font_family = NULL;
+	else if (cmd->u.text.font_len > 0u)
 		style.font_family = xent_dl_text(list, cmd->u.text.font_offset, cmd->u.text.font_len);
 	else if (cmd->u.text.flags & XENT_DL_TEXT_ICON) style.font_family = flux_icon_fontfamily();
 	if (cmd->u.text.locale_len > 0u)
@@ -390,20 +393,26 @@ static ID2D1RoundedRectangleGeometry *xtk_get_rrect_geo(ID2D1Factory *factory, X
 	return geo;
 }
 
-static bool xtk_push_clip_rounded(FluxBackendXtkState *S, XentRect rect, float radius) {
-	if (S->clip_depth >= FLUX_XTK_CLIP_CAP) return false;
+ID2D1Geometry *flux_dl_pushround(ID2D1RenderTarget *target, XentRect rect, float radius) {
 	ID2D1Factory *factory = NULL;
-	ID2D1RenderTarget_GetFactory(FLUX_RT(S->rc), &factory);
-	if (!factory) return false;
+	ID2D1RenderTarget_GetFactory(target, &factory);
+	if (!factory) return NULL;
 	ID2D1RoundedRectangleGeometry *geo = xtk_get_rrect_geo(factory, rect, radius);
 	ID2D1Factory_Release(factory);
-	if (!geo) return false;
+	if (!geo) return NULL;
 	D2D1_LAYER_PARAMETERS lp = xtk_layer_parameters();
 	lp.geometricMask         = ( ID2D1Geometry * ) geo;
-	ID2D1RenderTarget_PushLayer(FLUX_RT(S->rc), &lp, NULL);
+	ID2D1RenderTarget_PushLayer(target, &lp, NULL);
+	return ( ID2D1Geometry * ) geo;
+}
+
+static bool xtk_push_clip_rounded(FluxBackendXtkState *S, XentRect rect, float radius) {
+	if (S->clip_depth >= FLUX_XTK_CLIP_CAP) return false;
+	ID2D1Geometry *geo = flux_dl_pushround(FLUX_RT(S->rc), rect, radius);
+	if (!geo) return false;
 	S->clip_kind [S->clip_depth]      = ( uint8_t ) FLUX_XTK_CLIP_ROUNDED;
 	S->clip_owned [S->clip_depth]     = false;
-	S->clip_geometry [S->clip_depth]  = ( ID2D1Geometry * ) geo;
+	S->clip_geometry [S->clip_depth]  = geo;
 	S->clip_depth                    += 1u;
 	return true;
 }

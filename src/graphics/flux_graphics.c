@@ -578,6 +578,16 @@ bool flux_gfx_current(FluxGfx const *gfx) {
 	return ID3D11Device_GetDeviceRemovedReason(gfx->dev->d3d_device) == S_OK;
 }
 
+void flux_gfx_trim(FluxGfx *gfx, unsigned idle_ms) {
+	if (!gfx || !gfx->dev || !gfx->dev->d2d_device) return;
+	ID2D1Device_ClearResources(gfx->dev->d2d_device, idle_ms);
+	IDXGIDevice3 *d3 = NULL;
+	if (SUCCEEDED(IDXGIDevice_QueryInterface(gfx->dev->dxgi_device, &IID_IDXGIDevice3, ( void ** ) &d3))) {
+		IDXGIDevice3_Trim(d3);
+		FLUX_RELEASE(d3);
+	}
+}
+
 HRESULT flux_gfx_devicechange(FluxGfx *gfx) {
 	if (!gfx || !gfx->dev) return E_INVALIDARG;
 

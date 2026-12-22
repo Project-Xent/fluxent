@@ -44,7 +44,13 @@ XtkEl *page_combo(XtkUi *ui, Model const *m) {
 			ui,
 			xtk_combo(
 			  ui, "Pick a color",
-			  (XtkComboDesc) {.items = kColors, .nitem = count, .sel = m->combo_sel, .select = xtk_msg(MSG_COMBO)}
+			  (XtkComboDesc) {
+				.items          = kColors,
+				.nitem          = count,
+				.sel            = m->combo_sel,
+				.no_text_search = true,
+				.select         = xtk_msg(MSG_COMBO),
+			  }
 			),
 			m->combo_sel >= 0 ? xtk_fmt(ui, "Selected: %s", kColors [m->combo_sel]) : "Nothing selected yet", NULL
 		  )
@@ -79,6 +85,26 @@ XtkEl *page_combo(XtkUi *ui, Model const *m) {
 			: m->combo_submit      ? xtk_fmt(ui, "Submitted: %s", m->combo_submit)
 			                       : "Nothing submitted yet",
 			NULL
+		  )
+		),
+		example(
+		  ui, "A ComboBox with a controlled drop-down and a short max height.",
+		  demo_card(
+			ui,
+			xtk_combo(
+			  ui, "Controlled drop-down",
+			  (XtkComboDesc) {
+				.items          = kFonts,
+				.nitem          = font_count,
+				.sel            = m->combo_font,
+				.max_dropdown_h = 200.0f,
+				.open           = m->combo_open,
+				.select         = xtk_msg(MSG_COMBO_FONT),
+				.on_open        = xtk_msg(MSG_COMBO_OPEN),
+			  }
+			),
+			xtk_fmt(ui, "Open: %s", m->combo_open ? "true" : "false"),
+			xtk_button(ui, "Toggle drop-down", (XtkButtonDesc) {.click = xtk_msg(MSG_COMBO_OPEN_TOGGLE)})
 		  )
 		)
 	  )

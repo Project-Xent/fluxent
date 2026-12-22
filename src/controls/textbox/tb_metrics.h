@@ -17,6 +17,7 @@
 	(FLUX_NUMBER_BOX_SPIN_BTN_W + FLUX_NUMBER_BOX_DN_MARGIN_L + FLUX_NUMBER_BOX_DN_MARGIN_R)
 #define FLUX_NUMBER_BOX_SPIN_W       (FLUX_NUMBER_BOX_COL_UP_W + FLUX_NUMBER_BOX_COL_DN_W)
 #define FLUX_NUMBER_BOX_DELETE_BTN_W 40.0f
+#define FLUX_NUMBER_BOX_POPUP_IND_W  20.0f
 
 static float inline tb_clear_button_width(bool suggest_editor) {
 	return suggest_editor ? 32.0f : FLUX_TEXTBOX_ACTION_BUTTON_W;

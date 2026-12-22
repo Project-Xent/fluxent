@@ -44,8 +44,11 @@ static bool geom_moved(FluxNodeRec const *nd) {
 
 static uint32_t geom_chain(FluxUiaContext const *info, XentNodeId node, XentNodeId *chain) {
 	uint32_t n = 0;
-	for (XentNodeId c = node; c != XENT_NODE_INVALID && n < GEOM_DEPTH; c = xent_node_parent(info->ctx, c))
-		chain [n++] = c;
+	for (XentNodeId c = node; c != XENT_NODE_INVALID && n < GEOM_DEPTH; c = xent_node_parent(info->ctx, c)) {
+		chain [n++]           = c;
+		FluxNodeRec const *nd = flux_store_find(info->store, c);
+		if (nd && nd->popup) break;
+	}
 	return n;
 }
 

@@ -8,6 +8,7 @@
 #include "controls/factory/flux_init_items.h"
 #include "fluxent/flux_host.h"
 #include "fluxent/flux_input.h"
+#include "input/flux_input_internal.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -32,6 +33,10 @@ static FluxListItemState *item_data(FluxStore *store, XentNodeId id) {
 	if (!nd || !nd->component_data) return NULL;
 	if (nd->component_type != FLUX_CONTROL_LIST_ITEM && nd->component_type != FLUX_CONTROL_GROUP_HEADER) return NULL;
 	return ( FluxListItemState * ) nd->component_data;
+}
+
+static float list_cache_default(XtkListKind kind) {
+	return kind == XTK_LIST_KIND_REPEATER || kind == XTK_LIST_KIND_ITEMS ? XTK_ITEMS_CACHE_LENGTH_DEFAULT : NAN;
 }
 
 static FluxControlType list_type_for_kind(XtkListKind kind) {
@@ -245,6 +250,88 @@ static void list_focus_row(FluxListViewState *ld, int row) {
 	else ld->pending_focus = row;
 }
 
+static XentNodeId list_tab_unit(XentCtx const *ctx, XentNodeId host, XentNodeId node) {
+	while (node != XENT_NODE_INVALID) {
+		XentNodeId parent = xent_node_parent(ctx, node);
+		if (parent == host) return node;
+		node = parent;
+	}
+	return XENT_NODE_INVALID;
+}
+
+XentNodeId flux_list_tabwithin(XentCtx const *ctx, XentNodeId host, XentNodeId header, XentNodeId from, XentNodeId to) {
+	XentNodeId a = list_tab_unit(ctx, host, from), b = list_tab_unit(ctx, host, to);
+	bool       rows = a != XENT_NODE_INVALID && b != XENT_NODE_INVALID && a != header && b != header;
+	return rows && a != b ? XENT_NODE_INVALID : to;
+}
+
+static XentNodeId list_tab_entry(void *ctx, XentNodeId group) {
+	FluxListViewState *ld = ( FluxListViewState * ) ctx;
+	( void ) group;
+	if (ld->count <= 0) return XENT_NODE_INVALID;
+	int item = ld->focused < 0 ? 0 : ld->focused;
+	if (item >= ld->count) item = ld->count - 1;
+	ld->follow = item;
+	return list_find_row_node(ld, flux_list_rowofitem(ld, item));
+}
+
+static XentNodeId list_tab_within(void *ctx, XentNodeId from, XentNodeId to) {
+	FluxListViewState *ld   = ( FluxListViewState * ) ctx;
+	XentNodeId         unit = list_tab_unit(ld->ctx, ld->host, from);
+	XentNodeId         next = list_tab_unit(ld->ctx, ld->host, to);
+	if (unit != ld->header || unit == next || unit == XENT_NODE_INVALID)
+		return flux_list_tabwithin(ld->ctx, ld->host, ld->header, from, to);
+	XentNodeId row = list_tab_entry(ld, ld->root);
+	return row != XENT_NODE_INVALID && input_focus_available(ld->ctx, row) ? row : to;
+}
+
+void flux_list_bindtab(FluxListViewState *ld) {
+	FluxNodeRec *nd = flux_store_find(ld->store, ld->root);
+	if (!nd || ld->kind == XTK_LIST_KIND_REPEATER) return;
+	nd->behavior.tab_entry     = list_tab_entry;
+	nd->behavior.tab_within    = list_tab_within;
+	nd->behavior.tab_entry_ctx = ld;
+}
+
+bool flux_list_unsettled(struct FluxNodeRec const *nd) {
+	FluxListViewState const *ld = ( FluxListViewState const * ) nd->component_data;
+	return ld && ld->follow >= 0;
+}
+
+static void list_follow_now(FluxListViewState *ld, int item) {
+	int          row     = flux_list_rowofitem(ld, item);
+	XentNodeId   focused = ld->input ? flux_input_focus(ld->input) : XENT_NODE_INVALID;
+	FluxNodeRec *nd      = focused != XENT_NODE_INVALID ? flux_store_find(ld->store, focused) : NULL;
+	if (!nd || !input_within(ld->ctx, focused, ld->host)) {
+		list_scroll_row(ld, row);
+		return;
+	}
+	bool suppress = !nd->state.focused || nd->state.suppress_focus;
+	list_scroll_row(ld, row);
+	XentNodeId node   = list_find_row_node(ld, row);
+	ld->pending_focus = node == XENT_NODE_INVALID ? row : -1;
+	if (node != XENT_NODE_INVALID && node != focused) flux_input_setfocus(ld->input, node, suppress);
+}
+
+void flux_list_settle(FluxStore *store, XentNodeId list) {
+	FluxListViewState *ld = list_data(store, list);
+	if (!ld) return;
+	int item   = ld->follow;
+	ld->follow = -1;
+	if (item >= 0 && item < ld->count) list_follow_now(ld, item);
+	FluxNodeRec *nd = list_data(store, list) ? flux_store_find(store, list) : NULL;
+	if (nd && flux_list_windowstale(flux_store_ctx(store), nd)) flux_list_notifystale(store, list);
+}
+
+static void list_follow(FluxListViewState *ld, int old, int now) {
+	float offset = 0.0f, extent = 0.0f;
+	if (now < 0 || ld->sel_mode == XTK_LIST_SELECT_NONE) return;
+	if (ld->kind == XTK_LIST_KIND_ITEMS || ld->kind == XTK_LIST_KIND_REPEATER) return;
+	if (old >= 0 && (ld->sel_mode != XTK_LIST_SELECT_SINGLE || old == now)) return;
+	ld->focused = now;
+	if (list_viewport_metrics(ld, &offset, &extent)) ld->follow = now;
+}
+
 static int list_page_rows(FluxListViewState const *ld) {
 	float extent = 0.0f, offset = 0.0f;
 	int   rows = list_viewport_metrics(ld, &offset, &extent) ? ( int ) (extent / flux_list_pitch(ld)) : 8;
@@ -380,6 +467,11 @@ static void list_item_on_click(void *ctx) {
 	list_invoke_if_live(store, root, index);
 }
 
+static void list_item_on_focus(void *ctx) {
+	FluxListItemState const *it = ( FluxListItemState const * ) ctx;
+	if (it->owner && !it->header && it->index >= 0) it->owner->focused = it->index;
+}
+
 static void list_view_data_destroy(void *component_data) {
 	FluxListViewState *ld = ( FluxListViewState * ) component_data;
 	if (!ld) return;
@@ -448,17 +540,20 @@ XentNodeId flux_list_init(FluxListViewDesc const *info) {
 	ld->host                   = host;
 	ld->header                 = XENT_NODE_INVALID;
 	ld->kind                   = info->kind;
+	ld->cache_length           = list_cache_default(info->kind);
 	ld->cols                   = 1;
 	ld->selected               = -1;
 	ld->realized_last          = -1;
 	ld->focused                = -1;
 	ld->pending_focus          = -1;
+	ld->follow                 = -1;
 	ld->single_follows_focus   = true;
 	ld->on_select              = info->on_select;
 	ld->on_select_ctx          = info->userdata;
 
 	nd->component_data         = ld;
 	nd->destroy_component_data = list_view_data_destroy;
+	flux_list_bindtab(ld);
 	if (info->realize_events) flux_list_emitrealize(ld);
 
 	xent_sem_setrole(info->ctx, root, XENT_SEM_ROLE_CONTAINER);
@@ -477,6 +572,8 @@ static void list_item_wire_interactive(XentCtx *ctx, XentNodeId node, FluxNodeRe
 	nd->behavior.on_click_ctx = it;
 	nd->behavior.on_key       = list_item_on_key;
 	nd->behavior.on_key_ctx   = it;
+	nd->behavior.on_focus     = list_item_on_focus;
+	nd->behavior.on_focus_ctx = it;
 	xent_setfocusable(ctx, node, true);
 	xent_sem_setrole(ctx, node, XENT_SEM_ROLE_BUTTON);
 }
@@ -654,7 +751,10 @@ void flux_list_setmode(FluxStore *store, XentNodeId list, XtkListSelMode mode) {
 
 void flux_list_setselected(FluxStore *store, XentNodeId list, int selected) {
 	FluxListViewState *ld = list_data(store, list);
-	if (ld) ld->selected = selected;
+	if (!ld) return;
+	int old      = ld->selected;
+	ld->selected = selected;
+	list_follow(ld, old, selected);
 }
 
 bool flux_list_selected(FluxStore *store, XentNodeId list, int index) {
@@ -671,6 +771,10 @@ bool        flux_list_setselranges(FluxStore *store, XentNodeId list, void const
 	if (!ld || (len % ( uint32_t ) sizeof(XtkSelRange)) != 0u || (len > 0u && !data)) return false;
 	uint32_t           count  = len / ( uint32_t ) sizeof(XtkSelRange);
 	XtkSelRange const *ranges = ( XtkSelRange const * ) data;
+	bool               same   = count == ( uint32_t ) ld->range_count;
+	for (uint32_t i = 0u; same && i < count; i++)
+		same = ranges [i].first == ld->ranges [i].first && ranges [i].last == ld->ranges [i].last;
+	int old = ld->range_count > 0 ? ld->ranges [0].first : -1;
 	flux_ranges_clear(ld);
 	for (uint32_t i = 0u; i < count; i++) {
 		int32_t a = ranges [i].first;
@@ -682,6 +786,7 @@ bool        flux_list_setselranges(FluxStore *store, XentNodeId list, void const
 	ld->selected   = ld->range_count > 0 ? ld->ranges [0].first : -1;
 	ld->anchor_set = ld->range_count > 0;
 	if (ld->anchor_set) ld->anchor = ld->selected;
+	if (!same) list_follow(ld, old, ld->selected);
 	bool multi = ld->sel_mode == XTK_LIST_SELECT_MULTIPLE;
 	for (XentNodeId c = flux_list_nextrow(ld, XENT_NODE_INVALID); c != XENT_NODE_INVALID; c = flux_list_nextrow(ld, c))
 	{
@@ -735,7 +840,7 @@ static float list_row_y(FluxListViewState const *ld, FluxFlowCursor *at, XentNod
 }
 
 static float list_place_children(FluxListViewState *ld) {
-	bool           multi = ld->sel_mode == XTK_LIST_SELECT_MULTIPLE;
+	bool           multi = ld->sel_mode == XTK_LIST_SELECT_MULTIPLE && !ld->no_check;
 	FluxFlowCursor at    = {-1, ld->block_top, 0.0f};
 	int            row   = ld->realized_first;
 	for (XentNodeId child = list_place_detached(ld); child != XENT_NODE_INVALID && row <= ld->realized_last;
@@ -853,8 +958,18 @@ static XtkEventPayload list_window(FluxListViewState const *ld) {
 		extent = 600.0f;
 	}
 	int lines = flux_list_lines(ld);
-	int first = flux_list_rowat(ld, offset) - 4;
-	int last  = flux_list_rowat(ld, offset + extent) + 4;
+	int first;
+	int last;
+	if (!isnan(ld->cache_length)) {
+		float extra = extent * ld->cache_length * 0.5f;
+		float lo    = offset > extra ? offset - extra : 0.0f;
+		first       = flux_list_rowat(ld, lo);
+		last        = flux_list_rowat(ld, offset + extent + extra - 0.5f);
+	}
+	else {
+		first = flux_list_rowat(ld, offset) - 4;
+		last  = flux_list_rowat(ld, offset + extent) + 4;
+	}
 	if (first < 0) first = 0;
 	if (last > lines - 1) last = lines - 1;
 	return (XtkEventPayload) {
@@ -1021,6 +1136,25 @@ void flux_list_setscroll(FluxStore *store, XentNodeId list, float x, float y) {
 	if (ld && ld->scroll != XENT_NODE_INVALID) flux_scroll_request(store, ld->scroll, x, y);
 }
 
+void flux_list_setmulticheck(FluxStore *store, XentNodeId list, bool enabled) {
+	FluxListViewState *ld = list_data(store, list);
+	if (!ld || ld->no_check == !enabled) return;
+	ld->no_check = !enabled;
+	flux_list_layoutblock(ld);
+}
+
+void flux_list_setfollowfocus(FluxStore *store, XentNodeId list, bool enabled) {
+	FluxListViewState *ld = list_data(store, list);
+	if (ld) ld->single_follows_focus = enabled;
+}
+
+void flux_list_setcachelen(FluxStore *store, XentNodeId list, float length) {
+	FluxListViewState *ld = list_data(store, list);
+	if (!ld) return;
+	if (isnan(length)) ld->cache_length = list_cache_default(ld->kind);
+	else if (isfinite(length) && length >= 0.0f) ld->cache_length = length;
+}
+
 bool flux_list_synclayout(struct FluxNodeRec *nd) {
 	FluxListViewState *ld = ( FluxListViewState * ) nd->component_data;
 	float              h = 0.0f, w = 0.0f;
@@ -1050,11 +1184,16 @@ static void list_uia_add(FluxListViewState *ld, int index, bool add) {
 
 static bool list_uia_select_at(FluxListViewState *ld, int index, int op) {
 	if (index < 0 || index >= ld->count || ld->sel_mode == XTK_LIST_SELECT_NONE) return false;
-	bool add   = op != FLUX_UIA_SEL_REMOVE;
-	bool range = multi_mode(ld) && op != FLUX_UIA_SEL_SELECT;
+	bool       add   = op != FLUX_UIA_SEL_REMOVE;
+	bool       range = multi_mode(ld) && op != FLUX_UIA_SEL_SELECT;
+	FluxStore *store = ld->store;
+	XentNodeId root  = ld->root;
+	int        old   = multi_mode(ld) ? (ld->range_count > 0 ? ld->ranges [0].first : -1) : ld->selected;
 	if (range) list_uia_add(ld, index, add);
 	if (!range && add) sel_single(ld, index);
 	if (!range && !add && ld->selected == index) list_select_one(ld, -1);
+	ld = add ? list_data(store, root) : NULL;
+	if (ld) list_follow(ld, old, index);
 	return true;
 }
 

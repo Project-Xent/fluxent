@@ -26,8 +26,8 @@ XtkEl *page_menus(XtkUi *ui, Model const *m) {
 					  {.title = "File",
 				       .items =
 				         (XtkMenuItemDesc []) {
-						   {.label = "New", .click = xtk_msg_i(MSG_MENU, 4)},
-						   {.label = "Open...", .click = xtk_msg_i(MSG_MENU, 5)},
+						   {.label = "New", .accel = "Ctrl+N", .click = xtk_msg_i(MSG_MENU, 4)},
+						   {.label = "Open...", .accel = "Ctrl+O", .click = xtk_msg_i(MSG_MENU, 5)},
 						   {.label = NULL},
 						   {.label = "Exit", .click = xtk_msg_i(MSG_MENU, 6)},
 						 },
@@ -35,15 +35,25 @@ XtkEl *page_menus(XtkUi *ui, Model const *m) {
 					  {.title = "Edit",
 				       .items =
 				         (XtkMenuItemDesc []) {
-						   {.label = "Undo", .icon = "Undo", .click = xtk_msg_i(MSG_MENU, 7)},
-						   {.label = "Redo", .icon = "Redo", .click = xtk_msg_i(MSG_MENU, 8)},
+						   {.label = "Undo", .icon = "Undo", .accel = "Ctrl+Z", .click = xtk_msg_i(MSG_MENU, 7)},
+						   {.label = "Redo", .icon = "Redo", .accel = "Ctrl+Y", .click = xtk_msg_i(MSG_MENU, 8)},
 						 },
 				       .nitem = 2},
+					  {.title = "View",
+				       .items =
+				         (XtkMenuItemDesc []) {
+						   {.label = "Word Wrap", .accel = "Alt+Z", .kind = XTK_MENU_ITEM_TOGGLE, .checked = m->menu_wrap, .click = xtk_msg_b(MSG_MENU_WRAP, !m->menu_wrap)},
+						   {.label = NULL},
+						   {.label = "100%", .kind = XTK_MENU_ITEM_RADIO, .group_name = "zoom", .checked = m->menu_zoom == 0, .click = xtk_msg_i(MSG_MENU_ZOOM, 0)},
+						   {.label = "125%", .kind = XTK_MENU_ITEM_RADIO, .group_name = "zoom", .checked = m->menu_zoom == 1, .click = xtk_msg_i(MSG_MENU_ZOOM, 1)},
+						   {.label = "150%", .kind = XTK_MENU_ITEM_RADIO, .group_name = "zoom", .checked = m->menu_zoom == 2, .click = xtk_msg_i(MSG_MENU_ZOOM, 2)},
+						 },
+				       .nitem = 5},
 					  {.title = "Help",
 				       .items = (XtkMenuItemDesc []) {{.label = "About", .click = xtk_msg_i(MSG_MENU, 9)}},
 				       .nitem = 1},
 					},
-				  .nmenu = 3}
+				  .nmenu = 4}
 			  ))
 		  )
 		),
@@ -63,13 +73,52 @@ XtkEl *page_menus(XtkUi *ui, Model const *m) {
 				  },
 				.nitem = 4}
 			),
-			xtk_fmt(ui, "Last choice: %s", kChoices [choice]), NULL
+			xtk_fmt(
+			  ui, "Last choice: %s | Wrap: %s | Zoom: %d%%", kChoices [choice], m->menu_wrap ? "On" : "Off",
+			  100 + m->menu_zoom * 25
+			),
+			NULL
+		  )
+		),
+		example(
+		  ui, "A custom Flyout with LightDismissOverlayMode and lifecycle events.",
+		  demo_card(
+			ui,
+			xtk_flyout(
+			  ui, xtk_button(ui, "Open Flyout", (XtkButtonDesc) {0}),
+			  (XtkFlyoutDesc) {
+				.open          = m->flyout_open,
+				.has_open      = true,
+				.placement     = XTK_FLYOUT_PLACE_RIGHT,
+				.has_placement = true,
+				.overlay_mode  = XTK_LIGHT_DISMISS_ON,
+				.opening       = xtk_msg(MSG_FLYOUT_EVT),
+				.opened        = xtk_msg(MSG_FLYOUT_OPENED),
+				.closing       = xtk_msg(MSG_FLYOUT_EVT),
+				.closed        = xtk_msg(MSG_FLYOUT_CLOSE),
+			  },
+			  xtk_kids(
+				xtk_text(ui, "Arbitrary controls inside a Flyout.", (XtkTextDesc) {.size = 13}),
+				xtk_button(ui, "Dismiss", (XtkButtonDesc) {.click = xtk_msg(MSG_FLYOUT_CLOSE)})
+			  )
+			),
+			xtk_fmt(ui, "Flyout open: %s | Events: %d", m->flyout_open ? "yes" : "no", m->flyout_evts), NULL
 		  )
 		),
 		example(
 		  ui, "A RepeatButton keeps firing while pressed.",
 		  demo_card(
-			ui, xtk_repeat(ui, "Click and hold", (XtkButtonDesc) {.click = xtk_msg(MSG_REPEAT)}),
+			ui,
+			xtk_row(
+			  ui, (XtkStackDesc) {.gap = 8, .align = XENT_FLEX_ALIGN_CENTER},
+			  xtk_kids(
+				xtk_repeat(ui, "Click and hold", (XtkButtonDesc) {.click = xtk_msg(MSG_REPEAT)}),
+				xtk_repeat(
+				  ui, "Slow repeat",
+				  (XtkButtonDesc) {.has_delay = true, .delay_ms = 800, .interval_ms = 300, .click = xtk_msg(MSG_REPEAT)}
+				)
+			  )
+			),
 			xtk_fmt(ui, "Fired %d time%s", m->repeats, m->repeats == 1 ? "" : "s"), NULL
 		  )
 		),

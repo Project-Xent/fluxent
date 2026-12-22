@@ -77,13 +77,14 @@ static void chrome_show(FluxNavViewState *d, XentNodeId node, bool on) {
 
 static void chrome_header_spacing(FluxNavViewState *d, bool toggle) {
 	float outset = toggle ? NAV_GRID_OUTSET : 0.0f;
-	float inset  = toggle ? FLUX_NAV_TOGGLE_W + flux_nav_overlaybuttonwidth(d) : 0.0f;
+	float btn_w  = fmaxf(FLUX_NAV_TOGGLE_W, d->compact_pane_length);
+	float inset  = toggle ? btn_w - 8.0f + flux_nav_overlaybuttonwidth(d) : 0.0f;
 	xent_setm(d->ctx, d->chrome_column, (XentInsets) {outset, 0, outset, 0});
 	xent_setm(d->ctx, d->chrome_header, (XentInsets) {inset, 0, 0, 0});
 }
 
 static void chrome_header_layout(FluxNavViewState *d, bool top, bool title, bool header) {
-	bool       toggle = !top && !d->window_title_bar;
+	bool       toggle = !top && !d->window_title_bar && d->show_pane_toggle;
 	XentNodeId parent = toggle ? d->toggle : d->chrome_column;
 	if (!toggle && xent_node_parent(d->ctx, d->chrome_title) != parent)
 		xent_setsize(d->ctx, d->chrome_title, (XentSize) {NAN, NAN});

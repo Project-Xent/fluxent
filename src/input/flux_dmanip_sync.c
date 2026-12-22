@@ -27,7 +27,8 @@ static void dmanip_on_update(void *ctx, float sx, float sy) {
 	sd->scroll_x = sx;
 	sd->scroll_y = sy;
 	if (!changed) return;
-	sd->user_moved = 1;
+	sd->user_moved     = 1;
+	sd->settle_pending = 1;
 	flux_scroll_offsetchanged(sd);
 }
 
@@ -56,7 +57,7 @@ static void sync_scroll_viewport(DManipSyncContext const *sync, FluxScrollState 
 
 	int cw = ( int ) (sd->content_w * sync->scale + 0.5f);
 	int ch = ( int ) (sd->content_h * sync->scale + 0.5f);
-	flux_dmanip_vpsetaxes(vp, cw > pw, ch > ph);
+	flux_dmanip_vpsetaxes(vp, cw > pw && !sd->h_locked, ch > ph && !sd->v_locked);
 	if (cw < pw) cw = pw;
 	if (ch < ph) ch = ph;
 	flux_dmanip_vpsetcontent(vp, sd->rtl ? pw - cw : 0, cw, ch);

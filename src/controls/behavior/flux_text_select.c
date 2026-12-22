@@ -21,6 +21,8 @@ static FluxTextStyle text_select_style(FluxTextState const *td) {
 	ts.locale      = td->ctx ? xent_resolved_lang(td->ctx, td->node) : NULL;
 	ts.trim        = td->trim;
 	ts.max_lines   = td->max_lines;
+	ts.slant       = td->slant;
+	ts.decorations = td->decorations;
 	return ts;
 }
 

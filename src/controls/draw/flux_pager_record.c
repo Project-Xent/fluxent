@@ -1,5 +1,6 @@
 #include "controls/draw/flux_control_record_internal.h"
 
+#include "controls/behavior/flux_flip_internal.h"
 #include "controls/state/flux_pager_state.h"
 
 #include <stdio.h>
@@ -130,11 +131,15 @@ static bool pips_draw_caret(
 	    && flux_rec_arrowwc(b, r, glyph, size, fg);
 }
 
+static bool pips_side_reserved(uint8_t vis) { return vis != 0; }
+
+static bool pips_side_drawn(uint8_t vis, bool enabled, bool hot) { return enabled && vis != 0 && (vis == 1 || hot); }
+
 static bool pips_draw_strip(
   XentDlBuilder *b, FluxThemeColors const *t, FluxPipsSnap const *p, FluxRect const *bounds,
   FluxControlState const *state, float hit
 ) {
-	float start = p->nav_vis != 0 ? PIP_NAV : 0.0f;
+	float start = pips_side_reserved(p->prev_vis) ? PIP_NAV : 0.0f;
 	for (int i = 0; i < p->visible; i++) {
 		int              index    = p->window_start + i;
 		float            along    = start + ( float ) i * PIP_CROSS;
@@ -148,29 +153,35 @@ static bool pips_draw_strip(
 }
 
 static bool pips_draw_nav(
-  XentDlBuilder *b, FluxThemeColors const *t, FluxPipsSnap const *p, FluxRect const *bounds, bool enabled, float hit
+  XentDlBuilder *b, FluxThemeColors const *t, FluxPipsSnap const *p, FluxRect const *bounds,
+  FluxControlState const *state, float hit
 ) {
-	float            end     = PIP_NAV + ( float ) p->visible * PIP_CROSS;
-	FluxRect         prev    = pips_slot(p->vertical, bounds, 0.0f, PIP_NAV);
-	FluxRect         next    = pips_slot(p->vertical, bounds, end, PIP_NAV);
-	bool             prev_en = p->selected > 0;
-	bool             next_en = p->selected < p->count - 1;
-	bool             over_p  = hit >= 0.0f && hit < PIP_NAV;
-	bool             over_n  = hit >= end && hit < end + PIP_NAV;
-	PagerInteraction ps      = {enabled && prev_en, over_p, over_p && p->pressed_nav == 1};
-	PagerInteraction ns      = {enabled && next_en, over_n, over_n && p->pressed_nav == 2};
+	float            start  = pips_side_reserved(p->prev_vis) ? PIP_NAV : 0.0f;
+	float            end    = start + ( float ) p->visible * PIP_CROSS;
+	FluxRect         prev   = pips_slot(p->vertical, bounds, 0.0f, PIP_NAV);
+	FluxRect         next   = pips_slot(p->vertical, bounds, end, PIP_NAV);
+	bool             over_p = hit >= 0.0f && hit < PIP_NAV;
+	bool             over_n = hit >= end && hit < end + PIP_NAV;
+	PagerInteraction ps     = {state->enabled && p->prev_enabled, over_p, over_p && p->pressed_nav == 1};
+	PagerInteraction ns     = {state->enabled && p->next_enabled, over_n, over_n && p->pressed_nav == 2};
 
-	if ((prev_en || p->nav_vis == 1) && !pips_draw_caret(b, t, &prev, p->vertical ? L"\xEDDB" : L"\xEDD9", ps))
+	bool             hot    = state->hovered || p->focus != FLUX_PIPS_FOCUS_NONE;
+
+	if (pips_side_drawn(p->prev_vis, p->prev_enabled, hot)
+	    && !pips_draw_caret(b, t, &prev, p->vertical ? L"\xEDDB" : L"\xEDD9", ps))
 		return false;
-	return (!next_en && p->nav_vis != 1) || pips_draw_caret(b, t, &next, p->vertical ? L"\xEDDC" : L"\xEDDA", ns);
+	return !pips_side_drawn(p->next_vis, p->next_enabled, hot)
+	    || pips_draw_caret(b, t, &next, p->vertical ? L"\xEDDC" : L"\xEDDA", ns);
 }
 
 static bool pips_draw_focus(XentDlBuilder *b, FluxThemeColors const *t, FluxPipsSnap const *p, FluxRect const *bounds) {
-	int index = p->selected - p->window_start;
-	if (index < 0 || index >= p->visible) return true;
-	float    start = p->nav_vis != 0 ? PIP_NAV : 0.0f;
-	FluxRect slot  = pips_slot(p->vertical, bounds, start + ( float ) index * PIP_CROSS, PIP_CROSS);
-	return flux_rec_focusrect(b, t, &slot, FLUX_CORNER_RADIUS);
+	float start  = pips_side_reserved(p->prev_vis) ? PIP_NAV : 0.0f;
+	float along  = p->focus == FLUX_PIPS_FOCUS_NEXT ? start + ( float ) p->visible * PIP_CROSS : 0.0f;
+	float length = p->focus == FLUX_PIPS_FOCUS_PIP ? PIP_CROSS : PIP_NAV;
+	if (p->focus == FLUX_PIPS_FOCUS_PIP) along = start + ( float ) (p->focus_pip - p->window_start) * PIP_CROSS;
+	FluxRect slot  = pips_slot(p->vertical, bounds, along, length);
+	FluxRect frame = {slot.x + 3.0f, slot.y + 3.0f, slot.w - 6.0f, slot.h - 6.0f};
+	return flux_rec_focusrect(b, t, &frame, FLUX_CORNER_RADIUS - 3.0f);
 }
 
 bool flux_rec_buildpips(
@@ -183,7 +194,6 @@ bool flux_rec_buildpips(
 	bool                   hovering = snap->hover_local_x >= 0.0f;
 	float                  hit      = p->vertical && hovering ? snap->hover_local_y : snap->hover_local_x;
 	if (!pips_draw_strip(b, t, p, bounds, state, hit)) return false;
-	bool nav = p->nav_vis != 0 && p->count > 1 && (p->nav_vis == 1 || state->hovered || state->focused);
-	bool ok  = !nav || pips_draw_nav(b, t, p, bounds, state->enabled != 0, hit);
-	return ok && (!state->enabled || !state->focused || pips_draw_focus(b, t, p, bounds));
+	if (!pips_draw_nav(b, t, p, bounds, state, hit)) return false;
+	return !state->enabled || p->focus == FLUX_PIPS_FOCUS_NONE || pips_draw_focus(b, t, p, bounds);
 }

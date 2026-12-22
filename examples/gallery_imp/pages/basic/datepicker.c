@@ -6,6 +6,8 @@ static char const *date_text(GalleryApp *g, int date) {
 }
 
 static void date_sync(GalleryApp *g) {
+	if (g->live_control [MSG_DATE_PICKER] != XTK_CTRL_INVALID)
+		xtk_datepicker_setdate(&g->scene, g->live_control [MSG_DATE_PICKER], g->model.date_pick, (XtkChangeStamp) {0});
 	gallery_settext(g, g->live_output [MSG_DATE_PICKER], date_text(g, g->model.date_pick));
 }
 
@@ -26,11 +28,43 @@ bool page_date_picker_build(PageBuild *b) {
 	);
 	{
 		PageDemo demo = page_demo(
-		  b, page_example(b, parent, "A DatePicker with a header. Escape or a click outside dismisses it unchanged.")
+		  b, page_example(b, parent, "A DatePicker with nullable SelectedDate. Clear resets it to empty placeholders.")
 		);
-		XtkLocalId pick = date_picker(b, demo.items, (XtkDatePickerProps) {.header = "Pick a date", .date = date});
+		XtkLocalId row = ui_row(b->txn, demo.items, 12.0f, true);
+		XtkLocalId pick
+		  = date_picker(b, xtk_ref_local(row), (XtkDatePickerProps) {.header = "Pick a date", .date = date});
+		page_keep(b, MSG_DATE_PICKER, pick);
 		xtk_datepicker_onvalue(b->txn, xtk_ref_local(pick), page_post, page_bind(b, MSG_DATE_PICKER));
+		page_button(b, xtk_ref_local(row), "Clear date", MSG_DATE_CLEAR, 0);
 		page_keepout(b, MSG_DATE_PICKER, page_output(b, demo.row, date_text(b->app, date)));
+	}
+	{
+		PageDemo demo = page_demo(
+		  b, page_example(b, parent, "Column visibility, custom format templates, and CalendarIdentifier.")
+		);
+		XtkLocalId row = ui_row(b->txn, demo.items, 16.0f, true);
+		xtk_datepicker_create(
+		  b->txn, xtk_ref_local(row),
+		  &(XtkDatePickerProps) {
+			.set         = XTK_DATEPICKER_HEADER_MASK
+		                 | XTK_DATEPICKER_DATE_MASK
+		                 | XTK_DATEPICKER_DAYVISIBLE_MASK
+		                 | XTK_DATEPICKER_MONTHFORMAT_MASK
+		                 | XTK_DATEPICKER_YEARFORMAT_MASK,
+			.header      = "Card expiry (Month / Year)",
+			.date        = 20280901,
+			.dayvisible  = false,
+			.monthformat = "{month.abbreviated}",
+			.yearformat  = "{year.full}"}
+		);
+		xtk_datepicker_create(
+		  b->txn, xtk_ref_local(row),
+		  &(XtkDatePickerProps) {
+			.set        = XTK_DATEPICKER_HEADER_MASK | XTK_DATEPICKER_DATE_MASK | XTK_DATEPICKER_CALENDARID_MASK,
+			.header     = "JapaneseCalendar",
+			.date       = 20260501,
+			.calendarid = "JapaneseCalendar"}
+		);
 	}
 	{
 		PageDemo demo = page_demo(b, page_example(b, parent, "With no date each column shows its name."));

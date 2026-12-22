@@ -194,3 +194,19 @@ void tb_free_undo_redo(FluxTextBoxInputState *tb) {
 	tb_history_clear(tb->undo_stack, &tb->undo_start, &tb->undo_top);
 	tb_history_clear(tb->redo_stack, &tb->redo_start, &tb->redo_top);
 }
+
+static FluxTextBoxInputState *tb_from_node(FluxStore *store, XentNodeId node) {
+	FluxNodeRec *nd = flux_store_find(store, node);
+	if (!nd || nd->component_type != FLUX_CONTROL_TEXT_INPUT) return NULL;
+	return ( FluxTextBoxInputState * ) nd->component_data;
+}
+
+bool flux_textbox_canundo(FluxStore *store, XentNodeId node) {
+	FluxTextBoxInputState *tb = tb_from_node(store, node);
+	return tb && (tb->undo_top > 0 || tb->pending_edit.active);
+}
+
+bool flux_textbox_canredo(FluxStore *store, XentNodeId node) {
+	FluxTextBoxInputState *tb = tb_from_node(store, node);
+	return tb && tb->redo_top > 0;
+}

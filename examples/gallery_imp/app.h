@@ -136,6 +136,8 @@ XtkLocalId ui_text(XtkTxn *txn, XtkNodeRef parent, char const *text, float size,
 XtkLocalId ui_column(XtkTxn *txn, XtkNodeRef parent, float gap, uint32_t align);
 XtkLocalId ui_row(XtkTxn *txn, XtkNodeRef parent, float gap, bool wrap);
 XtkLocalId ui_card(XtkTxn *txn, XtkNodeRef parent, float gap, uint32_t align, float pad);
+XtkLocalId ui_padded(XtkTxn *txn, XtkNodeRef parent, float gap, uint32_t align, float pad);
+void       ui_color(XtkTxn *t, XtkNodeRef r, XtkPropertyId id, XtkColor v);
 XtkLocalId ui_button(XtkTxn *txn, XtkNodeRef parent, char const *text, char const *icon, uint32_t style);
 void       ui_size(XtkTxn *txn, XtkLocalId local, float w, float h);
 void       ui_enable(XtkTxn *txn, XtkLocalId local, bool enabled);

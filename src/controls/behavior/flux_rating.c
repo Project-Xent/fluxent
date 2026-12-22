@@ -3,6 +3,8 @@
 #include "bridge/flux_internal.h"
 #include "runtime/flux_str.h"
 #include "controls/factory/flux_init_value.h"
+#include "render/flux_icon.h"
+#include "text/flux_utf.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -13,6 +15,7 @@ static void rating_data_destroy(void *component_data) {
 	FluxRatingState *r = ( FluxRatingState * ) component_data;
 	if (!r) return;
 	flux_str_free(r->caption);
+	for (int i = 0; i < FLUX_RATING_ICONS; i++) flux_str_free(r->image [i]);
 	free(r);
 }
 
@@ -149,8 +152,6 @@ static void rating_fill_defaults(FluxRatingState *r, FluxRatingDesc const *info)
 	r->is_read_only      = info->is_read_only;
 	r->item_spacing      = info->item_spacing > 0.0 ? info->item_spacing : 8.0;
 	r->star_size         = info->star_size > 0.0 ? info->star_size : 16.0;
-	r->set_glyph         = info->set_glyph ? info->set_glyph : 0xe735;
-	r->unset_glyph       = info->unset_glyph ? info->unset_glyph : 0xe734;
 	r->caption           = info->caption ? flux_str_dup(info->caption) : NULL;
 	r->hover_value       = -1.0;
 	r->on_change         = info->on_change;
@@ -309,4 +310,25 @@ void flux_rating_setbehavior(
 	r->placeholder_value = placeholder;
 	r->initial_set_value = initial_value > 0 ? initial_value : 1;
 	r->is_clear_enabled  = clear_enabled;
+}
+
+static uint32_t rating_parse_glyph(char const *glyph) {
+	if (!glyph || !glyph [0]) return 0u;
+	wchar_t const *wc = flux_icon_lookup(glyph);
+	if (wc && wc [0]) return ( uint32_t ) wc [0];
+	uint32_t cp = 0;
+	flux_utf8_decode(glyph, ( uint32_t ) strlen(glyph), 0u, &cp);
+	return cp;
+}
+
+void flux_rating_setglyph(FluxStore *store, XentNodeId id, char const *glyph, FluxRatingIcon icon) {
+	FluxRatingState *r = rating_data(store, id);
+	if (r) r->glyph [icon] = rating_parse_glyph(glyph);
+}
+
+void flux_rating_setimage(FluxStore *store, XentNodeId id, char const *path, FluxRatingIcon icon) {
+	FluxRatingState *r = rating_data(store, id);
+	if (!r) return;
+	flux_str_free(r->image [icon]);
+	r->image [icon] = path && path [0] ? flux_str_dup(path) : NULL;
 }

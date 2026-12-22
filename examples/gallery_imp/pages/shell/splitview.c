@@ -8,7 +8,9 @@ static char const       *content_text(GalleryApp *g) {
 	return nav >= 0 && nav < 4 ? gallery_fmt(g, "%s Page", kNavLabels [nav]) : "";
 }
 
-static void split_view_sync(GalleryApp *g) {
+static char const *split_evts_text(GalleryApp *g) { return gallery_fmt(g, "Pane events: %d", g->model.split_evts); }
+
+static void        split_view_sync(GalleryApp *g) {
 	XtkCtrl view = g->live_control [MSG_SPLIT_TOGGLE];
 	xtk_splitview_setopen(&g->scene, view, g->model.split_open, (XtkChangeStamp) {0});
 	xtk_splitview_setdisplay(&g->scene, view, ( uint32_t ) g->model.split_mode, (XtkChangeStamp) {0});
@@ -17,8 +19,12 @@ static void split_view_sync(GalleryApp *g) {
 	);
 	xtk_splitview_setopenlen(&g->scene, view, g->model.split_open_len, (XtkChangeStamp) {0});
 	xtk_splitview_setcompactlen(&g->scene, view, g->model.split_compact_len, (XtkChangeStamp) {0});
+	xtk_splitview_setoverlaymode(
+	  &g->scene, view, g->model.split_scrim ? XTK_LIGHT_DISMISS_ON : XTK_LIGHT_DISMISS_AUTO, (XtkChangeStamp) {0}
+	);
 	xtk_checkbox_setchecked(&g->scene, g->live_control [MSG_SPLIT_OPEN], g->model.split_open, (XtkChangeStamp) {0});
 	gallery_settext(g, g->live_output [MSG_SPLIT_NAV], content_text(g));
+	gallery_settext(g, g->live_output [MSG_SPLIT_EVT], split_evts_text(g));
 }
 
 static void pane_items(PageBuild *b, XtkNodeRef pane) {
@@ -78,6 +84,8 @@ static void options(PageBuild *b, XtkNodeRef parent) {
 	xtk_combo_onselect(b->txn, xtk_ref_local(combo), page_post, page_bind(b, MSG_SPLIT_MODE));
 	length_slider(b, column, "OpenPaneLength", MSG_SPLIT_OPENLEN, 128.0f, 500.0f, m->split_open_len);
 	length_slider(b, column, "CompactPaneLength", MSG_SPLIT_COMPACTLEN, 24.0f, 128.0f, m->split_compact_len);
+	page_checkbox(b, column, "LightDismissOverlayMode: On", m->split_scrim, MSG_SPLIT_SCRIM);
+	page_keepout(b, MSG_SPLIT_EVT, page_note(b, column, split_evts_text(b->app)));
 }
 
 static void content_area(PageBuild *b, XtkNodeRef body) {
@@ -120,24 +128,30 @@ bool page_split_view_build(PageBuild *b) {
 	XtkLocalId view    = xtk_splitview_create(
 	  b->txn, row,
 	  &(XtkSplitViewProps) {
-		.set        = XTK_SPLITVIEW_W_MASK
-	                | XTK_SPLITVIEW_H_MASK
-	                | XTK_SPLITVIEW_OPEN_MASK
-	                | XTK_SPLITVIEW_DISPLAY_MASK
-	                | XTK_SPLITVIEW_PLACEMENT_MASK
-	                | XTK_SPLITVIEW_OPENLEN_MASK
-	                | XTK_SPLITVIEW_COMPACTLEN_MASK,
-		.w          = 400.0f,
-		.h          = 300.0f,
-		.open       = m->split_open,
-		.display    = ( uint32_t ) m->split_mode,
-		.placement  = m->split_right ? XTK_SPLITVIEW_RIGHT : XTK_SPLITVIEW_LEFT,
-		.openlen    = m->split_open_len,
-		.compactlen = m->split_compact_len,
+		.set         = XTK_SPLITVIEW_W_MASK
+	                 | XTK_SPLITVIEW_H_MASK
+	                 | XTK_SPLITVIEW_OPEN_MASK
+	                 | XTK_SPLITVIEW_DISPLAY_MASK
+	                 | XTK_SPLITVIEW_PLACEMENT_MASK
+	                 | XTK_SPLITVIEW_OPENLEN_MASK
+	                 | XTK_SPLITVIEW_COMPACTLEN_MASK
+	                 | XTK_SPLITVIEW_OVERLAYMODE_MASK,
+		.w           = 400.0f,
+		.h           = 300.0f,
+		.open        = m->split_open,
+		.display     = ( uint32_t ) m->split_mode,
+		.placement   = m->split_right ? XTK_SPLITVIEW_RIGHT : XTK_SPLITVIEW_LEFT,
+		.openlen     = m->split_open_len,
+		.compactlen  = m->split_compact_len,
+		.overlaymode = m->split_scrim ? XTK_LIGHT_DISMISS_ON : XTK_LIGHT_DISMISS_AUTO,
 	  }
 	);
 	XtkNodeRef body = xtk_ref_local(xtk_splitbody_create(b->txn, xtk_ref_local(view), NULL));
 	xtk_splitview_onopen(b->txn, xtk_ref_local(view), page_post, page_bind(b, MSG_SPLIT_OPEN));
+	xtk_splitview_onopening(b->txn, xtk_ref_local(view), page_post, page_bind(b, MSG_SPLIT_EVT));
+	xtk_splitview_onopened(b->txn, xtk_ref_local(view), page_post, page_bind(b, MSG_SPLIT_EVT));
+	xtk_splitview_onclosing(b->txn, xtk_ref_local(view), page_post, page_bind(b, MSG_SPLIT_EVT));
+	xtk_splitview_onclosed(b->txn, xtk_ref_local(view), page_post, page_bind(b, MSG_SPLIT_EVT));
 	XtkNodeRef pane = xtk_ref_local(xtk_splitpane_create(b->txn, xtk_ref_local(view), NULL));
 	content_area(b, body);
 	pane_items(b, pane);

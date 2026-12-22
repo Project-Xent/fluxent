@@ -9,7 +9,6 @@
 
 #define TT_CORNER       8.0f
 #define TT_BORDER       1.0f
-#define TT_PAD          12.0f
 #define TT_TAIL_BAND    8.0f
 #define TT_TAIL_HALF    10.0f
 #define TT_TAIL_SHORT   10.0f
@@ -35,12 +34,12 @@ static FluxTextStyle tt_text_style(bool title, FluxColor color) {
 	return ts;
 }
 
-float flux_teachtip_textheight(FluxText *text, char const *s, bool title, float max_w) {
-	if (!s || !s [0] || max_w <= 0.0f) return 0.0f;
-	if (!text) return 20.0f;
+FluxSize flux_teachtip_textsize(FluxText *text, char const *s, bool title, float max_w) {
+	if (!s || !s [0] || max_w <= 0.0f) return (FluxSize) {0};
+	if (!text) return (FluxSize) {max_w, 20.0f};
 	FluxTextStyle ts = tt_text_style(title, flux_color_rgba(0, 0, 0, 0xff));
 	FluxSize      sz = flux_text_measure(text, s, &ts, max_w);
-	return sz.h > 0.0f ? sz.h : 20.0f;
+	return sz.h > 0.0f ? sz : (FluxSize) {sz.w, 20.0f};
 }
 
 typedef struct TtTail {
@@ -110,12 +109,12 @@ static bool tt_rec_highlight(XentDlBuilder *b, FluxTeachTipPaint const *info, Fl
 	return ok;
 }
 
-static bool
-tt_rec_icon(XentDlBuilder *b, FluxRenderCtx const *rc, FluxTeachTipPaint const *info, FluxRect const *card) {
-	if (!info->model->icon_glyph) return true;
-	FluxRect icon_box  = {card->x + TT_PAD, card->y + TT_PAD, TT_ICON_SIZE, TT_ICON_SIZE};
-	wchar_t  glyph [2] = {( wchar_t ) info->model->icon_glyph, 0};
-	return flux_rec_glyphwc(b, &icon_box, glyph, TT_ICON_SIZE, flux_rec_theme(rc)->text_primary);
+static XentDl *tt_record_icon(FluxRenderCtx const *rc, FluxTeachTipPaint const *info) {
+	XentDlBuilder *b = xent_dl_begin();
+	if (!b) return NULL;
+	FluxRect box       = {0.0f, 0.0f, TT_ICON_SIZE, TT_ICON_SIZE};
+	wchar_t  glyph [2] = {( wchar_t ) info->glyph, 0};
+	return flux_rec_finish(b, flux_rec_glyphwc(b, &box, glyph, TT_ICON_SIZE, flux_rec_theme(rc)->text_primary));
 }
 
 static XentDl *tt_record(FluxRenderCtx const *rc, FluxTeachTipPaint const *info) {
@@ -128,11 +127,10 @@ static XentDl *tt_record(FluxRenderCtx const *rc, FluxTeachTipPaint const *info)
 	             && flux_rec_strokerounded(b, &card, TT_CORNER - 0.5f, border, TT_BORDER)
 	             && tt_rec_tail(b, info, info->background, border);
 	ok            = ok && (p->active || tt_rec_highlight(b, info, &card, rc->is_dark));
-	ok            = ok && tt_rec_icon(b, rc, info, &card);
 	return flux_rec_finish(b, ok);
 }
 
 XentDl *flux_teachtip_recordsurface(FluxRenderCtx const *rc, FluxTeachTipPaint const *info) {
 	if (!rc || !info) return NULL;
-	return tt_record(rc, info);
+	return info->glyph ? tt_record_icon(rc, info) : tt_record(rc, info);
 }

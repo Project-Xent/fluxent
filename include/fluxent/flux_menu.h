@@ -40,7 +40,6 @@
 #define FLUX_MENU_SEP_PAD_BOTTOM        1.0f
 #define FLUX_MENU_ITEM_FONT_SIZE        14.0f
 #define FLUX_MENU_THEME_MIN_HEIGHT      32.0f
-#define FLUX_MENU_MAX_ITEMS             64
 
 typedef enum FluxMenuItemType
 {
@@ -93,12 +92,23 @@ void                     flux_menu_settext(FluxMenu *menu, FluxText *tr);
 void                     flux_menu_setminh(FluxMenu *menu, float height);
 
 void                     flux_menu_setanim(FluxMenu *menu, FluxPopupAnimStyle style);
+void                     flux_menu_setplacement(FluxMenu *menu, FluxPlacement placement, bool has_placement);
+FluxPlacement            flux_menu_placement(FluxMenu const *menu, FluxPlacement fallback);
+void                     flux_menu_setshowmode(FluxMenu *menu, uint32_t show_mode);
+
+/** Stages: 0 opening, 1 opened, 2 closing, 3 closed. Returning false from stage 2 keeps the menu open. */
+typedef bool             (*FluxMenuLifecycleFn)(void *ctx, int stage);
+void                     flux_menu_onlifecycle(FluxMenu *menu, FluxMenuLifecycleFn cb, void *ctx);
 
 int                      flux_menu_additem(FluxMenu *menu, FluxMenuItemDef const *item);
 
 int                      flux_menu_addsep(FluxMenu *menu);
 
 void                     flux_menu_clear(FluxMenu *menu);
+
+/** Empties the menu for refilling. An open menu keeps its size, focus and open submenu until `flux_menu_enditems`. */
+void                     flux_menu_beginitems(FluxMenu *menu);
+void                     flux_menu_enditems(FluxMenu *menu);
 
 int                      flux_menu_nitem(FluxMenu const *menu);
 
@@ -108,9 +118,9 @@ void                     flux_menu_bind(FluxMenu *menu, FluxStore *store, XentNo
 
 void      flux_menu_showinput(FluxMenu *menu, FluxRect anchor, FluxPlacement placement, FluxMenuInputKind input_kind);
 
-void      flux_menu_dismiss(FluxMenu *menu);
+bool      flux_menu_dismiss(FluxMenu *menu);
 
-void      flux_menu_dismissall(FluxMenu *menu);
+bool      flux_menu_dismissall(FluxMenu *menu);
 
 bool      flux_menu_visible(FluxMenu const *menu);
 

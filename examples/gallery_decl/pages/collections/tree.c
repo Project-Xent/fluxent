@@ -10,6 +10,11 @@ static XtkTreeNodeDesc const kTreePicturesChildren [] = {
   {.text = "Screenshots"},
 };
 
+static XtkTreeNodeDesc const kTreeLazyChildren [] = {
+  {.text = "Loaded A"},
+  {.text = "Loaded B"},
+};
+
 static XtkTreeNodeDesc const kTreeRoots [] = {
   {
    .text        = "Documents",
@@ -63,6 +68,29 @@ XtkEl *page_tree_view(XtkUi *ui, Model const *m) {
 			  ),
 			  xtk_text(ui, sel, (XtkTextDesc) {.size = 13}), xtk_text(ui, inv, (XtkTextDesc) {.size = 13})
 			)
+		  )
+		),
+		example(
+		  ui, "Custom glyphs (+/-) and HasUnrealizedChildren lazy loading on expand.",
+		  xtk_sized(
+			xtk_tree(
+			  ui,
+			  (XtkTreeDesc) {
+				.roots           = (XtkTreeNodeDesc const []) {{
+				  .text        = m->tree_lazy_loaded ? "Lazy Folder (Loaded)" : "Lazy Folder (Click chevron)",
+				  .icon        = "Folder",
+				  .expanded    = m->tree_lazy_expanded,
+				  .unrealized  = !m->tree_lazy_loaded,
+				  .children    = m->tree_lazy_loaded ? kTreeLazyChildren : NULL,
+				  .child_count = m->tree_lazy_loaded ? 2 : 0,
+				}},
+				.nroot           = 1,
+				.expanded_glyph  = "-",
+				.collapsed_glyph = "+",
+				.expand          = xtk_msg(MSG_TREE_LAZY_EXPAND),
+			  }
+			),
+			NAN, 140.0f
 		  )
 		)
 	  )

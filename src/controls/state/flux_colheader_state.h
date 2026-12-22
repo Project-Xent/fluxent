@@ -9,10 +9,10 @@
 #include <xent/xent.h>
 
 #define FLUX_COL_HEADER_H      40.0f
-#define FLUX_COL_SPLITTER_W    12.0f
-#define FLUX_COL_CELL_OVERLAP  4.0f
-#define FLUX_COL_PAD_LEFT      12.0f
-#define FLUX_COL_PAD_TOP       12.0f
+#define FLUX_COL_SPLITTER_W    8.0f
+#define FLUX_COL_CELL_OVERLAP  0.0f
+#define FLUX_COL_PAD_H         8.0f
+#define FLUX_COL_PAD_TOP       0.0f
 #define FLUX_COL_TEXT_SIZE     12.0f
 #define FLUX_COL_SORT_SIZE     8.0f
 #define FLUX_COL_SORT_SECONDS  0.2f
@@ -38,6 +38,7 @@ typedef struct FluxColItemState {
 	XentNodeId    button;
 	FluxTilt      tilt;
 	char const   *text;
+	XentInsets    pad;
 	float         width;
 	float         min_width;
 	float         max_width;

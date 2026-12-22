@@ -37,6 +37,13 @@ struct FluxImage {
 	uint64_t          last_tick;
 	size_t            gpu_bytes;
 	bool              gpu_resident;
+	bool              is_memory;
+	bool              retired;
+	uint8_t          *mem_bgra;
+	uint32_t          mem_w;
+	uint32_t          mem_h;
+	uint32_t          mem_gen;
+	uint32_t          bmp_gen;
 };
 
 static SRWLOCK             g_lock = SRWLOCK_INIT;
@@ -113,7 +120,54 @@ static void CALLBACK image_work(PTP_CALLBACK_INSTANCE instance, void *ctx) {
 	if (SUCCEEDED(co)) CoUninitialize();
 }
 
-static FluxImage *image_add(char const *source) {
+static uint32_t pack_premul_bgra(uint8_t const *s, FluxPixelFormat fmt) {
+	uint32_t r = fmt == FLUX_PIXEL_RGBA8 || fmt == FLUX_PIXEL_RGBA8_PREMUL ? s [0] : s [2];
+	uint32_t g = s [1];
+	uint32_t b = fmt == FLUX_PIXEL_RGBA8 || fmt == FLUX_PIXEL_RGBA8_PREMUL ? s [2] : s [0];
+	uint32_t a = s [3];
+	if ((fmt == FLUX_PIXEL_BGRA8 || fmt == FLUX_PIXEL_RGBA8) && a < 255u) {
+		r = (r * a + 127u) / 255u;
+		g = (g * a + 127u) / 255u;
+		b = (b * a + 127u) / 255u;
+	}
+	return b | (g << 8u) | (r << 16u) | (a << 24u);
+}
+
+static void convert_pixels_row(uint32_t *dst, uint8_t const *src, uint32_t w, FluxPixelFormat fmt) {
+	for (uint32_t x = 0u; x < w; x++) dst [x] = pack_premul_bgra(src + ( size_t ) x * 4u, fmt);
+}
+
+static uint8_t *convert_pixels_bgra(void const *pixels, uint32_t w, uint32_t h, uint32_t stride, FluxPixelFormat fmt) {
+	if (!pixels || w == 0u || h == 0u || ( unsigned ) fmt > FLUX_PIXEL_RGBA8_PREMUL) return NULL;
+	if (w > UINT32_MAX / 4u || ( size_t ) w * 4u > SIZE_MAX / ( size_t ) h) return NULL;
+	uint32_t min_stride = w * 4u;
+	if (stride == 0u) stride = min_stride;
+	if (stride < min_stride) return NULL;
+	uint8_t *out = ( uint8_t * ) malloc(( size_t ) min_stride * ( size_t ) h);
+	if (!out) return NULL;
+	for (uint32_t y = 0u; y < h; y++)
+		convert_pixels_row(
+		  ( uint32_t * ) (out + ( size_t ) y * min_stride), ( uint8_t const * ) pixels + ( size_t ) y * stride, w, fmt
+		);
+	return out;
+}
+
+static FluxImage *image_find_locked(char const *source) {
+	for (int i = 0; i < g_count; i++)
+		if (g_images [i]->source && strcmp(g_images [i]->source, source) == 0) return g_images [i];
+	return NULL;
+}
+
+static FluxImage *image_alloc_slot(char const *source) {
+	for (int i = 0; i < g_count; i++) {
+		FluxImage *im = g_images [i];
+		if (!im->retired) continue;
+		char *dup = _strdup(source);
+		if (!dup) return NULL;
+		memset(im, 0, sizeof(*im));
+		im->source = dup;
+		return im;
+	}
 	if (g_count == g_cap) {
 		int         cap  = g_cap ? g_cap * 2 : 32;
 		FluxImage **next = ( FluxImage ** ) realloc(g_images, sizeof(*next) * ( size_t ) cap);
@@ -126,20 +180,76 @@ static FluxImage *image_add(char const *source) {
 		free(im);
 		return NULL;
 	}
-	if (!TrySubmitThreadpoolCallback(image_work, im, NULL)) im->state = IMAGE_FAILED;
 	g_images [g_count++] = im;
+	return im;
+}
+
+static FluxImage *image_add(char const *source) {
+	FluxImage *im = image_alloc_slot(source);
+	if (!im) return NULL;
+	if (!TrySubmitThreadpoolCallback(image_work, im, NULL)) im->state = IMAGE_FAILED;
 	return im;
 }
 
 FluxImage *flux_image_get(char const *source) {
 	if (!source || !source [0]) return NULL;
-	FluxImage *found = NULL;
 	AcquireSRWLockExclusive(&g_lock);
-	for (int i = 0; i < g_count && !found; i++)
-		if (strcmp(g_images [i]->source, source) == 0) found = g_images [i];
-	if (!found) found = image_add(source);
+	FluxImage *found = image_find_locked(source);
+	if (!found && strncmp(source, "mem://", 6) != 0) found = image_add(source);
 	ReleaseSRWLockExclusive(&g_lock);
 	return found;
+}
+
+FluxImage *flux_image_createmem(
+  char const *source, void const *pixels, uint32_t width, uint32_t height, uint32_t stride, FluxPixelFormat format
+) {
+	if (!source || !source [0]) return NULL;
+	uint8_t *bgra = convert_pixels_bgra(pixels, width, height, stride, format);
+	if (!bgra) return NULL;
+	AcquireSRWLockExclusive(&g_lock);
+	FluxImage *im = image_alloc_slot(source);
+	if (!im) {
+		ReleaseSRWLockExclusive(&g_lock);
+		free(bgra);
+		return NULL;
+	}
+	im->is_memory = true;
+	im->mem_bgra  = bgra;
+	im->mem_w     = width;
+	im->mem_h     = height;
+	im->mem_gen   = 1u;
+	im->w         = ( float ) width;
+	im->h         = ( float ) height;
+	InterlockedExchange(&im->state, IMAGE_READY);
+	ReleaseSRWLockExclusive(&g_lock);
+	image_wake();
+	return im;
+}
+
+bool flux_image_updatemem(
+  char const *source, void const *pixels, uint32_t width, uint32_t height, uint32_t stride, FluxPixelFormat format
+) {
+	if (!source || !source [0]) return false;
+	uint8_t *bgra = convert_pixels_bgra(pixels, width, height, stride, format);
+	if (!bgra) return false;
+	AcquireSRWLockExclusive(&g_lock);
+	FluxImage *im = image_find_locked(source);
+	if (!im || !im->is_memory) {
+		ReleaseSRWLockExclusive(&g_lock);
+		free(bgra);
+		return false;
+	}
+	free(im->mem_bgra);
+	im->mem_bgra = bgra;
+	im->mem_w    = width;
+	im->mem_h    = height;
+	im->w        = ( float ) width;
+	im->h        = ( float ) height;
+	im->mem_gen  = im->mem_gen + 1u ? im->mem_gen + 1u : 1u;
+	InterlockedExchange(&im->state, IMAGE_READY);
+	ReleaseSRWLockExclusive(&g_lock);
+	image_wake();
+	return true;
 }
 
 bool flux_image_size(FluxImage const *im, float *w, float *h) {
@@ -150,7 +260,16 @@ bool flux_image_size(FluxImage const *im, float *w, float *h) {
 	return true;
 }
 
-bool flux_image_ready(FluxImage const *im) { return im && image_state(im) == IMAGE_READY; }
+bool     flux_image_ready(FluxImage const *im) { return im && image_state(im) == IMAGE_READY; }
+
+uint64_t flux_image_stamp(char const *source) {
+	if (!source || !source [0]) return 0u;
+	AcquireSRWLockShared(&g_lock);
+	FluxImage const *im    = image_find_locked(source);
+	uint64_t         stamp = im ? (( uint64_t ) im->mem_gen << 32u) | (( uint32_t ) image_state(im) + 1u) : 0u;
+	ReleaseSRWLockShared(&g_lock);
+	return stamp;
+}
 
 bool flux_image_animated(FluxImage const *im) { return flux_image_ready(im) && im->px.nframe > 1; }
 
@@ -172,19 +291,39 @@ uint32_t flux_image_frame(FluxImage const *im, double seconds) {
 }
 
 static void image_release_gpu(FluxImage *im) {
-	for (int i = 0; im->bitmaps && i < im->px.nframe; i++)
+	int n = im->is_memory ? 1 : im->px.nframe;
+	for (int i = 0; im->bitmaps && i < n; i++)
 		if (im->bitmaps [i]) ID2D1Bitmap1_Release(im->bitmaps [i]);
 	free(im->bitmaps);
 	if (im->svg) ID2D1SvgDocument_Release(im->svg);
 	im->bitmaps = NULL;
 	im->svg     = NULL;
 	im->device  = NULL;
+	im->bmp_gen = 0u;
 	if (im->gpu_resident) {
 		g_gpu_bytes = g_gpu_bytes >= im->gpu_bytes ? g_gpu_bytes - im->gpu_bytes : 0u;
 		if (g_gpu_count > 0u) g_gpu_count--;
 		im->gpu_resident = false;
 	}
 	im->gpu_bytes = 0u;
+}
+
+void flux_image_freemem(char const *source) {
+	if (!source || !source [0]) return;
+	AcquireSRWLockExclusive(&g_lock);
+	FluxImage *im    = image_find_locked(source);
+	bool       found = im && im->is_memory;
+	if (found) {
+		image_release_gpu(im);
+		free(im->mem_bgra);
+		im->mem_bgra = NULL;
+		free(im->source);
+		im->source  = NULL;
+		im->retired = true;
+		InterlockedExchange(&im->state, IMAGE_FAILED);
+	}
+	ReleaseSRWLockExclusive(&g_lock);
+	if (found) image_wake();
 }
 
 static void image_evict_lru(FluxImage const *keep) {
@@ -226,32 +365,53 @@ static void image_bind(FluxImage *im, ID2D1DeviceContext *dc) {
 
 	AcquireSRWLockExclusive(&g_lock);
 	im->last_tick = ++g_gpu_tick;
-	if (im->device != key) {
+	if (im->device != key || (im->is_memory && im->bmp_gen != im->mem_gen)) {
 		image_release_gpu(im);
 		im->device = key;
 	}
 	ReleaseSRWLockExclusive(&g_lock);
 }
 
-static ID2D1Bitmap1 *image_bitmap(FluxImage *im, ID2D1DeviceContext *dc, uint32_t frame) {
-	if (im->px.nframe <= 0) return NULL;
-	if (!im->bitmaps) im->bitmaps = ( ID2D1Bitmap1 ** ) calloc(( size_t ) im->px.nframe, sizeof(*im->bitmaps));
-	if (!im->bitmaps) return NULL;
-	if (frame >= ( uint32_t ) im->px.nframe) frame = 0u;
-	if (im->bitmaps [frame]) return im->bitmaps [frame];
-	D2D1_BITMAP_PROPERTIES1 props = {
-	  {DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED},
-      96.0f, 96.0f, D2D1_BITMAP_OPTIONS_NONE, NULL
-    };
-	if (SUCCEEDED(ID2D1DeviceContext_CreateBitmapFromWicBitmap1(
-		  dc, ( IWICBitmapSource * ) im->px.frames [frame].bitmap, &props, &im->bitmaps [frame]
-		))
+static ID2D1Bitmap1 *image_mem_bitmap(FluxImage *im, ID2D1DeviceContext *dc, D2D1_BITMAP_PROPERTIES1 const *props) {
+	AcquireSRWLockShared(&g_lock);
+	uint8_t *bgra = im->mem_bgra;
+	uint32_t w    = im->mem_w;
+	uint32_t h    = im->mem_h;
+	uint32_t gen  = im->mem_gen;
+	bool     ok   = bgra && w > 0u && h > 0u && !im->retired;
+	HRESULT  hr
+	  = ok ? ID2D1DeviceContext_CreateBitmap1(dc, (D2D1_SIZE_U) {w, h}, bgra, w * 4u, props, &im->bitmaps [0]) : E_FAIL;
+	ReleaseSRWLockShared(&g_lock);
+	if (FAILED(hr) || !im->bitmaps [0]) return NULL;
+	im->bmp_gen = gen;
+	image_gpu_account(im, ( size_t ) w * ( size_t ) h * 4u);
+	return im->bitmaps [0];
+}
+
+static ID2D1Bitmap1 *
+image_wic_bitmap(FluxImage *im, ID2D1DeviceContext *dc, uint32_t frame, D2D1_BITMAP_PROPERTIES1 const *props) {
+	IWICBitmapSource *src = ( IWICBitmapSource * ) im->px.frames [frame].bitmap;
+	if (SUCCEEDED(ID2D1DeviceContext_CreateBitmapFromWicBitmap1(dc, src, props, &im->bitmaps [frame]))
 	    && im->bitmaps [frame])
 	{
 		size_t bytes = ( size_t ) (im->w > 1.0f ? im->w : 1.0f) * ( size_t ) (im->h > 1.0f ? im->h : 1.0f) * 4u;
 		image_gpu_account(im, bytes);
 	}
 	return im->bitmaps [frame];
+}
+
+static ID2D1Bitmap1 *image_bitmap(FluxImage *im, ID2D1DeviceContext *dc, uint32_t frame) {
+	if (!im->is_memory && im->px.nframe <= 0) return NULL;
+	int n = im->is_memory ? 1 : im->px.nframe;
+	if (!im->bitmaps) im->bitmaps = ( ID2D1Bitmap1 ** ) calloc(( size_t ) n, sizeof(*im->bitmaps));
+	if (!im->bitmaps) return NULL;
+	frame = (im->is_memory || frame >= ( uint32_t ) im->px.nframe) ? 0u : frame;
+	if (im->bitmaps [frame]) return im->bitmaps [frame];
+	D2D1_BITMAP_PROPERTIES1 props = {
+	  {DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED},
+      96.0f, 96.0f, D2D1_BITMAP_OPTIONS_NONE, NULL
+    };
+	return im->is_memory ? image_mem_bitmap(im, dc, &props) : image_wic_bitmap(im, dc, frame, &props);
 }
 
 static FluxRect image_dest(FluxRect b, float w, float h, XentImageFit fit) {

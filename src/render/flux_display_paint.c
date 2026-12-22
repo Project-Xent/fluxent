@@ -4,6 +4,7 @@
 #include "render/flux_render_cache.h"
 #include "render/flux_render_internal.h"
 #include "controls/flux_module.h"
+#include "controls/flux_field.h"
 
 #include <xent/xent_display.h>
 
@@ -106,11 +107,14 @@ void flux_display_paintmain(
 	FluxControlModule const *module = flux_module_get(snap->type);
 	if (module && module->record) paint_record_main(store, module, rc, snap, bounds, state);
 
-	XentDl const *list = flux_node_dl(store, ( XentNodeId ) snap->id);
-	if (!list) return;
+	XentDl const *list    = flux_node_dl(store, ( XentNodeId ) snap->id);
 	FluxRenderCtx node_rc = *rc;
 	node_rc.node_locale   = snap->locale;
-	paint_replay_translated(backend, &node_rc, list, bounds);
+	if (list) paint_replay_translated(backend, &node_rc, list, bounds);
+	XentDl *field = flux_field_record(rc, &snap->field, bounds->w, bounds->h, state->enabled != 0, snap->rtl);
+	if (!field) return;
+	paint_replay_translated(backend, &node_rc, field, bounds);
+	xent_dl_free(field);
 }
 
 void flux_display_paintoverlay(

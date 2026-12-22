@@ -71,10 +71,8 @@ static float clamp_width(FluxColItemState const *d, float w) {
 }
 
 static void apply_width(FluxColItemState *d, float w) {
-	d->width   = w;
-	float span = fmaxf(0.0f, w - FLUX_COL_SPLITTER_W + 2.0f * FLUX_COL_CELL_OVERLAP);
+	d->width = w;
 	xent_setw(d->ctx, d->node, w);
-	xent_setsize(d->ctx, d->button, (XentSize) {span, FLUX_COL_HEADER_H});
 }
 
 static void user_resize(FluxColItemState *d, float w) {
@@ -333,6 +331,20 @@ static void col_cancel(void *ctx) {
 	if (h && h->drag == d->node) end_reorder(h, false);
 }
 
+static bool col_key_reorder(FluxColItemState const *d, FluxColHeaderState const *h, FluxKey key) {
+	if (!h || d->focus_part != FLUX_COL_PART_BUTTON || !flux_key_held(FLUX_KEY_ALT)) return false;
+	if (key != FLUX_KEY_LEFT && key != FLUX_KEY_RIGHT) return false;
+	int dir = (key == FLUX_KEY_LEFT ? -1 : 1) * (xent_resolved_dir(d->ctx, d->node) == XENT_DIRECTION_RTL ? -1 : 1);
+	XentNodeId track = header_track(h);
+	int        idx = -1, count = 0;
+	for (XentNodeId c = xent_node_first(h->ctx, track); c != XENT_NODE_INVALID; c = xent_node_next(h->ctx, c), count++)
+		if (c == d->node) idx = count;
+	int to = idx + dir;
+	if (idx >= 0 && to >= 0 && to < count)
+		route(d, XTK_EVENT_REORDER, (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_I32, .u.i32 = to});
+	return true;
+}
+
 static bool col_key(void *ctx, FluxKey key, bool down) {
 	FluxColItemState   *d = ( FluxColItemState * ) ctx;
 	FluxColHeaderState *h = item_header(d);
@@ -341,6 +353,7 @@ static bool col_key(void *ctx, FluxKey key, bool down) {
 		end_reorder(h, false);
 		return true;
 	}
+	if (col_key_reorder(d, h, key)) return true;
 	bool activate = key == FLUX_KEY_ENTER || key == FLUX_KEY_SPACE;
 	if (activate) return d->focus_part == FLUX_COL_PART_SPLITTER || !d->sortable;
 	if (d->focus_part != FLUX_COL_PART_SPLITTER || (key != FLUX_KEY_LEFT && key != FLUX_KEY_RIGHT)) return false;
@@ -419,6 +432,7 @@ XentNodeId flux_colitem_init(XentCtx *ctx, FluxStore *store, FluxWindow *window)
 	  .ctx       = ctx,
 	  .store     = store,
 	  .node      = node,
+	  .pad       = {FLUX_COL_PAD_H, 0.0f, FLUX_COL_PAD_H, 0.0f},
 	  .min_width = 50.0f,
 	  .max_width = 800.0f,
 	  .sortable  = true,
@@ -428,17 +442,32 @@ XentNodeId flux_colitem_init(XentCtx *ctx, FluxStore *store, FluxWindow *window)
 	nd->component_data         = d;
 	nd->destroy_component_data = colitem_destroy;
 	wire_item(nd, d);
-	xent_setproto(ctx, node, XENT_PROTOCOL_ABSOLUTE);
+	xent_setproto(ctx, node, XENT_PROTOCOL_FLEX);
+	xent_setflexdir(ctx, node, XENT_FLEX_ROW);
+	xent_setitems(ctx, node, XENT_FLEX_ALIGN_STRETCH);
+	xent_setfit(ctx, node, false, true);
 	d->button           = flux_factory_createnode(ctx, store, node, FLUX_CONTROL_COLBUTTON);
 	FluxNodeRec *button = flux_store_find(store, d->button);
 	if (!button) return flux_factory_failnode(ctx, store, node);
 	button->component_data = d;
-	xent_setpos(ctx, d->button, (XentPoint) {-FLUX_COL_CELL_OVERLAP, 0.0f});
+	xent_setproto(ctx, d->button, XENT_PROTOCOL_FLEX);
+	xent_setflexdir(ctx, d->button, XENT_FLEX_COLUMN);
+	xent_setitems(ctx, d->button, XENT_FLEX_ALIGN_STRETCH);
+	xent_setjustify(ctx, d->button, XENT_FLEX_JUSTIFY_CENTER);
+	xent_setgrow(ctx, d->button, 1.0f);
+	xent_setbasis(ctx, d->button, 0.0f);
+	xent_setfit(ctx, d->button, false, true);
+	xent_setp(ctx, d->button, d->pad);
 	apply_width(d, 200.0f);
 	xent_setshrink(ctx, node, 0.0f);
 	xent_sem_setrole(ctx, node, XENT_SEM_ROLE_BUTTON);
 	xent_setfocusable(ctx, node, true);
 	return node;
+}
+
+XentNodeId flux_colitem_content(FluxStore *store, XentNodeId node) {
+	FluxColItemState *d = item_data(store, node);
+	return d && d->button != XENT_NODE_INVALID ? d->button : node;
 }
 
 static FluxUiaHooks const col_uia_hidden = {.role = FLUX_UIA_HIDDEN};
@@ -469,13 +498,13 @@ XentNodeId                flux_colheader_init(XentCtx *ctx, FluxStore *store, Fl
 	xent_setproto(ctx, node, XENT_PROTOCOL_FLEX);
 	xent_setflexdir(ctx, node, XENT_FLEX_ROW);
 	xent_setitems(ctx, node, XENT_FLEX_ALIGN_STRETCH);
-	xent_seth(ctx, node, FLUX_COL_HEADER_H);
+	xent_setminsize(ctx, node, (XentSize) {0.0f, FLUX_COL_HEADER_H});
+	xent_setfit(ctx, node, false, true);
 	xent_setproto(ctx, track, XENT_PROTOCOL_FLEX);
 	xent_setflexdir(ctx, track, XENT_FLEX_ROW);
 	xent_setitems(ctx, track, XENT_FLEX_ALIGN_STRETCH);
-	xent_setfit(ctx, track, true, false);
+	xent_setfit(ctx, track, true, true);
 	xent_setshrink(ctx, track, 0.0f);
-	xent_seth(ctx, track, FLUX_COL_HEADER_H);
 	return node;
 }
 
@@ -604,6 +633,13 @@ void flux_colitem_setresizable(FluxStore *store, XentNodeId node, bool resizable
 	if (!resizable && d->focus_part == FLUX_COL_PART_SPLITTER) d->focus_part = FLUX_COL_PART_BUTTON;
 }
 
+void flux_colitem_setpad(FluxStore *store, XentNodeId node, XentInsets pad) {
+	FluxColItemState *d = item_data(store, node);
+	if (!d) return;
+	d->pad = pad;
+	xent_setp(d->ctx, d->button, pad);
+}
+
 int flux_colitem_cursor(FluxStore *store, XentNodeId node) {
 	FluxColItemState *d  = item_data(store, node);
 	FluxNodeRec      *nd = flux_store_find(store, node);
@@ -614,13 +650,15 @@ int flux_colitem_cursor(FluxStore *store, XentNodeId node) {
 
 static FluxColItemSnap snap_item(FluxColItemState const *d) {
 	return (FluxColItemSnap) {
-	  .label      = d->text,
-	  .align      = d->align,
-	  .sort       = d->sort,
-	  .sortable   = d->sortable,
-	  .resizable  = d->resizable,
-	  .press_part = d->press_part,
-	  .focus_part = d->focus_part,
+	  .label       = d->text,
+	  .pad         = d->pad,
+	  .align       = d->align,
+	  .sort        = d->sort,
+	  .sortable    = d->sortable,
+	  .resizable   = d->resizable,
+	  .has_content = d->button != XENT_NODE_INVALID && xent_node_first(d->ctx, d->button) != XENT_NODE_INVALID,
+	  .press_part  = d->press_part,
+	  .focus_part  = d->focus_part,
 	};
 }
 

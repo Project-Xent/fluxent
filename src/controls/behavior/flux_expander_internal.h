@@ -21,6 +21,7 @@ typedef struct FluxExpanderState {
 	float       width;
 	float       content_height;
 
+	uint8_t     direction;
 	bool        expanded;
 	bool        anim_active;
 	bool        anim_expanding;

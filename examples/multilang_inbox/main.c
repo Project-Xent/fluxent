@@ -387,8 +387,6 @@ static XtkEl *overlays_view(XtkUi *ui, InboxState const *s) {
 			.primary        = "Send Now",
 			.close          = "Cancel",
 			.default_button = XTK_DIALOG_BUTTON_PRIMARY,
-			.w              = 420.0f,
-			.contenth       = 64.0f,
 			.result         = xtk_msg(MSG_DIALOG_RESULT),
 		  },
 		  xtk_kids(xtk_lang(

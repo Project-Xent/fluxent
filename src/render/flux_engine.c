@@ -1,4 +1,5 @@
 #include "store/flux_node_rec.h"
+#include "controls/flux_field.h"
 #include "render/flux_dl_replay.h"
 #include "flux_display_paint.h"
 #include "flux_fluent.h"
@@ -37,6 +38,7 @@ struct FluxEngine {
 	bool              force_full;
 	bool              has_env;
 	bool              collecting_overlay;
+	bool              window_active;
 	uint64_t          env_hash;
 	FluxRect          dirty_rect;
 	FluxRect          prev_dirty;
@@ -88,13 +90,14 @@ static void engine_push(FluxEngine *eng, FluxRenderCommand const *cmd) {
 	if (!command_buffer_push(&eng->commands, cmd)) eng->render_degraded = true;
 }
 
-static FluxControlState compute_control_state(XentCtx *ctx, XentNodeId node, FluxNodeRec const *nd) {
+static FluxControlState
+compute_control_state(XentCtx *ctx, XentNodeId node, FluxNodeRec const *nd, bool window_active) {
 	FluxControlState s = {0};
 	s.enabled          = xent_sem_enabled(ctx, node);
 	if (!nd) return s;
 	s.hovered      = nd->state.hovered;
 	s.pressed      = nd->state.pressed;
-	s.focused      = nd->state.focused && !nd->state.suppress_focus;
+	s.focused      = window_active && nd->state.focused && !nd->state.suppress_focus;
 	s.pointer_type = nd->state.pointer_type;
 	return s;
 }
@@ -106,6 +109,7 @@ typedef struct CollectFrame {
 	bool              main_emitted;
 	bool              is_scroll;
 	bool              clips_children;
+	float             clip_radius;
 	float             scroll_off_x;
 	float             scroll_off_y;
 	float             cum_scroll_x;
@@ -165,12 +169,13 @@ static void collect_emit_scroll_clip(FluxEngine *eng, CollectFrame *frame, XentR
 	engine_push(eng, &cmd);
 }
 
-static void collect_emit_clip(FluxEngine *eng, CollectFrame const *frame, XentRect const *rect) {
+static void collect_emit_clip(FluxEngine *eng, CollectFrame const *frame, XentRect const *rect, float radius) {
 	FluxRenderCommand cmd;
 	memset(&cmd, 0, sizeof(cmd));
 	cmd.phase       = FLUX_PHASE_MAIN;
 	cmd.clip_action = FLUX_CLIP_PUSH;
 	cmd.bounds      = (FluxRect) {frame->abs_x, frame->abs_y, rect->w, rect->h};
+	cmd.clip_radius = radius;
 	engine_push(eng, &cmd);
 }
 
@@ -262,7 +267,7 @@ static void collect_control_snapshot(FluxEngine *eng, XentCtx *ctx, CollectFrame
 	FluxControlModule const *m = nd && nd->component_data ? flux_module_get(nd->component_type) : NULL;
 	if (m && m->tree && m->tree->collect) ( void ) m->tree->collect(ctx, eng->store, frame->node, nd);
 	flux_snapshot_build(&frame->snapshot, ctx, frame->node, nd);
-	frame->state = compute_control_state(ctx, frame->node, nd);
+	frame->state = compute_control_state(ctx, frame->node, nd, eng->window_active);
 	collect_item_content(frame);
 }
 
@@ -328,6 +333,7 @@ static void collect_track_node_dirty(
 		return;
 	}
 	FluxRect bounds = {frame->abs_x - frame->cum_scroll_x, frame->abs_y - frame->cum_scroll_y, rect->w, rect->h};
+	bounds          = flux_field_visual(&frame->snapshot.field, bounds);
 	bool     dyn    = false;
 	uint64_t chash  = flux_snap_hash(&frame->snapshot, &frame->state, rect->w, rect->h, NULL, &dyn);
 	bool     moved  = !nd->has_prev_bounds || memcmp(&nd->prev_bounds, &bounds, sizeof(bounds)) != 0;
@@ -352,7 +358,7 @@ static void collect_emit_body(FluxEngine *eng, XentCtx *ctx, CollectFrame *frame
 	engine_push(eng, &cmd);
 	if (frame->dim_item_content) collect_emit_item_opacity(eng, frame, true);
 	if (frame->is_scroll) collect_emit_scroll_clip(eng, frame, rect);
-	else if (frame->clips_children) collect_emit_clip(eng, frame, rect);
+	else if (frame->clips_children) collect_emit_clip(eng, frame, rect, frame->clip_radius);
 	if (!eng->collecting_overlay && flux_store_motion(eng->store))
 		flux_motion_collectretiring(eng->store, eng, ctx, frame->node, false);
 }
@@ -375,6 +381,7 @@ static void collect_emit_main(FluxEngine *eng, XentCtx *ctx, CollectFrame *frame
 	collect_control_snapshot(eng, ctx, frame, nd);
 	frame->is_scroll      = frame->snapshot.type == FLUX_CONTROL_SCROLL;
 	frame->clips_children = nd && nd->clips_children;
+	frame->clip_radius    = nd ? nd->clip_radius : 0.0f;
 
 	frame->has_transform  = node_has_transform(nd);
 	if (frame->has_transform) {
@@ -695,11 +702,12 @@ static void collect_report_degraded(FluxEngine *eng) {
 	assert(0 && "FluXent render degraded (collect allocation failure).");
 }
 
-void flux_engine_collect(FluxEngine *eng, XentCtx *ctx, XentNodeId root) {
+void flux_engine_collect(FluxEngine *eng, XentCtx *ctx, XentNodeId root, bool window_active) {
 	if (!eng || !ctx || root == XENT_NODE_INVALID) return;
 	eng->commands.count  = 0;
 	eng->render_degraded = false;
 	eng->root            = root;
+	eng->window_active   = window_active;
 	collect_commands(eng, ctx, root);
 	if (flux_store_nlifted(eng->store) > 0u) eng->force_full = true;
 	if (eng->render_degraded) collect_report_degraded(eng);
@@ -785,6 +793,7 @@ typedef struct FluxTransformStack {
 	bool              clipped [FLUX_RENDER_MAX_TRANSFORM_DEPTH];
 	bool              projected [FLUX_RENDER_MAX_TRANSFORM_DEPTH];
 	bool              layered [FLUX_RENDER_MAX_TRANSFORM_DEPTH];
+	bool              rounded [FLUX_RENDER_MAX_TRANSFORM_DEPTH];
 	uint32_t          top;
 	uint32_t          clamped;
 	FluxProjection    proj [FLUX_RENDER_MAX_PROJECTIONS];
@@ -820,10 +829,16 @@ execute_clip_push(FluxEngine *eng, FluxRenderCtx const *rc, FluxRenderCommand co
 		return;
 	}
 
-	stack->frames [stack->top++] = current;
+	XentRect bounds             = {cmd->bounds.x, cmd->bounds.y, cmd->bounds.w, cmd->bounds.h};
+	bool     rounded            = cmd->clip_radius > 0.0f && flux_dl_pushround(FLUX_RT(rc), bounds, cmd->clip_radius);
+	stack->rounded [stack->top] = rounded;
+	stack->frames [stack->top]  = current;
+	stack->top++;
 
-	D2D1_RECT_F clip = {cmd->bounds.x, cmd->bounds.y, cmd->bounds.x + cmd->bounds.w, cmd->bounds.y + cmd->bounds.h};
-	ID2D1RenderTarget_PushAxisAlignedClip(FLUX_RT(rc), &clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+	if (!rounded) {
+		D2D1_RECT_F clip = {bounds.x, bounds.y, bounds.x + bounds.w, bounds.y + bounds.h};
+		ID2D1RenderTarget_PushAxisAlignedClip(FLUX_RT(rc), &clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+	}
 
 	D2D1_MATRIX_3X2_F translate = translate_matrix(-cmd->scroll_x, -cmd->scroll_y);
 	D2D1_MATRIX_3X2_F combined  = matrix_multiply(&translate, &current);
@@ -839,7 +854,8 @@ static void execute_clip_pop(FluxRenderCtx const *rc, FluxTransformStack *stack)
 
 	D2D1_MATRIX_3X2_F restored = stack->top > 0 ? stack->frames [--stack->top] : identity_matrix();
 	ID2D1RenderTarget_SetTransform(FLUX_RT(rc), &restored);
-	ID2D1RenderTarget_PopAxisAlignedClip(FLUX_RT(rc));
+	if (stack->rounded [stack->top]) ID2D1RenderTarget_PopLayer(FLUX_RT(rc));
+	else ID2D1RenderTarget_PopAxisAlignedClip(FLUX_RT(rc));
 }
 
 static bool transform_project(

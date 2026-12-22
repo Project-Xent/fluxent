@@ -4,6 +4,7 @@
 #include "controls/factory/flux_init_textbox.h"
 #include "store/flux_node_rec.h"
 #include "render/flux_fluent.h"
+#include <float.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -44,14 +45,13 @@ static bool tb_textbox_show_delete(FluxTextBoxInputState const *tb, FluxControlT
 }
 
 static bool tb_password_show_reveal(FluxTextBoxInputState const *tb, FluxControlType ct, FluxNodeRec const *nd) {
-	return ct == FLUX_CONTROL_PASSWORD_BOX && tb->buf_len > 0 && nd && nd->state.focused && tb->base.enabled;
+	return ct == FLUX_CONTROL_PASSWORD_BOX && nd && flux_password_canpeek(tb->ctx, tb->store, tb->node);
 }
 
 static float tb_text_reserved_width(FluxTextBoxInputState const *tb, FluxControlType ct, FluxNodeRec const *nd) {
 	if (tb->base.combo_editor) return FLUX_COMBO_EDITOR_RESERVE;
 	if (ct == FLUX_CONTROL_NUMBER_BOX)
-		return (tb->nb && tb->nb->spin_placement == FLUX_NB_SPIN_INLINE ? FLUX_NUMBER_BOX_SPIN_W : 0.0f)
-		     + (tb_textbox_show_delete(tb, ct, nd) ? FLUX_NUMBER_BOX_DELETE_BTN_W : 0.0f);
+		return nb_trailing_w(tb->nb) + (tb_textbox_show_delete(tb, ct, nd) ? FLUX_NUMBER_BOX_DELETE_BTN_W : 0.0f);
 	if (tb_textbox_show_delete(tb, ct, nd))
 		return tb_clear_button_width(tb->base.suggest_editor) + tb->base.query_reserve;
 	if (tb_password_show_reveal(tb, ct, nd)) return FLUX_PASSWORD_REVEAL_BTN_W;
@@ -87,10 +87,10 @@ static void *tb_scratch_alloc(size_t bytes, void *stack, size_t stack_bytes, boo
 	return malloc(bytes);
 }
 
-static bool tb_uses_password_mask(FluxTextBoxInputState *tb) {
-	return flux_node_type(tb->store, tb->node) == FLUX_CONTROL_PASSWORD_BOX
-	    && tb->buf_len > 0
-	    && !xent_sem_checked(tb->ctx, tb->node);
+bool tb_password_masked(FluxTextBoxInputState *tb) {
+	if (flux_node_type(tb->store, tb->node) != FLUX_CONTROL_PASSWORD_BOX || tb->buf_len == 0) return false;
+	if (tb->base.reveal == FLUX_REVEAL_VISIBLE) return false;
+	return tb->base.reveal == FLUX_REVEAL_HIDDEN || !xent_sem_checked(tb->ctx, tb->node);
 }
 
 static bool tb_display_text_init(FluxTextBoxInputState *tb, TbDisplayText *display) {
@@ -100,15 +100,16 @@ static bool tb_display_text_init(FluxTextBoxInputState *tb, TbDisplayText *displ
 	display->text       = content;
 	display->len        = tb->buf_len;
 	display->cursor     = tb->base.cursor_position;
-	if (!tb_uses_password_mask(tb)) return true;
+	if (!tb_password_masked(tb)) return true;
 
-	if (tb->buf_len > (UINT32_MAX - 1u) / 3u) return false;
-	size_t bytes = ( size_t ) tb->buf_len * 3u + 1u;
-	char  *dst   = bytes <= sizeof(display->stack) ? display->stack : ( char * ) malloc(bytes);
+	if (tb->buf_len > (UINT32_MAX - 1u) / 4u) return false;
+	PbGlyph g     = pb_glyph(tb->base.mask_char);
+	size_t  bytes = ( size_t ) tb->buf_len * g.n + 1u;
+	char   *dst   = bytes <= sizeof(display->stack) ? display->stack : ( char * ) malloc(bytes);
 	if (!dst) return false;
 
-	display->len    = pb_build_mask(content, tb->buf_len, dst, ( uint32_t ) bytes);
-	display->cursor = pb_original_offset_to_mask(content, tb->buf_len, tb->base.cursor_position);
+	display->len    = pb_build_mask(content, tb->buf_len, dst, ( uint32_t ) bytes, g);
+	display->cursor = pb_original_offset_to_mask(content, tb->buf_len, tb->base.cursor_position, g);
 	display->text   = dst;
 	if (dst != display->stack) display->heap = dst;
 	return true;
@@ -258,7 +259,7 @@ FluxTextStyle tb_make_style(FluxTextBoxInputState const *tb) {
 	ts.locale      = tb->ctx ? xent_resolved_lang(tb->ctx, tb->node) : NULL;
 	ts.font_size   = tb->base.font_size > 0.0f ? tb->base.font_size : 14.0f;
 	ts.font_weight = FLUX_FONT_REGULAR;
-	ts.text_align  = FLUX_TEXT_LEFT;
+	ts.text_align  = ( FluxTextAlign ) tb->base.text_align;
 	ts.vert_align  = FLUX_TEXT_TOP;
 	ts.word_wrap   = tb->base.multiline;
 	ts.rtl         = tb_rtl(tb);
@@ -375,6 +376,21 @@ void tb_clamp_scroll(FluxTextBoxInputState *tb) {
 	tb->base.scroll_offset_y = tb_clampf(tb->base.scroll_offset_y, 0.0f, max_y > 0.0f ? max_y : 0.0f);
 }
 
+void tb_scroll_to_end(FluxTextBoxInputState *tb) {
+	tb->base.scroll_offset_x = FLT_MAX;
+	tb_clamp_scroll(tb);
+}
+
+void flux_textbox_sync(XentCtx *ctx, XentNodeId node, FluxNodeRec *nd) {
+	FluxTextBoxInputState *tb   = ( FluxTextBoxInputState * ) nd->component_data;
+	XentRect               rect = {0};
+	xent_layout_rect(ctx, node, &rect);
+	float visible_w = tb_visible_text_width(tb, &rect);
+	if (visible_w == tb->laid_w) return;
+	tb->laid_w = visible_w;
+	if (tb->base.scroll_offset_x != 0.0f || tb->base.scroll_offset_y != 0.0f) tb_clamp_scroll(tb);
+}
+
 float flux_textbox_wheel(FluxStore *store, XentNodeId node, float delta) {
 	FluxNodeRec *nd = flux_store_find(store, node);
 	if (!nd || nd->component_type != FLUX_CONTROL_TEXT_INPUT || !nd->component_data) return 0.0f;
@@ -384,6 +400,32 @@ float flux_textbox_wheel(FluxStore *store, XentNodeId node, float delta) {
 	tb->base.scroll_offset_y = before + delta;
 	tb_clamp_scroll(tb);
 	return tb->base.scroll_offset_y - before;
+}
+
+void tb_notify_selection(FluxTextBoxInputState *tb) {
+	if (!tb || !tb->store || tb->node == XENT_NODE_INVALID || nb_is_number_box(tb)) return;
+	if (flux_node_type(tb->store, tb->node) != FLUX_CONTROL_TEXT_INPUT) return;
+
+	uint32_t a = tb->base.selection_start <= tb->buf_len ? tb->base.selection_start : tb->buf_len;
+	uint32_t b = tb->base.selection_end <= tb->buf_len ? tb->base.selection_end : tb->buf_len;
+	uint32_t s = a < b ? a : b;
+	uint32_t e = a > b ? a : b;
+	if (tb->sel_seen_init && tb->sel_seen_start == s && tb->sel_seen_end == e) return;
+
+	tb->sel_seen_start  = s;
+	tb->sel_seen_end    = e;
+	tb->sel_seen_init   = true;
+
+	char const *content = tb_sync_content(tb);
+	uint32_t    u16_s   = flux_utf8_toutf16offset(content, tb->buf_len, s);
+	uint32_t    u16_e   = flux_utf8_toutf16offset(content, tb->buf_len, e);
+	flux_input_routeevent(
+	  flux_store_host(tb->store), tb->node, XTK_EVENT_SELECTION_CHANGED,
+	  (XtkEventPayload) {
+		.kind = XTK_EVENT_PAYLOAD_RANGE, .u.range = {( float ) u16_s, ( float ) (u16_e - u16_s)}
+    },
+	  XTK_EVENT_CAUSE_USER
+	);
 }
 
 void tb_notify_change(FluxTextBoxInputState *tb) {
@@ -402,6 +444,12 @@ void tb_notify_change(FluxTextBoxInputState *tb) {
 		  XTK_EVENT_CAUSE_USER
 		);
 	if (notify) notify(notify_ctx, content);
+	tb_notify_selection(tb);
+}
+
+void tb_sync_ime_enabled(FluxTextBoxInputState *tb) {
+	FluxWindow *window = tb->app ? flux_app_window(tb->app) : NULL;
+	flux_window_setimeenabled(window, flux_node_type(tb->store, tb->node) != FLUX_CONTROL_PASSWORD_BOX);
 }
 
 void tb_update_ime_position(FluxTextBoxInputState *tb) {

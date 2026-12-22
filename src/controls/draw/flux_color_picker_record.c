@@ -4,9 +4,11 @@
 
 static FluxColor cp_hsv(float h, float s, float v) { return flux_color_fromhsv(h, s, v, 1.0f); }
 
-static bool      cp_vgrad(XentDlBuilder *b, FluxRect const *r, FluxColor top, FluxColor bottom) {
-	XentLinearGrad g = {r->x, r->y, r->x, r->y + r->h, 0.0f, 1.0f, flux_rec_xcolor(top), flux_rec_xcolor(bottom)};
-	return xent_dl_fillrectgrad(b, flux_rec_xrect(r), &g);
+static FluxColor cp_uv_color(FluxColorPickerSnap const *c, float u, float y_frac) {
+	float h, s, v;
+	flux_cp_hsvfromuv(c, u, y_frac, &h, &s, &v);
+	if (flux_cp_thirdchannel(c->spectrum) == 2) v = 1.0f;
+	return cp_hsv(h, s, v);
 }
 
 static bool cp_hgrad(XentDlBuilder *b, FluxRect const *r, FluxColor left, FluxColor right) {
@@ -14,24 +16,94 @@ static bool cp_hgrad(XentDlBuilder *b, FluxRect const *r, FluxColor left, FluxCo
 	return xent_dl_fillrectgrad(b, flux_rec_xrect(r), &g);
 }
 
-static bool cp_hue_band(XentDlBuilder *b, FluxRect const *r, float saturation) {
-	for (int i = 0; i < 6; ++i) {
-		float    h0 = i * 60.0f, h1 = i == 5 ? FLUX_CP_MAX_HUE : (i + 1) * 60.0f;
-		float    x0 = r->x + r->w * h0 / FLUX_CP_MAX_HUE, x1 = r->x + r->w * h1 / FLUX_CP_MAX_HUE;
-		FluxRect seg = {x0, r->y, x1 - x0, r->h};
-		if (!cp_hgrad(b, &seg, cp_hsv(h0, saturation, 1.0f), cp_hsv(h1, saturation, 1.0f))) return false;
+static bool
+cp_axis_grad(XentDlBuilder *b, FluxRect const *sq, bool horizontal, float t0, float t1, FluxColor from, FluxColor to) {
+	float          overlap = t1 < 1.0f ? 0.75f : 0.0f;
+	FluxRect       seg     = {sq->x, sq->y + sq->h * t0, sq->w, sq->h * (t1 - t0) + overlap};
+	XentLinearGrad g
+	  = {sq->x, sq->y + sq->h * t0, sq->x, sq->y + sq->h * t1, 0.0f, 1.0f, flux_rec_xcolor(from), flux_rec_xcolor(to)};
+	if (horizontal) {
+		seg  = (FluxRect) {sq->x + sq->w * t0, sq->y, sq->w * (t1 - t0) + overlap, sq->h};
+		g.x0 = sq->x + sq->w * t0, g.y0 = sq->y;
+		g.x1 = sq->x + sq->w * t1, g.y1 = sq->y;
 	}
-	return true;
+	return xent_dl_fillrectgrad(b, flux_rec_xrect(&seg), &g);
 }
 
-static bool cp_spectrum_fill(XentDlBuilder *b, FluxColorPickerSnap const *c, FluxRect const *sq) {
-	bool      sv     = c->spectrum == XTK_SPECTRUM_SATURATION_VALUE;
-	bool      hs     = c->spectrum == XTK_SPECTRUM_HUE_SATURATION;
-	bool      ok     = sv ? cp_hgrad(b, sq, flux_color_rgb(255, 255, 255), cp_hsv(c->hue, 1.0f, 1.0f))
-	                      : cp_hue_band(b, sq, hs ? 1.0f : c->saturation);
-	FluxColor bottom = hs ? flux_color_rgb(255, 255, 255) : flux_color_rgb(0, 0, 0);
-	FluxColor clear  = {bottom.rgba & 0xffffff00u};
-	return ok && cp_vgrad(b, sq, clear, bottom);
+static FluxColor cp_box_base(FluxColorPickerSnap const *c, bool horizontal, float t) {
+	float h, s, v;
+	flux_cp_hsvfromuv(c, horizontal ? t : 0.0f, horizontal ? 0.0f : t, &h, &s, &v);
+	return cp_hsv(h, flux_cp_thirdchannel(c->spectrum) == 2 ? 1.0f : s, 1.0f);
+}
+
+static FluxColor cp_box_shade(FluxColorPickerSnap const *c, bool horizontal, float t) {
+	bool  tint = flux_cp_thirdchannel(c->spectrum) == 2;
+	float h, s, v;
+	flux_cp_hsvfromuv(c, horizontal ? t : 0.0f, horizontal ? 0.0f : t, &h, &s, &v);
+	uint8_t alpha = ( uint8_t ) lroundf((1.0f - (tint ? s : v)) * 255.0f);
+	uint8_t ink   = tint ? 255 : 0;
+	return flux_color_rgba(ink, ink, ink, alpha);
+}
+
+static bool cp_box_fill(XentDlBuilder *b, FluxColorPickerSnap const *c, FluxRect const *sq) {
+	bool const  horizontal = c->spectrum == XTK_SPECTRUM_HUE_SATURATION
+	                      || c->spectrum == XTK_SPECTRUM_HUE_VALUE
+	                      || c->spectrum == XTK_SPECTRUM_SATURATION_VALUE;
+	float const lo         = ( float ) c->min_hue;
+	float const span       = flux_cp_thirdchannel(c->spectrum) != 0 ? ( float ) c->max_hue - lo : 0.0f;
+	float       t0         = 0.0f;
+	for (int edge = c->min_hue / 60 * 60 + 60; t0 < 1.0f; edge += 60) {
+		float t1 = span > 0.0f ? fminf(1.0f, (( float ) edge - lo) / span) : 1.0f;
+		if (!cp_axis_grad(b, sq, horizontal, t0, t1, cp_box_base(c, horizontal, t0), cp_box_base(c, horizontal, t1)))
+			return false;
+		t0 = t1;
+	}
+	return cp_axis_grad(
+	  b, sq, !horizontal, 0.0f, 1.0f, cp_box_shade(c, !horizontal, 0.0f), cp_box_shade(c, !horizontal, 1.0f)
+	);
+}
+
+static bool
+cp_ring_quad(XentDlBuilder *b, float cx, float cy, float a0, float a1, float r0, float r1, FluxColor c0, FluxColor c1) {
+	float          am   = 0.5f * (a0 + a1);
+	uint32_t       path = xent_dl_pathbegin(b);
+	XentLinearGrad grad = {
+	  cx + cosf(am) * r0, cy + sinf(am) * r0, cx + cosf(am) * r1, cy + sinf(am) * r1, 0.0f, 1.0f, flux_rec_xcolor(c0),
+	  flux_rec_xcolor(c1)};
+	bool ok = r0 <= 0.0f ? (xent_dl_pathmove(b, cx, cy)
+	                         && xent_dl_pathline(b, cx + cosf(a0) * r1, cy + sinf(a0) * r1)
+	                         && xent_dl_pathline(b, cx + cosf(a1) * r1, cy + sinf(a1) * r1))
+	                     : (xent_dl_pathmove(b, cx + cosf(a0) * r0, cy + sinf(a0) * r0)
+	                         && xent_dl_pathline(b, cx + cosf(a0) * r1, cy + sinf(a0) * r1)
+	                         && xent_dl_pathline(b, cx + cosf(a1) * r1, cy + sinf(a1) * r1)
+	                         && xent_dl_pathline(b, cx + cosf(a1) * r0, cy + sinf(a1) * r0));
+	return ok && xent_dl_pathclose(b) && xent_dl_fillpathgrad(b, path, XENT_FILL_NONZERO, &grad);
+}
+
+static bool cp_ring_fill(XentDlBuilder *b, FluxColorPickerSnap const *c, FluxRect const *sq) {
+	float const cx    = sq->x + sq->w * 0.5f;
+	float const cy    = sq->y + sq->h * 0.5f;
+	float const r     = sq->w * 0.5f;
+	bool const  rad_h = c->spectrum == XTK_SPECTRUM_VALUE_HUE || c->spectrum == XTK_SPECTRUM_SATURATION_HUE;
+	int const   bands = rad_h ? 6 : 1;
+	int const   sects = rad_h ? 72 : 360;
+	for (int i = 0; i < sects; ++i) {
+		float u0 = ( float ) i / ( float ) sects;
+		float u1 = ( float ) (i + 1) / ( float ) sects;
+		float um = 0.5f * (u0 + u1);
+		float a0 = u0 * 6.2831853f;
+		float a1 = u1 * 6.2831853f + 0.02f;
+		for (int j = 0; j < bands; ++j) {
+			float d0 = ( float ) j / ( float ) bands;
+			float d1 = ( float ) (j + 1) / ( float ) bands;
+			float r1 = j + 1 < bands ? r * d1 + 0.75f : r;
+			if (!cp_ring_quad(
+				  b, cx, cy, a0, a1, r * d0, r1, cp_uv_color(c, um, 1.0f - d0), cp_uv_color(c, um, 1.0f - d1)
+				))
+				return false;
+		}
+	}
+	return true;
 }
 
 static bool cp_checkers(XentDlBuilder *b, FluxRenderCtx const *rc, FluxRect const *r, float radius) {
@@ -53,7 +125,7 @@ static bool cp_border(XentDlBuilder *b, FluxThemeColors const *t, FluxRect const
 }
 
 static bool cp_ellipse_light(FluxColorPickerSnap const *c) {
-	FluxColor shown = c->spectrum == XTK_SPECTRUM_HUE_SATURATION ? cp_hsv(c->hue, c->saturation, 1.0f) : c->color;
+	FluxColor shown = flux_cp_thirdchannel(c->spectrum) == 2 ? cp_hsv(c->hue, c->saturation, 1.0f) : c->color;
 	uint32_t  rgba  = shown.rgba;
 	double    lum   = 0.0;
 	double    k [3] = {0.2126, 0.7152, 0.0722};
@@ -65,10 +137,15 @@ static bool cp_ellipse_light(FluxColorPickerSnap const *c) {
 }
 
 static FluxPoint cp_ellipse_at(FluxColorPickerSnap const *c, FluxRect const *sq) {
-	float hp = fminf(fmaxf(c->hue, 0.0f), FLUX_CP_MAX_HUE) / FLUX_CP_MAX_HUE;
-	float xp = c->spectrum == XTK_SPECTRUM_SATURATION_VALUE ? c->saturation : hp;
-	float yp = 1.0f - (c->spectrum == XTK_SPECTRUM_HUE_SATURATION ? c->saturation : c->value);
-	return (FluxPoint) {sq->x + sq->w * xp, sq->y + sq->h * yp};
+	float u, y_frac;
+	flux_cp_uvfromhsv(c, &u, &y_frac);
+	if (c->shape == XTK_SPECTRUM_RING) {
+		float r   = sq->w * 0.5f;
+		float ang = u * 6.2831853f;
+		float df  = 1.0f - y_frac;
+		return (FluxPoint) {sq->x + r + cosf(ang) * r * df, sq->y + r + sinf(ang) * r * df};
+	}
+	return (FluxPoint) {sq->x + sq->w * u, sq->y + sq->h * y_frac};
 }
 
 static bool cp_selection(
@@ -94,10 +171,19 @@ static bool cp_spectrum(
   XentDlBuilder *b, FluxThemeColors const *t, FluxRenderSnap const *snap, FluxControlState const *state,
   FluxRect const *bounds
 ) {
-	FluxRect sq = {bounds->x, bounds->y + FLUX_CP_PAD, FLUX_CP_SPECTRUM, FLUX_CP_SPECTRUM};
-	bool     ok = xent_dl_pushcliprrect(b, flux_rec_xrect(&sq), FLUX_CORNER_RADIUS);
-	ok          = ok && cp_spectrum_fill(b, &snap->u.color_picker, &sq) && xent_dl_popclip(b);
-	ok          = ok && cp_border(b, t, &sq);
+	FluxColorPickerSnap const *c = &snap->u.color_picker;
+	if (!c->spectrum_vis) return true;
+	FluxRect  sq   = {bounds->x, bounds->y + FLUX_CP_PAD, FLUX_CP_SPECTRUM, FLUX_CP_SPECTRUM};
+	bool      ring = c->shape == XTK_SPECTRUM_RING;
+	FluxColor ink  = t->contrast.active ? t->contrast.button_text : t->ctrl_stroke_default;
+	bool      ok   = ring ? xent_dl_pushclipellipse(b, flux_rec_xrect(&sq))
+	                      : xent_dl_pushcliprrect(b, flux_rec_xrect(&sq), FLUX_CORNER_RADIUS);
+	ok             = ok && (ring ? cp_ring_fill(b, c, &sq) : cp_box_fill(b, c, &sq)) && xent_dl_popclip(b);
+	if (ring) {
+		FluxRect br = {sq.x + 1.0f, sq.y + 1.0f, sq.w - 2.0f, sq.h - 2.0f};
+		ok = ok && xent_dl_strokeellipse(b, flux_rec_xrect(&br), flux_rec_xcolor(ink), 2.0f, XENT_STROKE_CAP_FLAT);
+	}
+	else ok = ok && cp_border(b, t, &sq);
 	return ok && cp_selection(b, snap, state, &sq, bounds);
 }
 
@@ -105,21 +191,46 @@ static bool cp_preview(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxThemeColors const *t, FluxColorPickerSnap const *c,
   FluxRect const *bounds
 ) {
-	FluxRect r  = {bounds->x + FLUX_CP_PREVIEW_X, bounds->y + FLUX_CP_PAD, FLUX_CP_PREVIEW_W, FLUX_CP_SPECTRUM};
-	bool     ok = cp_checkers(b, rc, &r, FLUX_CORNER_RADIUS);
-	ok          = ok && flux_rec_fillrounded(b, &r, FLUX_CORNER_RADIUS, c->color);
+	if (!c->preview_vis) return true;
+	FluxRect r
+	  = c->spectrum_vis
+	    ? (FluxRect) {bounds->x + FLUX_CP_PREVIEW_X, bounds->y + FLUX_CP_PAD, FLUX_CP_PREVIEW_W, FLUX_CP_SPECTRUM}
+	    : (FluxRect) {bounds->x, bounds->y + FLUX_CP_PAD, FLUX_CP_CONTENT_W, FLUX_CP_PREVIEW_H};
+	bool ok = cp_checkers(b, rc, &r, FLUX_CORNER_RADIUS);
+	if (!c->has_previous_color) ok = ok && flux_rec_fillrounded(b, &r, FLUX_CORNER_RADIUS, c->color);
+	else {
+		FluxRect cur
+		  = c->spectrum_vis ? (FluxRect) {r.x, r.y, r.w, r.h * 0.5f} : (FluxRect) {r.x, r.y, r.w * 0.5f, r.h};
+		FluxRect prv = c->spectrum_vis ? (FluxRect) {r.x, r.y + r.h * 0.5f, r.w, r.h * 0.5f}
+		                               : (FluxRect) {r.x + r.w * 0.5f, r.y, r.w * 0.5f, r.h};
+		ok           = ok
+		            && xent_dl_pushcliprrect(b, flux_rec_xrect(&r), FLUX_CORNER_RADIUS)
+		            && flux_rec_fillrect(b, &cur, c->color)
+		            && flux_rec_fillrect(b, &prv, c->previous_color)
+		            && xent_dl_popclip(b);
+	}
 	return ok && cp_border(b, t, &r);
+}
+
+static FluxColor cp_third_stop(FluxColorPickerSnap const *c, int ch, float t) {
+	float h = c->hue, s = c->saturation, v = c->value;
+	if (ch == 0) h = flux_cp_lerp(( float ) c->min_hue, ( float ) c->max_hue, t), s = 1.0f, v = 1.0f;
+	else if (ch == 1) s = flux_cp_lerp(( float ) c->min_sat, ( float ) c->max_sat, t) / 100.0f, v = 1.0f;
+	else v = flux_cp_lerp(( float ) c->min_val, ( float ) c->max_val, t) / 100.0f;
+	return cp_hsv(h, s, v);
 }
 
 static bool cp_third_track(XentDlBuilder *b, FluxColorPickerSnap const *c, FluxRect const *r) {
 	if (!xent_dl_pushcliprrect(b, flux_rec_xrect(r), 6.0f)) return false;
-	bool ok;
-	switch (c->spectrum) {
-	case XTK_SPECTRUM_SATURATION_VALUE : ok = cp_hue_band(b, r, 1.0f); break;
-	case XTK_SPECTRUM_HUE_VALUE : ok = cp_hgrad(b, r, cp_hsv(c->hue, 0.0f, 1.0f), cp_hsv(c->hue, 1.0f, 1.0f)); break;
-	default : ok = cp_hgrad(b, r, cp_hsv(c->hue, c->saturation, 0.0f), cp_hsv(c->hue, c->saturation, 1.0f)); break;
+	int const ch    = flux_cp_thirdchannel(c->spectrum);
+	int const steps = ch == 0 ? 36 : 1;
+	for (int i = 0; i < steps; ++i) {
+		float    t0  = ( float ) i / ( float ) steps;
+		float    t1  = ( float ) (i + 1) / ( float ) steps;
+		FluxRect seg = {r->x + r->w * t0, r->y, r->w * (t1 - t0) + (i + 1 < steps ? 0.75f : 0.0f), r->h};
+		if (!cp_hgrad(b, &seg, cp_third_stop(c, ch, t0), cp_third_stop(c, ch, t1))) return false;
 	}
-	return ok && xent_dl_popclip(b);
+	return xent_dl_popclip(b);
 }
 
 static bool cp_alpha_track(XentDlBuilder *b, FluxRenderCtx const *rc, FluxColorPickerSnap const *c, FluxRect const *r) {
@@ -175,11 +286,18 @@ cp_labels(XentDlBuilder *b, FluxThemeColors const *t, FluxColorPickerSnap const 
 	FluxColorPickerGeom g = flux_colorpicker_geomof(c);
 	if (!g.entries) return true;
 	XentTextStyle style = {.font_size = 14, .font_weight = 400, .v_align = 1};
-	for (int row = 0; row < (c->alpha ? 4 : 3); ++row) {
+	if (g.channels_vis) {
+		for (int row = 0; row < 3; ++row) {
+			FluxRect r = {
+			  bounds->x + FLUX_CP_LABEL_X, bounds->y + flux_colorpicker_rowy(&g, row),
+			  FLUX_CP_CONTENT_W - FLUX_CP_LABEL_X, FLUX_CP_ROW_H};
+			if (!flux_rec_textex(b, &r, flux_colorpicker_label(row, c->hsv), &style, t->text_primary)) return false;
+		}
+	}
+	if (g.alpha_input_vis) {
 		FluxRect r = {
-		  bounds->x + FLUX_CP_LABEL_X, bounds->y + flux_colorpicker_rowy(&g, row), FLUX_CP_CONTENT_W - FLUX_CP_LABEL_X,
-		  FLUX_CP_ROW_H};
-		if (!flux_rec_textex(b, &r, flux_colorpicker_label(row, c->hsv), &style, t->text_primary)) return false;
+		  bounds->x + FLUX_CP_LABEL_X, bounds->y + g.alpha_row_y, FLUX_CP_CONTENT_W - FLUX_CP_LABEL_X, FLUX_CP_ROW_H};
+		if (!flux_rec_textex(b, &r, flux_colorpicker_label(3, c->hsv), &style, t->text_primary)) return false;
 	}
 	return true;
 }
@@ -196,8 +314,8 @@ XentDl *flux_colorpicker_record(
 	FluxRect                   alpha = {bounds->x, bounds->y + g.alpha_y + 10.0f, FLUX_CP_CONTENT_W, FLUX_CP_TRACK_H};
 	bool                       ok    = cp_spectrum(b, t, snap, state, bounds);
 	ok                               = ok && cp_preview(b, rc, t, c, bounds);
-	ok                               = ok && cp_third_track(b, c, &third);
-	ok                               = ok && (!c->alpha || cp_alpha_track(b, rc, c, &alpha));
+	ok                               = ok && (!g.third_vis || cp_third_track(b, c, &third));
+	ok                               = ok && (!g.alpha_slider_vis || cp_alpha_track(b, rc, c, &alpha));
 	ok                               = ok && cp_labels(b, t, c, bounds);
 	ok                               = ok && cp_more(b, rc, c, state, bounds);
 	return flux_rec_finish(b, ok);

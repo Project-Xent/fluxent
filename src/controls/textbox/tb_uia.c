@@ -1,4 +1,5 @@
 #include "tb_internal.h"
+#include "controls/flux_field.h"
 #include "tb_metrics.h"
 #include "bridge/flux_internal.h"
 #include "controls/flux_module.h"
@@ -68,6 +69,7 @@ void flux_textbox_uiaselect(FluxStore *store, XentNodeId node, uint32_t start, u
 	tb->base.selection_end   = end;
 	tb->base.cursor_position = end;
 	tb_update_scroll(tb);
+	tb_notify_selection(tb);
 }
 
 void flux_textbox_uiareveal(FluxStore *store, XentNodeId node, uint32_t start, uint32_t end) {
@@ -141,7 +143,14 @@ static void nb_uia_bound(char *out, size_t size, char const *what, double v, dou
 
 static char const *nb_uia_label(FluxStore *store, XentNodeId node) {
 	char const *name = flux_uia_apptext(store, node, FLUX_A11Y_NAME);
-	return name && name [0] ? name : xent_sem_label(flux_store_ctx(store), node);
+	if (name && name [0]) return name;
+	name = xent_sem_label(flux_store_ctx(store), node);
+	return name && name [0] ? name : flux_field_header(store, node);
+}
+
+void flux_number_uiapeername(FluxStore *store, XentNodeId node, char *out, size_t size) {
+	char const *header = flux_field_header(store, node);
+	if (out && size) snprintf(out, size, "%s", header ? header : "");
 }
 
 static void nb_uia_editor_name(FluxStore *store, XentNodeId node, char *out, size_t size) {

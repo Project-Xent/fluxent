@@ -34,6 +34,23 @@ XtkEl *page_rating(XtkUi *ui, Model const *m) {
 			ui, xtk_rating(ui, (XtkRatingDesc) {.value = 3.5, .is_read_only = true, .caption = "154 ratings"}),
 			"Value: 3.5", NULL
 		  )
+		),
+		example(
+		  ui, "Custom ItemInfo glyphs.",
+		  demo_card(
+			ui,
+			xtk_rating(
+			  ui,
+			  (XtkRatingDesc) {
+				.value            = m->rating_value,
+				.is_clear_enabled = true,
+				.glyph            = "\xEE\xAD\x92",
+				.unset_glyph      = "\xEE\xAD\x91",
+				.change           = xtk_msg(MSG_RATING),
+			  }
+			),
+			out, NULL
+		  )
 		)
 	  )
 	);

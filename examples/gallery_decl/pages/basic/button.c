@@ -53,6 +53,23 @@ XtkEl *page_button(XtkUi *ui, Model const *m) {
 			  )
 			))
 		  )
+		),
+		example(
+		  ui, "ClickMode Press / Hover.",
+		  xtk_card(
+			ui, (XtkStackDesc) {0},
+			xtk_kids(xtk_row(
+			  ui, (XtkStackDesc) {.gap = 8, .align = XENT_FLEX_ALIGN_CENTER, .wrap = XENT_FLEX_WRAP},
+			  xtk_kids(
+				xtk_button(
+				  ui, "Press mode", (XtkButtonDesc) {.click_mode = XTK_CLICK_PRESS, .click = xtk_msg(MSG_CLICK)}
+				),
+				xtk_button(
+				  ui, "Hover mode", (XtkButtonDesc) {.click_mode = XTK_CLICK_HOVER, .click = xtk_msg(MSG_CLICK)}
+				)
+			  )
+			))
+		  )
 		)
 	  )
 	);

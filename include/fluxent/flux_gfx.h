@@ -62,6 +62,8 @@ bool                               flux_gfx_current(FluxGfx const *gfx);
 
 HRESULT                            flux_gfx_devicechange(FluxGfx *gfx);
 
+void                               flux_gfx_trim(FluxGfx *gfx, unsigned idle_ms);
+
 bool                               flux_gfx_software(FluxGfx const *gfx);
 
 #endif

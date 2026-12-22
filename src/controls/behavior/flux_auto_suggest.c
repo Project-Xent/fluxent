@@ -35,7 +35,6 @@
 
 #define ASB_ROW_H      40.0f
 #define ASB_MAX_H      374.0f
-#define ASB_GAP        2.0f
 #define ASB_PAD_Y      2.0f
 #define ASB_CORNER     8.0f
 #define ASB_BORDER     1.0f
@@ -71,9 +70,12 @@ struct FluxAsbRuntime {
 	float        scroll_from, scroll_to;
 	DWORD        scroll_anim_start;
 	bool         open;
+	bool         above;
 	DWORD        rows_anim_start;
 	bool         focused;
 	bool         ignore_text;
+	float        max_list_h;
+	bool         keep_text_on_select;
 
 	char const  *user_text;
 
@@ -220,8 +222,11 @@ static bool asb_scroll_step(void *ctx, unsigned long now) {
 	return rt->scroll_anim_start != 0;
 }
 
-static void asb_ensure_visible(FluxAsbRuntime *rt, int i) {
-	if (i < 0) return;
+static int  asb_row_of(FluxAsbRuntime const *rt, int item) { return rt->above ? rt->count - 1 - item : item; }
+
+static void asb_ensure_visible(FluxAsbRuntime *rt, int item) {
+	if (item < 0) return;
+	int   i       = asb_row_of(rt, item);
 	float current = rt->scroll_anim_start ? rt->scroll_to : asb_scroll_y(rt);
 	float top = ( float ) i * ASB_ROW_H, vp = asb_viewport_h(rt);
 	float target = current;
@@ -352,16 +357,27 @@ void flux_snap_suggestitem(FluxSnapCtx const *ctx) {
 	  .slide     = slide};
 }
 
-static void asb_close(FluxAsbRuntime *rt) {
+static void asb_notify_open(FluxAsbRuntime *rt, bool open) {
+	flux_input_routeevent(
+	  flux_store_host(rt->store), rt->root, XTK_EVENT_OPEN,
+	  (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_BOOL, .u.b = open}, XTK_EVENT_CAUSE_USER
+	);
+}
+
+static void asb_close_ex(FluxAsbRuntime *rt, bool notify) {
 	if (!rt->open) return;
 	rt->open      = false;
 	rt->highlight = -1;
 	flux_popup_dismiss(rt->popup);
+	if (notify) asb_notify_open(rt, false);
 }
 
+static void asb_close(FluxAsbRuntime *rt) { asb_close_ex(rt, true); }
+
 static void asb_choose(FluxAsbRuntime *rt, int i) {
-	asb_write_box(rt, rt->items [i]);
-	char *text = flux_str_dup(asb_box_text(rt));
+	if (!rt->keep_text_on_select) asb_write_box(rt, rt->items [i]);
+	char const *chosen = rt->keep_text_on_select ? rt->items [i] : asb_box_text(rt);
+	char       *text   = flux_str_dup(chosen);
 	asb_close(rt);
 	asb_notify_chosen_query(rt, text, i);
 	flux_str_free(text);
@@ -386,11 +402,11 @@ static bool asb_row_make(FluxAsbRuntime *rt, int i) {
 	FluxNodeRec *nd = n ? flux_store_find(rt->store, n) : NULL;
 	if (!nd) return false;
 	rt->rows [i]              = n;
-	rt->row_data [i]          = (FluxAsbItem) {rt, i};
+	rt->row_data [i]          = (FluxAsbItem) {rt, asb_row_of(rt, i)};
 	nd->component_data        = &rt->row_data [i];
 	nd->behavior.on_click     = asb_row_click;
 	nd->behavior.on_click_ctx = &rt->row_data [i];
-	xent_sem_setlabel(rt->ctx, n, rt->items [i]);
+	xent_sem_setlabel(rt->ctx, n, rt->items [asb_row_of(rt, i)]);
 	return true;
 }
 
@@ -433,22 +449,57 @@ static bool asb_list_build(FluxAsbRuntime *rt) {
 	    && (!rt->input || flux_popup_sethost(rt->popup, rt->input, rt->root));
 }
 
-static void asb_open_if_ready(FluxAsbRuntime *rt) {
-	if (!rt->focused || rt->count <= 0) {
-		asb_close(rt);
+typedef struct AsbRoom {
+	FluxRect box;
+	float    height;
+	bool     above;
+} AsbRoom;
+
+static AsbRoom asb_room(FluxAsbRuntime const *rt) {
+	AsbRoom     room = {.box = flux_binding_screenanchor(rt->window, rt->ctx, rt->store, rt->root)};
+	POINT       at   = {( LONG ) room.box.x, ( LONG ) room.box.y};
+	MONITORINFO mi   = {.cbSize = sizeof(mi)};
+	if (!GetMonitorInfoW(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), &mi)) return room;
+	float scale = flux_window_dpi(rt->window).dpi_y / FLUX_DPI_BASE;
+	float over  = room.box.y - ( float ) mi.rcWork.top;
+	float under = ( float ) mi.rcWork.bottom - (room.box.y + room.box.h);
+	room.above  = over >= under;
+	room.height = fmaxf(over, under) / scale;
+	return room;
+}
+
+static void asb_popup_show(FluxAsbRuntime *rt, AsbRoom const *room) {
+	FluxRect edge = {room->box.x, room->above ? room->box.y : room->box.y + room->box.h, 0.0f, 0.0f};
+	flux_popup_setrtl(rt->popup, xent_resolved_dir(rt->ctx, rt->root) == XENT_DIRECTION_RTL);
+	flux_popup_show(rt->popup, edge, room->above ? FLUX_PLACEMENT_TOP : FLUX_PLACEMENT_BOTTOM);
+}
+
+static void asb_open_ex(FluxAsbRuntime *rt, bool notify) {
+	if (!rt->popup || !rt->focused || rt->count <= 0) {
+		asb_close_ex(rt, notify);
 		return;
 	}
 
-	XentRect r = {0};
+	AsbRoom  room = asb_room(rt);
+	XentRect r    = {0};
 	xent_layout_rect(rt->ctx, rt->root, &r);
-	rt->width  = r.w > 0.0f ? r.w : 240.0f;
-	float body = ( float ) rt->count * ASB_ROW_H + 2.0f * (ASB_BORDER + ASB_PAD_Y);
-	rt->height = body < ASB_MAX_H ? body : ASB_MAX_H;
+	rt->width    = r.w > 0.0f ? r.w : 240.0f;
+	float chrome = 2.0f * (ASB_BORDER + ASB_PAD_Y);
+	float cap    = rt->max_list_h > 0.0f ? fminf(rt->max_list_h, room.height) : room.height;
+	rt->height   = fminf(fminf(( float ) rt->count * ASB_ROW_H, ASB_MAX_H) + chrome, cap);
+	if (rt->height <= chrome) {
+		asb_close_ex(rt, notify);
+		return;
+	}
+	bool turned = rt->above != room.above;
+	rt->above   = room.above;
+	if (turned) asb_rows_sync(rt);
 	flux_popup_setsize(rt->popup, rt->width, rt->height);
 	if (rt->row_count != rt->count) asb_rows_sync(rt);
 	asb_list_layout(rt);
 
-	asb_scroll_set(rt, 0.0f);
+	float body = ( float ) rt->count * ASB_ROW_H;
+	asb_scroll_set(rt, rt->above ? fmaxf(0.0f, body - asb_viewport_h(rt)) : 0.0f);
 	rt->scroll_anim_start = 0;
 	if (rt->open) {
 		flux_popup_reposition(rt->popup);
@@ -458,12 +509,12 @@ static void asb_open_if_ready(FluxAsbRuntime *rt) {
 		return;
 	}
 
-	rt->open         = true;
-	FluxRect anchor  = flux_binding_screenanchor(rt->window, rt->ctx, rt->store, rt->root);
-	anchor.h        += ASB_GAP;
-	flux_popup_setrtl(rt->popup, xent_resolved_dir(rt->ctx, rt->root) == XENT_DIRECTION_RTL);
-	flux_popup_show(rt->popup, anchor, FLUX_PLACEMENT_BOTTOM);
+	rt->open = true;
+	asb_popup_show(rt, &room);
+	if (notify) asb_notify_open(rt, true);
 }
+
+static void asb_open_if_ready(FluxAsbRuntime *rt) { asb_open_ex(rt, true); }
 
 static void asb_submit(FluxAsbRuntime *rt) {
 	char const *text  = asb_box_text(rt);
@@ -490,13 +541,9 @@ static void asb_move_highlight(FluxAsbRuntime *rt, bool forward) {
 
 static bool asb_key_open(FluxAsbRuntime *rt, FluxKey key) {
 	switch (key) {
-	case FLUX_KEY_DOWN  : asb_move_highlight(rt, true); return true;
-	case FLUX_KEY_UP    : asb_move_highlight(rt, false); return true;
+	case FLUX_KEY_DOWN  : asb_move_highlight(rt, !rt->above); return true;
+	case FLUX_KEY_UP    : asb_move_highlight(rt, rt->above); return true;
 	case FLUX_KEY_ENTER : asb_submit(rt); return true;
-	case FLUX_KEY_ESCAPE :
-		asb_write_box(rt, rt->user_text);
-		asb_close(rt);
-		return true;
 	case FLUX_KEY_TAB :
 		asb_write_box(rt, rt->user_text);
 		asb_close(rt);
@@ -509,6 +556,11 @@ static bool asb_on_key(void *ctx, FluxKey key, bool down) {
 	FluxAsbRuntime *rt = ( FluxAsbRuntime * ) ctx;
 	if (down && key == FLUX_KEY_ENTER && !rt->open) {
 		asb_submit(rt);
+		return true;
+	}
+	if (down && key == FLUX_KEY_ESCAPE) {
+		asb_write_box(rt, rt->user_text);
+		asb_close(rt);
 		return true;
 	}
 	if (down && rt->open && rt->count > 0 && asb_key_open(rt, key)) return true;
@@ -545,9 +597,11 @@ static void asb_blur(void *ctx) {
 }
 
 static void asb_dismissed(void *ctx) {
-	FluxAsbRuntime *rt = ( FluxAsbRuntime * ) ctx;
-	rt->open           = false;
-	rt->highlight      = -1;
+	FluxAsbRuntime *rt  = ( FluxAsbRuntime * ) ctx;
+	bool            was = rt->open;
+	rt->open            = false;
+	rt->highlight       = -1;
+	if (was) asb_notify_open(rt, false);
 }
 
 static void asb_destroy(void *component_data) {
@@ -752,6 +806,23 @@ void flux_suggest_setqueryicon(FluxStore *store, XentNodeId asb, char const *ico
 	else flux_prop_buttonicon(store, rt->button, icon);
 }
 
+void flux_suggest_setopen(FluxStore *store, XentNodeId asb, bool open) {
+	FluxAsbRuntime *rt = asb_runtime(store, asb);
+	if (!rt || rt->open == open) return;
+	if (open) asb_open_ex(rt, false);
+	else asb_close_ex(rt, false);
+}
+
+void flux_suggest_setmaxlist(FluxStore *store, XentNodeId asb, float max_h) {
+	FluxAsbRuntime *rt = asb_runtime(store, asb);
+	if (rt) rt->max_list_h = max_h;
+}
+
+void flux_suggest_setupdatetext(FluxStore *store, XentNodeId asb, bool enabled) {
+	FluxAsbRuntime *rt = asb_runtime(store, asb);
+	if (rt) rt->keep_text_on_select = !enabled;
+}
+
 static FluxUiaHooks const asb_uia_hidden = {.role = FLUX_UIA_HIDDEN};
 static FluxUiaHooks const asb_uia_list
   = {.role = FLUX_UIA_LIST, .patterns = FLUX_UIA_P_SELECTION, .klass = L"ListView"};
@@ -801,7 +872,7 @@ bool flux_suggestitem_uiasetinfo(FluxStore *store, XentNodeId node, int *pos, in
 	( void ) level;
 	FluxAsbItem const *it = asb_item_of(store, node);
 	if (!it || !it->rt) return false;
-	*pos  = it->index + 1;
+	*pos  = asb_row_of(it->rt, it->index) + 1;
 	*size = it->rt->count;
 	return true;
 }

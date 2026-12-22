@@ -41,6 +41,7 @@ unsigned    flux_nav_uialive(FluxStore *store, XentNodeId node);
 int         flux_cmdbar_uiaexpand(FluxStore *store, XentNodeId node);
 void        flux_cmdbar_uiatoggle(FluxStore *store, XentNodeId node);
 
+bool        flux_radio_uiaselected(FluxStore *store, XentNodeId node);
 bool        flux_list_uiaselected(FluxStore *store, XentNodeId node);
 bool        flux_list_uiaselect(FluxStore *store, XentNodeId node, int op);
 unsigned    flux_list_uiamode(FluxStore *store, XentNodeId node);
@@ -129,6 +130,9 @@ bool        flux_navitem_uiasetinfo(FluxStore *store, XentNodeId node, int *pos,
 bool        flux_tabitem_uiasetinfo(FluxStore *store, XentNodeId node, int *pos, int *size, int *level);
 bool        flux_appbar_uiasetinfo(FluxStore *store, XentNodeId node, int *pos, int *size, int *level);
 bool        flux_appbar_uiaconcealed(FluxStore *store, XentNodeId node);
+int         flux_appbar_uiaexpand(FluxStore *store, XentNodeId node);
+void        flux_appbar_uiatoggle(FluxStore *store, XentNodeId node);
+unsigned    flux_appbar_uialive(FluxStore *store, XentNodeId node);
 bool        flux_cmdmore_uiasetinfo(FluxStore *store, XentNodeId node, int *pos, int *size, int *level);
 unsigned    flux_cmdbar_uialive(FluxStore *store, XentNodeId node);
 void        flux_cmdmore_uianame(FluxStore *store, XentNodeId node, char *out, size_t size);
@@ -149,6 +153,7 @@ int         flux_number_uiaheads(FluxStore *store, XentNodeId node);
 int         flux_number_uiakind(FluxStore *store, XentNodeId node, int sub, unsigned *patterns);
 bool        flux_number_uiarect(FluxStore *store, XentNodeId node, int sub, XentRect *rect);
 void        flux_number_uianame(FluxStore *store, XentNodeId node, int sub, char *out, size_t size);
+void        flux_number_uiapeername(FluxStore *store, XentNodeId node, char *out, size_t size);
 bool        flux_number_uiafocused(FluxStore *store, XentNodeId node, int sub);
 bool        flux_number_uiaenabled(FluxStore *store, XentNodeId node, int sub);
 bool        flux_number_uiainvoke(FluxStore *store, XentNodeId node, int sub);

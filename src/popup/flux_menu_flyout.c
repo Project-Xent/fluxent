@@ -4,7 +4,8 @@
 
 #include "flux_menu_internal.h"
 
-#define FLUX_MENU_WHEEL_STEP 48.0f
+#define FLUX_MENU_WHEEL_STEP    48.0f
+#define FLUX_MENU_SHOW_DELAY_MS 400
 #include "controls/flux_control_uia.h"
 #include "render/flux_render_snap.h"
 #include "popup/flux_popup_tree.h"
@@ -72,12 +73,11 @@ int last_enabled(FluxMenu const *m) {
 	return -1;
 }
 
-int find_next(FluxMenu const *m, int from, int dir, bool wrap) {
+int find_next(FluxMenu const *m, int from, int dir) {
 	if (m->item_count == 0) return -1;
 	int idx = from;
 	for (int attempt = 0; attempt < m->item_count; attempt++) {
 		idx += dir;
-		if (!wrap && (idx < 0 || idx >= m->item_count)) return from >= 0 && from < m->item_count ? from : -1;
 		if (idx < 0) idx = m->item_count - 1;
 		if (idx >= m->item_count) idx = 0;
 		if (m->items [idx].type != FLUX_MENU_ITEM_SEPARATOR && m->items [idx].enabled) return idx;
@@ -109,12 +109,26 @@ static void menu_restore_focus(FluxMenu *m) {
 	flux_input_setfocus(m->input, target ? m->return_focus : XENT_NODE_INVALID, m->return_focus_suppressed);
 }
 
-void _dismiss_internal(FluxMenu *m, bool fire_cb) {
-	if (!m) return;
+bool _dismiss_internal(FluxMenu *m, bool fire_cb) {
+	if (!m || m->dismissing) return false;
+	bool was_open = flux_popup_visible(m->popup) || m->announced;
+	m->dismissing = true;
+	if (fire_cb && was_open && !m->parent && m->lifecycle_cb) {
+		uint64_t lifetime = m->lifetime;
+		bool     allowed  = m->lifecycle_cb(m->lifecycle_ctx, 2);
+		if (!menu_is_live(m, lifetime)) return true;
+		if (!allowed) {
+			m->dismissing = false;
+			return false;
+		}
+	}
 	menu_cancel_activation(m);
+	menu_forget_submenu(m);
 	close_submenu(m);
 	menu_restore_focus(m);
+	m->hiding = true;
 	flux_popup_dismiss(m->popup);
+	m->hiding = false;
 	menu_announce(m, false);
 
 	m->hovered_index      = -1;
@@ -132,12 +146,80 @@ void _dismiss_internal(FluxMenu *m, bool fire_cb) {
 	else if (m->owner && flux_window_menu(m->owner) == m) flux_window_setmenu(m->owner, NULL);
 	m->parent            = NULL;
 	m->parent_item_index = -1;
+	m->dismissing        = false;
 
 	if (fire_cb && m->dismiss_cb) m->dismiss_cb(m->dismiss_ctx);
+	if (fire_cb && was_open && !parent_before && m->lifecycle_cb) m->lifecycle_cb(m->lifecycle_ctx, 3);
+	return true;
+}
+
+static void CALLBACK menu_open_proc(HWND hwnd, UINT msg, UINT_PTR id, DWORD now);
+static void CALLBACK menu_close_proc(HWND hwnd, UINT msg, UINT_PTR id, DWORD now);
+
+static UINT          menu_show_delay(void) {
+	DWORD delay = 0;
+	return SystemParametersInfoW(SPI_GETMENUSHOWDELAY, 0, &delay, 0) ? delay : FLUX_MENU_SHOW_DELAY_MS;
+}
+
+static void menu_forget_open(FluxMenu *m) {
+	if (m->due_submenu < 0) return;
+	KillTimer(flux_popup_hwnd(m->popup), ( UINT_PTR ) &m->due_submenu);
+	m->due_submenu = -1;
+}
+
+static void menu_forget_close(FluxMenu *m) {
+	if (!m->close_due) return;
+	KillTimer(flux_popup_hwnd(m->popup), ( UINT_PTR ) &m->close_due);
+	m->close_due = false;
+}
+
+void menu_forget_submenu(FluxMenu *m) {
+	menu_forget_open(m);
+	menu_forget_close(m);
+}
+
+static void menu_open_later(FluxMenu *m, int idx) {
+	menu_forget_open(m);
+	if (SetTimer(flux_popup_hwnd(m->popup), ( UINT_PTR ) &m->due_submenu, menu_show_delay(), menu_open_proc))
+		m->due_submenu = idx;
+}
+
+static void menu_close_later(FluxMenu *m) {
+	if (!m->open_submenu || m->close_due) return;
+	m->close_due
+	  = SetTimer(flux_popup_hwnd(m->popup), ( UINT_PTR ) &m->close_due, menu_show_delay(), menu_close_proc) != 0;
+}
+
+static bool menu_under_cursor(FluxMenu const *m) {
+	POINT p;
+	HWND  hwnd = GetCursorPos(&p) ? WindowFromPoint(p) : NULL;
+	for (; hwnd && m; m = m->open_submenu)
+		if (flux_popup_hwnd(m->popup) == hwnd) return true;
+	return false;
+}
+
+static void CALLBACK menu_open_proc(HWND hwnd, UINT msg, UINT_PTR id, DWORD now) {
+	( void ) hwnd;
+	( void ) msg;
+	( void ) now;
+	FluxMenu *m   = CONTAINING_RECORD(( int * ) id, FluxMenu, due_submenu);
+	int       idx = m->due_submenu;
+	menu_forget_open(m);
+	open_submenu(m, idx, false);
+}
+
+static void CALLBACK menu_close_proc(HWND hwnd, UINT msg, UINT_PTR id, DWORD now) {
+	( void ) hwnd;
+	( void ) msg;
+	( void ) now;
+	FluxMenu *m = CONTAINING_RECORD(( bool * ) id, FluxMenu, close_due);
+	menu_forget_close(m);
+	if (!menu_under_cursor(m->open_submenu)) close_submenu(m);
 }
 
 void close_submenu(FluxMenu *m) {
 	if (!m || !m->open_submenu) return;
+	menu_forget_close(m);
 	FluxMenu *child       = m->open_submenu;
 	m->open_submenu       = NULL;
 	m->open_submenu_index = -1;
@@ -223,6 +305,7 @@ void open_submenu(FluxMenu *m, int idx, bool focus_first) {
 	if (!m || idx < 0 || idx >= m->item_count) return;
 	StoredItem *it = &m->items [idx];
 	if (it->type != FLUX_MENU_ITEM_SUBMENU || !it->submenu || !it->enabled) return;
+	menu_forget_submenu(m);
 	if (menu_focus_open_submenu(m, it, focus_first)) return;
 
 	close_submenu(m);
@@ -234,22 +317,37 @@ void open_submenu(FluxMenu *m, int idx, bool focus_first) {
 	menu_open_child_popup(m, child, it, focus_first);
 }
 
-static void uncheck_radio_group(FluxMenu *m, char const *group, int except) {
-	if (!group || !*group) return;
+static void menu_sync_row_checked(FluxMenu *m, int idx) {
+	if (m->ctx && idx >= 0 && idx < m->row_count)
+		xent_sem_setchecked(m->ctx, m->rows [idx].node, m->items [idx].checked ? 1u : 0u);
+}
+
+static void uncheck_radio_group(FluxMenu *m, char const *group, StoredItem const *except) {
+	char const *g = group ? group : "";
 	for (int i = 0; i < m->item_count; i++) {
-		if (i == except) continue;
 		StoredItem *it = &m->items [i];
-		if (it->type == FLUX_MENU_ITEM_RADIO && it->radio_group && strcmp(it->radio_group, group) == 0)
+		if (it == except) continue;
+		if (it->type == FLUX_MENU_ITEM_SUBMENU && it->submenu) uncheck_radio_group(it->submenu, group, except);
+		char const *ig = it->radio_group ? it->radio_group : "";
+		if (it->type == FLUX_MENU_ITEM_RADIO && strcmp(ig, g) == 0) {
 			it->checked = false;
+			menu_sync_row_checked(m, i);
+		}
 	}
 }
 
 static void menu_check_item(FluxMenu *m, int idx) {
 	StoredItem *it = &m->items [idx];
-	if (it->type == FLUX_MENU_ITEM_TOGGLE) it->checked = !it->checked;
+	if (it->type == FLUX_MENU_ITEM_TOGGLE) {
+		it->checked = !it->checked;
+		menu_sync_row_checked(m, idx);
+	}
 	if (it->type == FLUX_MENU_ITEM_RADIO && !it->checked) {
-		uncheck_radio_group(m, it->radio_group, idx);
+		FluxMenu *root = m;
+		while (root->parent) root = root->parent;
+		uncheck_radio_group(root, it->radio_group, it);
 		it->checked = true;
+		menu_sync_row_checked(m, idx);
 	}
 }
 
@@ -286,20 +384,26 @@ static void menu_row_hover(void *ctx, bool hovered) {
 	FluxMenu      *m = r->menu;
 	if (!hovered) {
 		if (m->hovered_index == r->index) menu_set_hovered(m, -1);
+		menu_forget_open(m);
+		if (!m->parent && m->open_submenu_index == r->index) menu_close_later(m);
 		return;
 	}
 	menu_set_hovered(m, r->index);
-	StoredItem *it = &m->items [r->index];
-	if (it->type == FLUX_MENU_ITEM_SUBMENU && it->submenu && it->enabled) {
-		open_submenu(m, r->index, false);
+	if (m->parent) menu_forget_close(m->parent);
+	if (m->open_submenu_index == r->index) {
+		menu_forget_close(m);
 		return;
 	}
-	if (m->open_submenu_index >= 0 && m->open_submenu_index != r->index) close_submenu(m);
+	StoredItem *it = &m->items [r->index];
+	if (it->type == FLUX_MENU_ITEM_SUBMENU && it->submenu && it->enabled) menu_open_later(m, r->index);
+	else menu_close_later(m);
 }
 
 static void menu_row_click(void *ctx) {
-	MenuRow const *r = ( MenuRow const * ) ctx;
-	activate_item(r->menu, r->index);
+	MenuRow const    *r  = ( MenuRow const * ) ctx;
+	StoredItem const *it = &r->menu->items [r->index];
+	if (it->type == FLUX_MENU_ITEM_SUBMENU && it->submenu) open_submenu(r->menu, r->index, false);
+	else activate_item(r->menu, r->index);
 }
 
 static void menu_row_blur(void *ctx) {
@@ -399,6 +503,11 @@ static FluxUiaHooks const menu_uia_check = {
   .patterns = FLUX_UIA_P_TOGGLE,
   .klass    = L"ToggleMenuFlyoutItem",
   .setinfo  = menu_uia_setinfo};
+static FluxUiaHooks const menu_uia_radio = {
+  .role     = FLUX_UIA_MENUITEM,
+  .patterns = FLUX_UIA_P_TOGGLE,
+  .klass    = L"RadioMenuFlyoutItem",
+  .setinfo  = menu_uia_setinfo};
 static FluxUiaHooks const menu_uia_sub = {
   .role          = FLUX_UIA_MENUITEM,
   .patterns      = FLUX_UIA_P_EXPAND,
@@ -410,8 +519,8 @@ static FluxUiaHooks const menu_uia_sub = {
 static FluxUiaHooks const *menu_row_uia(FluxMenuItemType type) {
 	switch (type) {
 	case FLUX_MENU_ITEM_SEPARATOR : return &menu_uia_hidden;
-	case FLUX_MENU_ITEM_TOGGLE    :
-	case FLUX_MENU_ITEM_RADIO     : return &menu_uia_check;
+	case FLUX_MENU_ITEM_TOGGLE    : return &menu_uia_check;
+	case FLUX_MENU_ITEM_RADIO     : return &menu_uia_radio;
 	case FLUX_MENU_ITEM_SUBMENU   : return &menu_uia_sub;
 	default                       : return &menu_uia_item;
 	}
@@ -482,16 +591,18 @@ static void menu_rows_clear(FluxMenu *m) {
 	m->row_count = 0;
 }
 
-static bool menu_row_make(FluxMenu *m, int i) {
-	XentNodeId   n  = flux_factory_createnode(m->ctx, m->store, m->body, FLUX_CONTROL_MENU_ROW);
-	FluxNodeRec *nd = n ? flux_store_find(m->store, n) : NULL;
-	if (!nd) return false;
+static void menu_row_wire(FluxMenu *m, int i, XentNodeId n, FluxNodeRec *nd) {
 	StoredItem const *it  = &m->items [i];
 	MenuRow          *row = &m->rows [i];
 	*row                  = (MenuRow) {.menu = m, .node = n, .index = i};
 	nd->component_data    = row;
 	nd->uia               = m->breadcrumb ? &breadcrumb_row_uia : menu_row_uia(it->type);
-	if (it->type == FLUX_MENU_ITEM_SEPARATOR) return true;
+	nd->behavior          = (FluxNodeBehavior) {0};
+	xent_setfocusable(m->ctx, n, it->enabled);
+	xent_sem_setlabel(m->ctx, n, it->label);
+	xent_sem_setenabled(m->ctx, n, it->enabled);
+	xent_sem_setchecked(m->ctx, n, it->checked ? 1u : 0u);
+	if (it->type == FLUX_MENU_ITEM_SEPARATOR) return;
 	nd->behavior.on_click             = menu_row_click;
 	nd->behavior.on_click_ctx         = row;
 	nd->behavior.on_hover_changed     = menu_row_hover;
@@ -500,12 +611,14 @@ static bool menu_row_make(FluxMenu *m, int i) {
 	nd->behavior.on_focus_ctx         = row;
 	nd->behavior.on_blur              = menu_row_blur;
 	nd->behavior.on_blur_ctx          = row;
-	xent_setfocusable(m->ctx, n, it->enabled);
+}
+
+static bool menu_row_make(FluxMenu *m, int i) {
+	XentNodeId   n  = flux_factory_createnode(m->ctx, m->store, m->body, FLUX_CONTROL_MENU_ROW);
+	FluxNodeRec *nd = n ? flux_store_find(m->store, n) : NULL;
+	if (!nd) return false;
 	xent_settabindex(m->ctx, n, -1);
-	nd->tab_stop = -1;
-	xent_sem_setlabel(m->ctx, n, it->label);
-	xent_sem_setenabled(m->ctx, n, it->enabled);
-	xent_sem_setchecked(m->ctx, n, it->checked ? 1u : 0u);
+	menu_row_wire(m, i, n, nd);
 	return true;
 }
 
@@ -524,6 +637,21 @@ static void menu_rows_sync(FluxMenu *m) {
 	menu_rows_clear(m);
 	if (!menu_rows_reserve(m)) return;
 	for (int i = 0; i < m->item_count && menu_row_make(m, i); i++) m->row_count = i + 1;
+}
+
+static void menu_rows_update(FluxMenu *m) {
+	if (!m->body) return;
+	while (m->row_count > m->item_count) xent_node_destroy(m->ctx, m->rows [--m->row_count].node);
+	if (!menu_rows_reserve(m)) {
+		menu_rows_clear(m);
+		return;
+	}
+	for (int i = 0; i < m->row_count; i++) {
+		XentNodeId   n  = m->rows [i].node;
+		FluxNodeRec *nd = flux_store_find(m->store, n);
+		if (nd) menu_row_wire(m, i, n, nd);
+	}
+	for (int i = m->row_count; i < m->item_count && menu_row_make(m, i); i++) m->row_count = i + 1;
 }
 
 static void menu_body_layout(FluxMenu *m, float width, float height, float inset) {
@@ -609,6 +737,13 @@ void menu_resolve_theme(FluxMenu const *m, FluxThemeColors const **out_theme, bo
 	}
 }
 
+static bool menu_popup_closing(void *ctx) {
+	FluxMenu *m = ( FluxMenu * ) ctx;
+	if (m->hiding) return true;
+	_dismiss_internal(m, true);
+	return false;
+}
+
 FluxMenu *flux_menu_create(FluxWindow *owner) {
 	if (!owner) return NULL;
 
@@ -623,10 +758,12 @@ FluxMenu *flux_menu_create(FluxWindow *owner) {
 	}
 
 	flux_popup_setdismissoutside(m->popup, true);
+	flux_popup_onclosing(m->popup, menu_popup_closing, m);
 
 	m->hovered_index      = -1;
 	m->keyboard_index     = -1;
 	m->open_submenu_index = -1;
+	m->due_submenu        = -1;
 	m->parent_item_index  = -1;
 	menu_live_add(m);
 	return m;
@@ -657,6 +794,7 @@ void flux_menu_destroy(FluxMenu *m) {
 	menu_live_remove(m);
 	FluxMenu *active = m->owner ? flux_window_menu(m->owner) : NULL;
 	if (active && root_of(active) == m) flux_window_setmenu(m->owner, NULL);
+	menu_forget_submenu(m);
 	menu_unlink(m);
 	for (int i = 0; i < m->item_count; i++) menu_free_item(&m->items [i]);
 	if (m->popup) flux_popup_destroy(m->popup);
@@ -694,11 +832,33 @@ void flux_menu_setanim(FluxMenu *m, FluxPopupAnimStyle style) {
 	if (m && m->popup) flux_popup_setanim(m->popup, style);
 }
 
+void flux_menu_setplacement(FluxMenu *m, FluxPlacement placement, bool has_placement) {
+	if (!m) return;
+	m->preferred_placement     = placement;
+	m->has_preferred_placement = has_placement;
+}
+
+FluxPlacement flux_menu_placement(FluxMenu const *m, FluxPlacement fallback) {
+	return m && m->has_preferred_placement ? m->preferred_placement : fallback;
+}
+
+void flux_menu_setshowmode(FluxMenu *m, uint32_t show_mode) {
+	if (!m) return;
+	m->transient
+	  = show_mode == XTK_FLYOUT_SHOW_TRANSIENT || show_mode == XTK_FLYOUT_SHOW_TRANSIENT_DISMISS_ON_MOVE_AWAY;
+	if (m->popup) flux_popup_setmoveawaydismiss(m->popup, show_mode == XTK_FLYOUT_SHOW_TRANSIENT_DISMISS_ON_MOVE_AWAY);
+}
+
+void flux_menu_onlifecycle(FluxMenu *m, FluxMenuLifecycleFn cb, void *ctx) {
+	if (!m) return;
+	m->lifecycle_cb  = cb;
+	m->lifecycle_ctx = ctx;
+}
+
 static bool menu_reserve_item(FluxMenu *m) {
-	int limit = m->breadcrumb ? INT_MAX : FLUX_MENU_MAX_ITEMS;
-	if (m->item_count >= limit) return false;
+	if (m->item_count == INT_MAX) return false;
 	if (m->item_count < m->item_capacity) return true;
-	int capacity = m->item_capacity > limit / 2 ? limit : m->item_capacity * 2;
+	int capacity = m->item_capacity > INT_MAX / 2 ? INT_MAX : m->item_capacity * 2;
 	if (capacity == 0) capacity = 8;
 	if (( size_t ) capacity > SIZE_MAX / sizeof(*m->items)) return false;
 	StoredItem *items = realloc(m->items, ( size_t ) capacity * sizeof(*items));
@@ -747,6 +907,7 @@ int flux_menu_addsep(FluxMenu *m) {
 void flux_menu_clear(FluxMenu *m) {
 	if (!m) return;
 	menu_cancel_activation(m);
+	menu_forget_submenu(m);
 	close_submenu(m);
 	for (int i = 0; i < m->item_count; i++) {
 		menu_free_item(&m->items [i]);
@@ -756,6 +917,89 @@ void flux_menu_clear(FluxMenu *m) {
 	m->hovered_index      = -1;
 	m->keyboard_index     = -1;
 	m->open_submenu_index = -1;
+}
+
+typedef struct HeldItems {
+	StoredItem *items;
+	int         count;
+} HeldItems;
+
+static int menu_index_now(FluxMenu const *m, HeldItems const *held, int index) {
+	if (index < 0 || index >= held->count || !held->items [index].on_click_ctx) return -1;
+	for (int i = 0; i < m->item_count; i++)
+		if (m->items [i].on_click_ctx == held->items [index].on_click_ctx) return m->items [i].enabled ? i : -1;
+	return -1;
+}
+
+static void menu_keep_submenu(FluxMenu *m, int index) {
+	FluxMenu *child = m->open_submenu;
+	if (!child) return;
+	bool same                = index >= 0 && m->items [index].submenu == child;
+	child->parent_item_index = same ? index : first_enabled(m);
+	m->open_submenu_index    = same ? index : -1;
+	if (!same) {
+		close_submenu(m);
+		return;
+	}
+	if (child->input && index < m->row_count) flux_popup_sethost(child->popup, child->input, m->rows [index].node);
+	flux_popup_setanchor(child->popup, menu_submenu_anchor(m, &m->items [index]), FLUX_PLACEMENT_RIGHT);
+}
+
+static void menu_keep_focus(FluxMenu *m, bool focused, bool keyboard, int was, int index) {
+	if (!focused) {
+		m->keyboard_index = index;
+		return;
+	}
+	if (index == was) return;
+	m->keyboard_index = -1;
+	menu_focus_row(m, index >= 0 ? index : first_enabled(m), keyboard);
+}
+
+void flux_menu_beginitems(FluxMenu *m) {
+	if (!m) return;
+	if (!flux_popup_visible(m->popup)) {
+		flux_menu_clear(m);
+		return;
+	}
+	m->refilling     = true;
+	m->held_items    = m->items;
+	m->held_count    = m->item_count;
+	m->items         = NULL;
+	m->item_count    = 0;
+	m->item_capacity = 0;
+}
+
+void flux_menu_enditems(FluxMenu *m) {
+	if (!m || !m->refilling) return;
+	HeldItems held     = {m->held_items, m->held_count};
+	m->refilling       = false;
+	m->held_items      = NULL;
+	m->held_count      = 0;
+
+	int          was   = m->keyboard_index;
+	int          key   = menu_index_now(m, &held, was);
+	int          open  = menu_index_now(m, &held, m->open_submenu_index);
+	int          due   = menu_index_now(m, &held, m->due_submenu);
+	XentNodeId   row   = m->input && was >= 0 && was < m->row_count ? m->rows [was].node : XENT_NODE_INVALID;
+	bool         focus = row != XENT_NODE_INVALID && flux_input_focus(m->input) == row;
+	FluxNodeRec *nd    = focus ? flux_store_find(m->store, row) : NULL;
+	bool         shown = nd && !nd->state.suppress_focus;
+	for (int i = 0; i < held.count; i++) menu_free_item(&held.items [i]);
+	free(held.items);
+
+	if (key != was) menu_cancel_activation(m);
+	if (due < 0) menu_forget_open(m);
+	else m->due_submenu = due;
+	int  hover   = m->hovered_index;
+	bool hovered = hover >= 0 && hover < m->item_count && m->items [hover].type != FLUX_MENU_ITEM_SEPARATOR;
+	if (!hovered) m->hovered_index = -1;
+	menu_measure(m);
+	flux_popup_setsize(m->popup, m->total_w, m->total_h);
+	menu_rows_update(m);
+	menu_rows_layout(m);
+	menu_keep_submenu(m, open);
+	menu_keep_focus(m, focus, shown, was, key);
+	invalidate(m);
 }
 
 int  flux_menu_nitem(FluxMenu const *m) { return m ? m->item_count : 0; }
@@ -805,19 +1049,22 @@ void flux_menu_showinput(FluxMenu *m, FluxRect anchor, FluxPlacement placement, 
 	m->keyboard_index = -1;
 	close_submenu(m);
 
+	if (!m->parent && m->lifecycle_cb) m->lifecycle_cb(m->lifecycle_ctx, 0);
 	flux_popup_show(m->popup, anchor, placement);
 	if (!m->parent) menu_announce(m, true);
-	menu_focus_row(m, first_enabled(m), input_kind == FLUX_MENU_INPUT_KEYBOARD);
+	if (!m->transient || input_kind == FLUX_MENU_INPUT_KEYBOARD)
+		menu_focus_row(m, first_enabled(m), input_kind == FLUX_MENU_INPUT_KEYBOARD);
 	refresh_active_leaf(root_of(m));
+	if (!m->parent && m->lifecycle_cb) m->lifecycle_cb(m->lifecycle_ctx, 1);
 }
 
-void flux_menu_dismiss(FluxMenu *m) { _dismiss_internal(m, true); }
+bool flux_menu_dismiss(FluxMenu *m) { return _dismiss_internal(m, true); }
 
 void flux_menu_setrtl(FluxMenu *m, bool rtl) {
 	if (m) flux_popup_setrtl(m->popup, rtl);
 }
 
-void flux_menu_dismissall(FluxMenu *m) { _dismiss_internal(root_of(m), true); }
+bool flux_menu_dismissall(FluxMenu *m) { return _dismiss_internal(root_of(m), true); }
 
 bool flux_menu_visible(FluxMenu const *m) { return m ? flux_popup_visible(m->popup) : false; }
 

@@ -300,22 +300,37 @@ static bool collection_focus(XentDlBuilder *b, FluxRect const *bounds, float rad
 	    && flux_rec_strokerounded(b, &inset, fmaxf(0.0f, radius - 2.0f), inner, 1.0f);
 }
 
-static bool grid_focus(XentDlBuilder *b, FluxContrastColors const *p, FluxRect const *bounds) {
+static bool item_focus(XentDlBuilder *b, FluxThemeColors const *t, FluxRect const *outline) {
+	FluxContrastColors const *p     = &t->contrast;
+	FluxColor                 outer = p->active ? p->window_text : t->focus_stroke_outer;
+	FluxColor                 inner = p->active ? p->window : t->focus_stroke_inner;
+	return collection_focus(b, outline, FLUX_CORNER_RADIUS, outer, inner);
+}
+
+static bool grid_focus(XentDlBuilder *b, FluxThemeColors const *t, FluxRect const *bounds) {
 	FluxRect cell    = {bounds->x, bounds->y, bounds->w - 4.0f, bounds->h - 4.0f};
 	FluxRect outline = rec_inset(&cell, -3.0f, -3.0f);
-	return collection_focus(b, &outline, FLUX_CORNER_RADIUS, p->window_text, p->window);
+	return item_focus(b, t, &outline);
+}
+
+static bool box_focus(XentDlBuilder *b, FluxThemeColors const *t, FluxRect const *bounds) {
+	FluxContrastColors const *p     = &t->contrast;
+	FluxColor                 outer = p->active ? p->button_text : t->focus_stroke_outer;
+	FluxColor                 inner = p->active ? p->button_face : t->focus_stroke_inner;
+	return collection_focus(b, bounds, 0.0f, outer, inner);
 }
 
 bool flux_rec_listitemfocus(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds
 ) {
-	FluxContrastColors const *p = &flux_rec_theme(rc)->contrast;
+	FluxThemeColors const *t = flux_rec_theme(rc);
 	switch (snap->u.list_item.kind) {
-	case XTK_LIST_KIND_GRID     : return grid_focus(b, p, bounds);
-	case XTK_LIST_KIND_LIST_BOX : return collection_focus(b, bounds, 0.0f, p->button_text, p->button_face);
+	case XTK_LIST_KIND_GRID     : return grid_focus(b, t, bounds);
+	case XTK_LIST_KIND_LIST_BOX : return box_focus(b, t, bounds);
+	case XTK_LIST_KIND_ITEMS    : return item_focus(b, t, bounds);
 	case XTK_LIST_KIND_LIST     : {
 		FluxRect outline = rec_inset(bounds, 1.0f, 1.0f);
-		return collection_focus(b, &outline, FLUX_CORNER_RADIUS, p->window_text, p->window);
+		return item_focus(b, t, &outline);
 	}
 	default : return true;
 	}
@@ -407,11 +422,15 @@ static bool tree_rec_content(
 ) {
 	bool ok = true;
 	if (ti->flags & FLUX_TREE_ROW_HAS_CHILDREN) {
-		FluxRect       cb   = {chevron_x, cr->y, FLUX_TREE_CHEVRON_BOX, cr->h};
-		wchar_t const *chev = (ti->flags & FLUX_TREE_ROW_EXPANDED) ? L"\xE70D" : L"\xE76C";
-		ok                  = flux_rec_glyphwc(b, &cb, chev, FLUX_TREE_CHEVRON_FONT, fg);
+		FluxRect       cb      = {chevron_x, cr->y, FLUX_TREE_CHEVRON_BOX, cr->h};
+		bool           exp     = (ti->flags & FLUX_TREE_ROW_EXPANDED) != 0;
+		uint32_t       custom  = exp ? ti->chev_open : ti->chev_closed;
+		wchar_t        buf [2] = {( wchar_t ) custom, 0};
+		wchar_t const *chev    = custom ? buf : (exp ? L"\xE70D" : L"\xE76C");
+		ok                     = flux_rec_glyphwc(b, &cb, chev, FLUX_TREE_CHEVRON_FONT, fg);
 	}
-	if (ok && ti->glyph) {
+	if (!ok || (ti->flags & FLUX_TREE_ROW_CUSTOM)) return ok;
+	if (ti->glyph) {
 		wchar_t  glyph [2]  = {( wchar_t ) ti->glyph, 0};
 		FluxRect gb         = {text_x, cr->y, FLUX_TREE_ICON_GLYPH, cr->h};
 		ok                  = flux_rec_glyphwc(b, &gb, glyph, FLUX_TREE_ICON_GLYPH, fg);
@@ -454,9 +473,21 @@ bool flux_rec_treeitem(
 	if (!tree_rec_background(b, rc, &ib, &st, multi, ti->sel_state == FLUX_TREE_SEL_SELECTED)) return false;
 
 	if (!tree_rec_row_content(b, rc, snap, &ib, &st, multi)) return false;
-	if (!st.focused || !st.enabled) return true;
+	return ti->cell_w > 0.0f || flux_rec_treeitemfocus(b, rc, snap, bounds, state);
+}
+
+bool flux_rec_treeitemfocus(
+  XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds,
+  FluxControlState const *state
+) {
+	FluxTreeItemSnap const *ti = &snap->u.tree_item;
+	if (!state->focused || !state->enabled || (ti->flags & FLUX_TREE_ROW_DISABLED)) return true;
+	FluxRect ib = {
+	  bounds->x + FLUX_TREE_ROW_MARGIN_H, bounds->y + FLUX_TREE_ROW_MARGIN_V, bounds->w - 2.0f * FLUX_TREE_ROW_MARGIN_H,
+	  bounds->h - 2.0f * FLUX_TREE_ROW_MARGIN_V};
 	FluxRect               fr = {ib.x, ib.y - 1.0f, ib.w, ib.h + 2.0f};
 	FluxThemeColors const *t  = flux_rec_theme(rc);
+	if (ti->cell_w > 0.0f) fr = (FluxRect) {bounds->x + ti->cell_x, fr.y, ti->cell_w, fr.h};
 	if (t->contrast.active)
 		return collection_focus(b, &fr, FLUX_CORNER_RADIUS, t->focus_stroke_outer, t->focus_stroke_inner);
 	return flux_rec_focusrect(b, t, &fr, FLUX_CORNER_RADIUS);
@@ -582,12 +613,30 @@ static bool nav_rec_fill(XentDlBuilder *b, FluxRect const *r, float radius, Flux
 	return radius > 0.0f ? flux_rec_fillrounded(b, r, radius, fill) : flux_rec_fillrect(b, r, fill);
 }
 
-static bool
-nav_rec_top_icon_only(XentDlBuilder *b, FluxRect const *slot, wchar_t const *glyph, FluxColor fill, FluxColor fg) {
+static FluxSize nav_rec_badgesize(FluxNavSnap const *nav) {
+	if (!nav->nav_has_badge) return (FluxSize) {0.0f, 0.0f};
+	if (nav->nav_badge_mode == FLUX_BADGE_DOT) return (FluxSize) {8.0f, 8.0f};
+	if (nav->nav_badge_mode == FLUX_BADGE_ICON || nav->nav_badge_value < 10) return (FluxSize) {16.0f, 16.0f};
+	return (FluxSize) {nav->nav_badge_value < 100 ? 24.0f : 30.0f, 16.0f};
+}
+
+static bool nav_rec_badge(XentDlBuilder *b, FluxThemeColors const *t, FluxNavSnap const *nav, FluxRect const *br) {
+	if (!nav->nav_has_badge) return true;
+	return flux_rec_badgeat(b, t, br, nav->nav_badge_mode, nav->nav_badge_value, nav->badge_icon);
+}
+
+static bool nav_rec_top_icon_only(
+  XentDlBuilder *b, FluxThemeColors const *t, FluxNavSnap const *nav, FluxRect const *slot, wchar_t const *glyph,
+  FluxColor fill, FluxColor fg
+) {
 	FluxRect box = {
 	  slot->x + (NAV_TOP_ICON_ONLY_SLOT - NAV_TOP_ICON_ONLY) * 0.5f, slot->y + (slot->h - NAV_TOP_ICON_ONLY) * 0.5f,
 	  NAV_TOP_ICON_ONLY, NAV_TOP_ICON_ONLY};
-	return nav_rec_fill(b, &box, FLUX_CORNER_RADIUS, fill) && flux_rec_glyphwc(b, &box, glyph, FLUX_NAV_ICON_GLYPH, fg);
+	FluxSize bs = nav_rec_badgesize(nav);
+	FluxRect br = {slot->x + slot->w - 2.0f - bs.w, slot->y + 4.0f, bs.w, bs.h};
+	return nav_rec_fill(b, &box, FLUX_CORNER_RADIUS, fill)
+	    && flux_rec_glyphwc(b, &box, glyph, FLUX_NAV_ICON_GLYPH, fg)
+	    && nav_rec_badge(b, t, nav, &br);
 }
 
 static bool nav_rec_label(XentDlBuilder *b, FluxRect const *tr, char const *label, FluxColor fg) {
@@ -607,19 +656,25 @@ static bool nav_rec_top_item(
   XentDlBuilder *b, FluxRect const *slot, FluxRenderSnap const *snap, FluxControlState const *state,
   FluxRenderCtx const *rc
 ) {
-	NavChrome      style = nav_chrome(flux_rec_theme(rc), state, snap->u.nav.is_checked, true);
-	wchar_t const *glyph = flux_icon_lookup(snap->u.nav.icon_name);
-	if (glyph && !snap->u.nav.label) return nav_rec_top_icon_only(b, slot, glyph, style.fill, style.text);
+	FluxThemeColors const *t     = flux_rec_theme(rc);
+	NavChrome              style = nav_chrome(t, state, snap->u.nav.is_checked, true);
+	wchar_t const         *glyph = flux_icon_lookup(snap->u.nav.icon_name);
+	if (glyph && !snap->u.nav.label)
+		return nav_rec_top_icon_only(b, t, &snap->u.nav, slot, glyph, style.fill, style.text);
 	FluxRect lr   = rec_inset(slot, NAV_TOP_ROOT_MARGIN_X, NAV_TOP_ROOT_MARGIN_Y);
 	float    x    = lr.x + NAV_TOP_ICON_LEAD;
+	FluxSize bs   = nav_rec_badgesize(&snap->u.nav);
+	float    bpad = snap->u.nav.nav_has_badge ? fmaxf(0.0f, bs.w - 14.0f) : 0.0f;
 	float    chev = snap->u.nav.nav_has_children ? NAV_CHEVRON_BOX : 0.0f;
 	bool     ok   = nav_rec_fill(b, &lr, FLUX_CORNER_RADIUS, style.fill)
 	             && nav_rec_icon_at(b, &x, &lr, glyph, NAV_TOP_TEXT_LEAD, style.text);
-	FluxRect tr   = {x, lr.y, lr.x + lr.w - x - chev, lr.h};
-	FluxRect cb   = {lr.x + lr.w - NAV_CHEVRON_BOX, lr.y, NAV_CHEVRON_BOX, lr.h};
+	FluxRect tr   = {x, lr.y, lr.x + lr.w - x - chev - bpad, lr.h};
+	FluxRect cb   = {lr.x + lr.w - bpad - NAV_CHEVRON_BOX, lr.y, NAV_CHEVRON_BOX, lr.h};
+	FluxRect br   = {lr.x + lr.w - 2.0f - bs.w, lr.y + (lr.h - bs.h) * 0.5f - 6.5f, bs.w, bs.h};
 	ok            = ok && nav_rec_label(b, &tr, snap->u.nav.label, style.text);
 	return ok
-	    && (chev <= 0.0f || flux_rec_updownchevron(b, rc, snap, &cb, state, snap->u.nav.nav_expanded, style.text));
+	    && (chev <= 0.0f || flux_rec_updownchevron(b, rc, snap, &cb, state, snap->u.nav.nav_expanded, style.text))
+	    && nav_rec_badge(b, t, &snap->u.nav, &br);
 }
 
 static bool nav_rec_overflow_item(
@@ -633,11 +688,17 @@ static bool nav_rec_overflow_item(
 	wchar_t const         *glyph = flux_icon_lookup(snap->u.nav.icon_name);
 	bool                   ok
 	  = nav_rec_fill(b, row, 0.0f, style.fill) && nav_rec_icon_at(b, &x, row, glyph, NAV_OVF_TEXT_LEAD, style.text);
-	float    end = row->x + row->w - NAV_OVF_CHEVRON_END;
-	FluxRect cb  = {end - NAV_CHEVRON_BOX, row->y, NAV_CHEVRON_BOX, row->h};
-	FluxRect tr  = {x, row->y, (kids ? cb.x : end) - x - NAV_OVF_TEXT_TRAIL, row->h};
-	ok           = ok && nav_rec_label(b, &tr, snap->u.nav.label, style.text);
-	return ok && (!kids || flux_rec_updownchevron(b, rc, snap, &cb, state, snap->u.nav.nav_expanded, style.text));
+	float    end  = row->x + row->w - NAV_OVF_CHEVRON_END;
+	FluxRect cb   = {end - NAV_CHEVRON_BOX, row->y, NAV_CHEVRON_BOX, row->h};
+	FluxSize bs   = nav_rec_badgesize(&snap->u.nav);
+	float    bend = kids ? cb.x - 4.0f : row->x + row->w - 14.0f;
+	FluxRect br   = {bend - bs.w, row->y + (row->h - bs.h) * 0.5f, bs.w, bs.h};
+	float    tend = snap->u.nav.nav_has_badge ? br.x - 8.0f : (kids ? cb.x : end) - NAV_OVF_TEXT_TRAIL;
+	FluxRect tr   = {x, row->y, tend - x, row->h};
+	ok            = ok && nav_rec_label(b, &tr, snap->u.nav.label, style.text);
+	return ok
+	    && (!kids || flux_rec_updownchevron(b, rc, snap, &cb, state, snap->u.nav.nav_expanded, style.text))
+	    && nav_rec_badge(b, t, &snap->u.nav, &br);
 }
 
 static bool
@@ -667,6 +728,12 @@ nav_rec_item_indicator(XentDlBuilder *b, FluxRect const *row, FluxNavSnap const 
 	return xent_dl_poptransform(b) && ok;
 }
 
+static FluxRect nav_rec_left_badge(FluxRect const *ib, FluxRect const *cb, FluxNavSnap const *nav, FluxSize bs) {
+	if (!nav->label) return (FluxRect) {ib->x + ib->w - 2.0f - bs.w, ib->y + 2.0f, bs.w, bs.h};
+	float end = nav->nav_has_children ? cb->x - 4.0f : ib->x + ib->w - 14.0f;
+	return (FluxRect) {end - bs.w, ib->y + (ib->h - bs.h) * 0.5f, bs.w, bs.h};
+}
+
 static bool nav_rec_left_item(
   XentDlBuilder *b, FluxRect const *ib, FluxRenderSnap const *snap, FluxControlState const *state,
   FluxRenderCtx const *rc
@@ -682,14 +749,17 @@ static bool nav_rec_left_item(
 		FluxRect icon = {ci.x, ci.y, FLUX_NAV_ICON_BOX, ci.h};
 		ok            = flux_rec_glyphwc(b, &icon, glyph, FLUX_NAV_ICON_GLYPH, style.text);
 	}
-	float kids   = snap->u.nav.nav_has_children ? NAV_LEFT_CHEVRON_COL : 0.0f;
-	x           += (glyph ? FLUX_NAV_ICON_BOX : FLUX_NAV_ICON_COLLAPSED) + NAV_LEFT_TEXT_LEAD;
-	FluxRect tr  = {x, ci.y, ci.x + ci.w - NAV_LEFT_TEXT_TRAIL - kids - x, ci.h};
-	FluxRect cb  = {ib->x + ib->w - 28.0f, ib->y, 16.0f, ib->h};
-	ok           = ok && nav_rec_label(b, &tr, snap->u.nav.label, style.text);
+	float    kids  = snap->u.nav.nav_has_children ? NAV_LEFT_CHEVRON_COL : 0.0f;
+	FluxSize bs    = nav_rec_badgesize(&snap->u.nav);
+	FluxRect cb    = {ib->x + ib->w - 28.0f, ib->y, 16.0f, ib->h};
+	FluxRect br    = nav_rec_left_badge(ib, &cb, &snap->u.nav, bs);
+	float    bpad  = snap->u.nav.nav_has_badge && snap->u.nav.label ? bs.w + 8.0f : 0.0f;
+	x             += (glyph ? FLUX_NAV_ICON_BOX : FLUX_NAV_ICON_COLLAPSED) + NAV_LEFT_TEXT_LEAD;
+	FluxRect tr    = {x, ci.y, ci.x + ci.w - NAV_LEFT_TEXT_TRAIL - kids - bpad - x, ci.h};
+	ok             = ok && nav_rec_label(b, &tr, snap->u.nav.label, style.text);
 	if (ok && snap->u.nav.nav_has_children && snap->u.nav.label)
 		ok = flux_rec_updownchevron(b, rc, snap, &cb, state, snap->u.nav.nav_expanded, style.text);
-	return ok;
+	return ok && nav_rec_badge(b, t, &snap->u.nav, &br);
 }
 
 static bool nav_rec_item(

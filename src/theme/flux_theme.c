@@ -104,6 +104,9 @@ static void init_light_palette(FluxThemeColors *c) {
 	c->card_stroke_solid               = flux_color_rgb(235, 235, 235);
 	c->divider_stroke_default          = flux_color_rgba(0, 0, 0, 0x0f);
 	c->base_low                        = flux_color_rgba(0, 0, 0, 0x33);
+	c->base_high                       = flux_color_rgb(0, 0, 0);
+	c->base_medium                     = flux_color_rgba(0, 0, 0, 0x99);
+	c->base_medium_low                 = flux_color_rgba(0, 0, 0, 0x66);
 	c->system_accent                   = flux_color_rgb(0x00, 0x78, 0xd7);
 	c->system_accent_light1            = flux_color_rgb(0x42, 0x9c, 0xe3);
 
@@ -181,6 +184,9 @@ static void init_dark_palette(FluxThemeColors *c) {
 	c->card_stroke_solid               = flux_color_rgb(28, 28, 28);
 	c->divider_stroke_default          = flux_color_rgba(255, 255, 255, 0x15);
 	c->base_low                        = flux_color_rgba(255, 255, 255, 0x33);
+	c->base_high                       = flux_color_rgb(255, 255, 255);
+	c->base_medium                     = flux_color_rgba(255, 255, 255, 0x99);
+	c->base_medium_low                 = flux_color_rgba(255, 255, 255, 0x66);
 	c->system_accent                   = flux_color_rgb(0x00, 0x78, 0xd7);
 	c->system_accent_light1            = flux_color_rgb(0x42, 0x9c, 0xe3);
 

@@ -90,6 +90,13 @@ static TextLayoutRequest text_layout_request(FluxTextLayoutQuery const *query, c
 	};
 }
 
+static bool text_lines_cut(IDWriteTextLayout *layout, FluxTextStyle const *style) {
+	DWRITE_TEXT_METRICS m;
+	return style->max_lines
+	    && SUCCEEDED(IDWriteTextLayout_GetMetrics(layout, &m))
+	    && m.height > IDWriteTextLayout_GetMaxHeight(layout) + 0.5f;
+}
+
 void flux_text_draw(
   FluxText *tr, ID2D1RenderTarget *rt, char const *text, FluxRect const *bounds, FluxTextStyle const *style
 ) {
@@ -102,11 +109,11 @@ void flux_text_draw(
 	if (!layout || !text_ensure_shared_brush(tr, rt, style->color)) return;
 
 	D2D1_POINT_2F origin;
-	origin.x = bounds->x;
-	origin.y = bounds->y;
-	ID2D1RenderTarget_DrawTextLayout(
-	  rt, origin, layout, ( ID2D1Brush * ) tr->shared_brush, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT
-	);
+	origin.x                       = bounds->x;
+	origin.y                       = bounds->y;
+	D2D1_DRAW_TEXT_OPTIONS options = D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT;
+	if (text_lines_cut(layout, style)) options |= D2D1_DRAW_TEXT_OPTIONS_CLIP;
+	ID2D1RenderTarget_DrawTextLayout(rt, origin, layout, ( ID2D1Brush * ) tr->shared_brush, options);
 }
 
 FluxSize flux_text_measure(FluxText *tr, char const *text, FluxTextStyle const *style, float max_width) {

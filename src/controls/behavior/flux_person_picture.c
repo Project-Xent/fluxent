@@ -4,6 +4,8 @@
 #include "render/flux_icon.h"
 #include "runtime/flux_str.h"
 #include "controls/factory/flux_init_media.h"
+#include "controls/flux_module.h"
+#include "render/flux_image.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -79,8 +81,6 @@ static void pp_resolve_initials(FluxPersonPictureState *d) {
 
 static void pp_set_badge_glyph(FluxPersonPictureState *d, char const *name) {
 	flux_str_free(d->badge_glyph);
-	flux_str_free(d->badge_image_path);
-	flux_str_free(d->badge_text);
 	d->badge_glyph = NULL;
 	if (!name || !name [0]) return;
 	wchar_t const *cp = flux_icon_lookup(name);
@@ -96,6 +96,8 @@ static void pp_destroy(void *component_data) {
 	flux_str_free(d->initials);
 	flux_str_free(d->image_path);
 	flux_str_free(d->badge_glyph);
+	flux_str_free(d->badge_image_path);
+	flux_str_free(d->badge_text);
 	free(d);
 }
 
@@ -152,7 +154,20 @@ void flux_avatar_setimage(FluxStore *store, XentNodeId pp, char const *image_pat
 	FluxPersonPictureState *d = pp_data(store, pp);
 	if (!d) return;
 	flux_str_free(d->image_path);
-	d->image_path = (image_path && image_path [0]) ? flux_str_dup(image_path) : NULL;
+	d->image_path  = (image_path && image_path [0]) ? flux_str_dup(image_path) : NULL;
+	d->image_shown = false;
+}
+
+uint32_t flux_avatar_frame(XentCtx *ctx, FluxStore *store, XentNodeId node, FluxNodeRec *nd) {
+	( void ) ctx;
+	( void ) store;
+	( void ) node;
+	FluxPersonPictureState *d = ( FluxPersonPictureState * ) nd->component_data;
+	if (!d || !d->image_path || d->image_shown) return 0u;
+	FluxImage *im = flux_image_get(d->image_path);
+	if (!im || !(flux_image_ready(im) || flux_image_failed(im))) return 0u;
+	d->image_shown = true;
+	return FLUX_FRAME_REDRAW;
 }
 
 void flux_avatar_setbadge(FluxStore *store, XentNodeId pp, char const *badge_glyph, int badge_number) {

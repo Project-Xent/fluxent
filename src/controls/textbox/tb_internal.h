@@ -35,25 +35,33 @@ typedef struct TbPendingEdit {
 } TbPendingEdit;
 
 typedef struct FluxNBExt {
-	double          value;
-	double          minimum;
-	double          maximum;
-	double          small_change;
-	double          large_change;
-	bool            is_wrap_enabled;
-	uint8_t         spin_placement;
-	uint8_t         validation;
-	FluxRepeatTimer spin_timer;
-	int             spin_direction;
-	bool            value_updating;
-	bool            text_updating;
-	bool            stepping;
-	bool            focus_from_click;
-	void            (*on_value_change)(void *ctx, double value);
-	void           *on_value_change_ctx;
+	double            value;
+	double            minimum;
+	double            maximum;
+	double            small_change;
+	double            large_change;
+	bool              is_wrap_enabled;
+	bool              accepts_expression;
+	uint8_t           spin_placement;
+	uint8_t           validation;
+	FluxRepeatTimer   spin_timer;
+	int               spin_direction;
+	bool              value_updating;
+	bool              text_updating;
+	void              (*on_value_change)(void *ctx, double value);
+	void             *on_value_change_ctx;
+	struct FluxPopup *popup;
+	XentNodeId        pop_root;
+	XentNodeId        pop_up;
+	XentNodeId        pop_down;
 } FluxNBExt;
 
 struct FluxApp;
+
+typedef struct PbGlyph {
+	char     b [4];
+	uint32_t n;
+} PbGlyph;
 
 typedef struct FluxTextBoxInputState {
 	FluxTextBoxState base;
@@ -93,6 +101,11 @@ typedef struct FluxTextBoxInputState {
 
 	wchar_t          high_surrogate;
 	bool             password_show_plain;
+	bool             peeking;
+	float            laid_w;
+	uint32_t         sel_seen_start;
+	uint32_t         sel_seen_end;
+	bool             sel_seen_init;
 	FluxNBExt       *nb;
 } FluxTextBoxInputState;
 
@@ -128,31 +141,45 @@ bool          flux_textbox_extmeasure(void *userdata, XentExtMeasureReq const *r
 void          flux_textbox_syncheight(FluxTextBoxInputState *tb);
 void          tb_update_scroll(FluxTextBoxInputState *tb);
 void          tb_clamp_scroll(FluxTextBoxInputState *tb);
+void          tb_scroll_to_end(FluxTextBoxInputState *tb);
 void          tb_update_ime_position(FluxTextBoxInputState *tb);
+void          tb_sync_ime_enabled(FluxTextBoxInputState *tb);
 void          tb_notify_change(FluxTextBoxInputState *tb);
+void          tb_notify_selection(FluxTextBoxInputState *tb);
 
-uint32_t      pb_build_mask(char const *src, uint32_t src_len, char *dst, uint32_t dst_cap);
-uint32_t      pb_mask_offset_to_original(char const *original, uint32_t original_len, uint32_t mask_byte_offset);
-uint32_t      pb_original_offset_to_mask(char const *original, uint32_t original_len, uint32_t original_byte_offset);
+typedef bool  (*NbParseFn)(char const *s, double *out);
+bool          nb_expr_compute(char const *text, NbParseFn parse, double *out);
+PbGlyph       pb_glyph(uint32_t cp);
+void          nb_popup_sync(FluxTextBoxInputState *tb);
+float         nb_trailing_w(FluxNBExt const *nb);
+void          nb_popup_free(FluxTextBoxInputState *tb);
+bool          tb_password_masked(FluxTextBoxInputState *tb);
+wchar_t       tb_case_char(FluxTextBoxInputState const *tb, wchar_t ch);
+char         *tb_case_text(FluxTextBoxInputState const *tb, char const *text);
+bool          tb_fits(FluxTextBoxInputState *tb, char const *s, uint32_t len);
+uint32_t      pb_build_mask(char const *src, uint32_t src_len, char *dst, uint32_t dst_cap, PbGlyph g);
+uint32_t pb_mask_offset_to_original(char const *original, uint32_t original_len, uint32_t mask_byte_offset, PbGlyph g);
+uint32_t
+pb_original_offset_to_mask(char const *original, uint32_t original_len, uint32_t original_byte_offset, PbGlyph g);
 
-bool          nb_is_number_box(FluxTextBoxInputState *tb);
-bool          nb_spin_enabled(FluxNBExt const *nb, bool up);
-void          nb_finish_spin(FluxTextBoxInputState *tb);
-void          nb_update_text_to_value(FluxTextBoxInputState *tb);
-void          nb_validate_input(FluxTextBoxInputState *tb);
-void          nb_step_value(FluxTextBoxInputState *tb, double change);
-void          nb_project_value(FluxTextBoxInputState *tb, double new_value);
-void          nb_coerce_value(FluxTextBoxInputState *tb);
-void          nb_sync_semantics(FluxTextBoxInputState *tb);
+bool nb_is_number_box(FluxTextBoxInputState *tb);
+bool nb_spin_enabled(FluxNBExt const *nb, bool up);
+void nb_finish_spin(FluxTextBoxInputState *tb);
+void nb_update_text_to_value(FluxTextBoxInputState *tb);
+void nb_validate_input(FluxTextBoxInputState *tb);
+void nb_step_value(FluxTextBoxInputState *tb, double change);
+void nb_project_value(FluxTextBoxInputState *tb, double new_value);
+void nb_coerce_value(FluxTextBoxInputState *tb);
+void nb_sync_semantics(FluxTextBoxInputState *tb);
 
-bool          tb_on_key(void *ctx, FluxKey key, bool down);
-void          tb_on_char(void *ctx, wchar_t ch);
-void          tb_on_pointer_move(void *ctx, float local_x, float local_y);
-void          tb_on_pointer_down(void *ctx, float local_x, float local_y, int click_count);
-void          tb_on_pointer_finish(void *ctx);
-void          tb_on_ime_composition(void *ctx, wchar_t const *text, uint32_t len, uint32_t cursor);
-void          tb_on_context_menu(void *ctx, float x, float y);
-void          tb_on_focus(void *ctx);
-void          tb_on_blur(void *ctx);
+bool tb_on_key(void *ctx, FluxKey key, bool down);
+void tb_on_char(void *ctx, wchar_t ch);
+void tb_on_pointer_move(void *ctx, float local_x, float local_y);
+void tb_on_pointer_down(void *ctx, float local_x, float local_y, int click_count);
+void tb_on_pointer_finish(void *ctx);
+void tb_on_ime_composition(void *ctx, wchar_t const *text, uint32_t len, uint32_t cursor);
+void tb_on_context_menu(void *ctx, float x, float y);
+void tb_on_focus(void *ctx);
+void tb_on_blur(void *ctx);
 
 #endif

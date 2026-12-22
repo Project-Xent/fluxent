@@ -3,6 +3,7 @@
 #include "controls/flux_module.h"
 #include "store/flux_node_rec.h"
 #include "runtime/flux_anim_driver.h"
+#include "render/flux_image.h"
 #include "controls/textbox/tb_internal.h"
 
 #include <windows.h>
@@ -48,6 +49,7 @@ static void snapshot_base(FluxRenderSnap *snap, XentCtx const *ctx, XentNodeId n
 	snap->dialog_surface = nd->visuals.dialog_surface;
 	snap->hover_local_x  = nd->hover_local_x;
 	snap->hover_local_y  = nd->hover_local_y;
+	flux_field_snap(&snap->field, nd);
 }
 
 static void snapshot_text(FluxRenderSnap *snap, FluxTextState const *t) {
@@ -56,6 +58,8 @@ static void snapshot_text(FluxRenderSnap *snap, FluxTextState const *t) {
 	snap->u.text.font_family         = t->font_family;
 	snap->u.text.text_color          = t->text_color;
 	snap->u.text.font_weight         = t->font_weight;
+	snap->u.text.slant               = t->slant;
+	snap->u.text.decorations         = t->decorations;
 	snap->u.text.text_alignment      = t->alignment;
 	snap->u.text.text_vert_alignment = t->vertical_alignment;
 	snap->u.text.max_lines           = t->max_lines;
@@ -102,6 +106,9 @@ static void snapshot_textbox(FluxRenderSnap *snap, FluxTextBoxState const *tb) {
 	snap->u.textbox.edit.selection_color    = tb->selection_color;
 	snap->u.textbox.edit.readonly           = tb->readonly;
 	snap->u.textbox.edit.multiline          = tb->multiline;
+	snap->u.textbox.edit.text_align         = tb->text_align;
+	snap->u.textbox.reveal                  = tb->reveal;
+	snap->u.textbox.mask_char               = tb->mask_char;
 	snap->u.textbox.combo_editor            = tb->combo_editor;
 	snap->u.textbox.suggest_editor          = tb->suggest_editor;
 	snap->u.textbox.query_reserve           = tb->query_reserve;
@@ -114,7 +121,11 @@ static void snapshot_checkbox_like(FluxRenderSnap *snap, FluxCheckboxState const
 
 static void snapshot_switch(FluxRenderSnap *snap, FluxCheckboxState const *c) {
 	snap->u.sw.label       = c->label;
+	snap->u.sw.on_text     = flux_switch_text(c, true);
+	snap->u.sw.off_text    = flux_switch_text(c, false);
 	snap->u.sw.check_state = c->state;
+	snap->u.sw.dragging    = c->dragging;
+	snap->u.sw.knob        = c->drag_knob;
 }
 
 static void snapshot_slider(FluxRenderSnap *snap, FluxSliderState const *s) {
@@ -126,6 +137,7 @@ static void snapshot_slider(FluxRenderSnap *snap, FluxSliderState const *s) {
 	snap->u.slider.slider_tick_frequency = s->tick_frequency;
 	snap->u.slider.slider_tick_placement = ( uint8_t ) s->tick_placement;
 	snap->u.slider.vertical              = s->vertical;
+	snap->u.slider.reversed              = s->reversed;
 	snap->u.slider.is_range              = s->is_range;
 	snap->u.slider.color_picker          = s->color_picker;
 	snap->u.slider.thumb_held            = s->thumb_held;
@@ -180,6 +192,7 @@ static void snapshot_repeat_button(FluxRenderSnap *snap, FluxRepeatButtonState c
 	snapshot_button_fields(
 	  snap, (SnapshotButtonFields) {rb->label, rb->icon_name, rb->label_color, rb->font_size, rb->style}
 	);
+	snap->u.button.text_control_button = rb->text_control_button;
 }
 
 static void snapshot_progress_ring(FluxRenderSnap *snap, FluxProgressRingState const *pr) {
@@ -197,14 +210,25 @@ static void snapshot_info_badge(FluxRenderSnap *snap, FluxInfoBadgeState const *
 static void snapshot_info_bar(FluxRenderSnap *snap, FluxInfoBarState const *ib) {
 	snap->u.info_bar.label        = ib->title;
 	snap->u.info_bar.text_content = ib->message;
+	snap->u.info_bar.action_text  = ib->action_text;
+	snap->u.info_bar.icon_glyph   = ib->icon_glyph;
 	snap->u.info_bar.severity     = ib->severity;
 	snap->u.info_bar.is_closable  = ib->is_closable;
+	snap->u.info_bar.icon_visible = ib->icon_visible;
 }
 
-void flux_snap_infobar(FluxSnapCtx const *ctx) { snapshot_info_bar(ctx->snap, ( FluxInfoBarState const * ) ctx->data); }
+void flux_snap_infobar(FluxSnapCtx const *ctx) {
+	FluxInfoBarState const *ib = ( FluxInfoBarState const * ) ctx->data;
+	XentRect                r  = {0};
+	snapshot_info_bar(ctx->snap, ib);
+	xent_layout_rect(ctx->ctx, ctx->node, &r);
+	ctx->snap->u.info_bar.layout = flux_infobar_layout(ib, r.w);
+}
 
 void flux_snap_expanderheader(FluxSnapCtx const *ctx) {
-	ctx->snap->u.expander.is_checked = (( FluxExpanderState const * ) ctx->data)->expanded;
+	FluxExpanderState const *d       = ( FluxExpanderState const * ) ctx->data;
+	ctx->snap->u.expander.is_checked = d->expanded;
+	ctx->snap->u.expander.up         = d->direction == XTK_EXPAND_UP;
 }
 
 static void snapshot_image(FluxRenderSnap *snap, FluxImageState const *im) {
@@ -267,10 +291,14 @@ void flux_snap_navviewitem(FluxSnapCtx const *ctx) {
 	s->nav_place                    = it->place;
 	s->nav_top                      = it->place == FLUX_NAV_PLACE_TOP;
 	s->nav_depth                    = item ? flux_nav_drawdepth(d, it) : 0;
-	s->nav_has_children             = it->has_children;
+	s->nav_has_children             = it->has_children || it->unrealized;
 	s->nav_expanded                 = it->expanded;
 	s->icon_name                    = it->icon_name;
 	s->label                        = flux_nav_showslabel(d, it) ? it->label : NULL;
+	s->nav_has_badge                = it->has_badge;
+	s->nav_badge_mode               = it->badge_mode;
+	s->nav_badge_value              = it->badge_value;
+	s->badge_icon                   = it->has_badge ? it->badge_icon : NULL;
 	s->is_checked                   = (item || it->kind == FLUX_NAV_ITEM_SETTINGS) && d->selected == it->index;
 	FluxNavIndicatorFrame indicator = flux_nav_indicatorframe(it, ctx->snap->rtl);
 	s->nav_ind_scale                = indicator.scale;
@@ -287,8 +315,8 @@ static bool snapshot_tab_node_hot(FluxStore *store, XentNodeId node) {
 
 static bool snapshot_tab_slot_active(FluxTabViewState const *tv, int slot) {
 	if (tv->selected == slot) return true;
-	return snapshot_tab_node_hot(tv->store, tv->tabs [slot].tab_node)
-	    || snapshot_tab_node_hot(tv->store, tv->tabs [slot].close_node);
+	return snapshot_tab_node_hot(tv->store, tv->slots [slot]->tab.tab_node)
+	    || snapshot_tab_node_hot(tv->store, tv->slots [slot]->tab.close_node);
 }
 
 static bool snapshot_tab_separator(FluxTabViewItem const *it) {
@@ -299,7 +327,7 @@ static bool snapshot_tab_separator(FluxTabViewItem const *it) {
 	if (pos < 0 || snapshot_tab_slot_active(tv, it->index)) return false;
 	for (int p = pos + 1; p < tv->count; p++) {
 		int slot = tv->order [p];
-		if (tv->tabs [slot].closed || tv->tabs [slot].kind != FLUX_TAB_KIND_TAB) continue;
+		if (tv->slots [slot]->tab.closed || tv->slots [slot]->tab.kind != FLUX_TAB_KIND_TAB) continue;
 		return !snapshot_tab_slot_active(tv, slot);
 	}
 	return true;
@@ -307,7 +335,7 @@ static bool snapshot_tab_separator(FluxTabViewItem const *it) {
 
 static void snapshot_tab_close(FluxSnapCtx const *ctx, FluxTabViewItem const *it) {
 	FluxTabViewState const *tv          = it->tv;
-	XentNodeId              owner       = tv->tabs [it->index].tab_node;
+	XentNodeId              owner       = tv->slots [it->index]->tab.tab_node;
 	ctx->snap->u.tab.is_checked         = tv->selected == it->index;
 	ctx->snap->u.tab.tab_owner_hot      = snapshot_tab_node_hot(tv->store, owner);
 	ctx->snap->u.tab.tab_owner_disabled = !xent_sem_enabled(ctx->ctx, owner);
@@ -419,7 +447,11 @@ void flux_snap_passwordbox(FluxSnapCtx const *ctx) {
 	FluxTextBoxInputState *tb = ( FluxTextBoxInputState * ) ctx->data;
 	tb_sync_content(tb);
 	snapshot_textbox(ctx->snap, ( FluxTextBoxState const * ) ctx->data);
-	ctx->snap->u.textbox.is_checked = tb->password_show_plain || xent_sem_checked(ctx->ctx, ctx->node) != 0;
+	bool peek                   = flux_password_canpeek(tb->ctx, tb->store, ctx->node);
+	ctx->snap->u.textbox.reveal = peek ? FLUX_REVEAL_PEEK : FLUX_REVEAL_HIDDEN;
+	ctx->snap->u.textbox.is_checked
+	  = tb->base.reveal == FLUX_REVEAL_VISIBLE
+	 || (tb->base.reveal == FLUX_REVEAL_PEEK && (tb->password_show_plain || xent_sem_checked(ctx->ctx, ctx->node) != 0));
 }
 
 void flux_snap_numberbox(FluxSnapCtx const *ctx) {
@@ -477,6 +509,22 @@ void flux_snap_selectoritem(FluxSnapCtx const *ctx) {
 	ctx->snap->u.selector.pill_t       = it->pill_t;
 }
 
+static void snapshot_rating_icons(FluxRenderSnap *snap, FluxRatingState const *r) {
+	static FluxRatingIcon const next [FLUX_RATING_ICONS] = {
+	  [FLUX_RATING_HOVER_PLACEHOLDER] = FLUX_RATING_PLACEHOLDER,
+	};
+	uint32_t    *glyph      = snap->u.rating.glyph;
+	char const **image      = snap->u.rating.image;
+	bool         stock      = !r->glyph [FLUX_RATING_SET];
+	glyph [FLUX_RATING_SET] = stock ? 0xe735 : r->glyph [FLUX_RATING_SET];
+	image [FLUX_RATING_SET] = r->image [FLUX_RATING_SET];
+	for (int i = FLUX_RATING_UNSET; i < FLUX_RATING_ICONS; i++) {
+		glyph [i] = r->glyph [i] ? r->glyph [i] : glyph [next [i]];
+		image [i] = r->image [i] ? r->image [i] : image [next [i]];
+	}
+	if (stock && !r->glyph [FLUX_RATING_UNSET]) glyph [FLUX_RATING_UNSET] = 0xe734;
+}
+
 void flux_snap_rating(FluxSnapCtx const *ctx) {
 	FluxRatingState const *r              = ( FluxRatingState const * ) ctx->data;
 	ctx->snap->u.rating.value             = r->value;
@@ -485,10 +533,9 @@ void flux_snap_rating(FluxSnapCtx const *ctx) {
 	ctx->snap->u.rating.max_rating        = r->max_rating;
 	ctx->snap->u.rating.star_size         = ( float ) r->star_size;
 	ctx->snap->u.rating.item_spacing      = ( float ) r->item_spacing;
-	ctx->snap->u.rating.set_glyph         = r->set_glyph;
-	ctx->snap->u.rating.unset_glyph       = r->unset_glyph;
-	ctx->snap->u.rating.caption           = r->caption;
-	ctx->snap->u.rating.is_read_only      = r->is_read_only;
+	snapshot_rating_icons(ctx->snap, r);
+	ctx->snap->u.rating.caption      = r->caption;
+	ctx->snap->u.rating.is_read_only = r->is_read_only;
 }
 
 void flux_snap_listitem(FluxSnapCtx const *ctx) {
@@ -498,22 +545,42 @@ void flux_snap_listitem(FluxSnapCtx const *ctx) {
 	ctx->snap->u.list_item.multi       = it->multi;
 }
 
+static void tree_snap_cell(FluxSnapCtx const *ctx, FluxTreeViewState const *d) {
+	ctx->snap->u.tree_item.cell_w = 0.0f;
+	XentNodeId content            = d->cells > 0 ? xent_node_first(ctx->ctx, ctx->node) : XENT_NODE_INVALID;
+	XentNodeId cell = content != XENT_NODE_INVALID ? xent_node_first(ctx->ctx, content) : XENT_NODE_INVALID;
+	for (int i = 0; i < d->focus_cell && cell != XENT_NODE_INVALID; i++) cell = xent_node_next(ctx->ctx, cell);
+	XentRect item, box;
+	if (cell == XENT_NODE_INVALID
+	    || !xent_layout_rect(ctx->ctx, ctx->node, &item)
+	    || !xent_layout_rect(ctx->ctx, cell, &box))
+		return;
+	ctx->snap->u.tree_item.cell_x = box.x - item.x;
+	ctx->snap->u.tree_item.cell_w = box.w;
+}
+
 void flux_snap_treeitem(FluxSnapCtx const *ctx) {
 	FluxTreeItemState const *it = ( FluxTreeItemState const * ) ctx->data;
 	FluxTreeViewState const *d  = it->owner;
 	if (!d || it->flat_index < 0 || it->flat_index >= d->flat_count) return;
-	int                 h            = d->flat [it->flat_index];
-	FluxTreeNode const *n            = &d->nodes [h];
-	ctx->snap->u.tree_item.label     = n->text;
-	ctx->snap->u.tree_item.glyph     = n->glyph;
-	ctx->snap->u.tree_item.depth     = n->depth;
-	ctx->snap->u.tree_item.sel_state = d->sel_mode == XTK_TREE_SELECT_SINGLE
-	                                   ? ( uint8_t ) (d->selected == h ? FLUX_TREE_SEL_SELECTED : FLUX_TREE_SEL_NONE)
-	                                   : n->sel_state;
-	ctx->snap->u.tree_item.flags = ( uint8_t ) ((n->first_child >= 0 ? FLUX_TREE_ROW_HAS_CHILDREN : 0)
-	                                            | (n->expanded ? FLUX_TREE_ROW_EXPANDED : 0)
-	                                            | (d->sel_mode == XTK_TREE_SELECT_MULTIPLE ? FLUX_TREE_ROW_MULTI : 0)
-	                                            | (n->disabled ? FLUX_TREE_ROW_DISABLED : 0));
+	int                 h        = d->flat [it->flat_index];
+	FluxTreeNode const *n        = &d->nodes [h];
+	ctx->snap->u.tree_item.label = n->text;
+	tree_snap_cell(ctx, d);
+	ctx->snap->u.tree_item.glyph       = n->glyph;
+	ctx->snap->u.tree_item.chev_open   = n->glyph_open ? n->glyph_open : d->glyph_open;
+	ctx->snap->u.tree_item.chev_closed = n->glyph_closed ? n->glyph_closed : d->glyph_closed;
+	ctx->snap->u.tree_item.depth       = n->depth;
+	ctx->snap->u.tree_item.sel_state   = d->sel_mode == XTK_TREE_SELECT_SINGLE
+	                                     ? ( uint8_t ) (d->selected == h ? FLUX_TREE_SEL_SELECTED : FLUX_TREE_SEL_NONE)
+	                                     : n->sel_state;
+	bool has_children                  = n->first_child >= 0 || n->unrealized;
+	ctx->snap->u.tree_item.flags
+	  = ( uint8_t ) ((has_children ? FLUX_TREE_ROW_HAS_CHILDREN : 0)
+	                 | (n->expanded ? FLUX_TREE_ROW_EXPANDED : 0)
+	                 | (d->sel_mode == XTK_TREE_SELECT_MULTIPLE ? FLUX_TREE_ROW_MULTI : 0)
+	                 | (n->disabled ? FLUX_TREE_ROW_DISABLED : 0)
+	                 | (xent_node_first(ctx->ctx, ctx->node) != XENT_NODE_INVALID ? FLUX_TREE_ROW_CUSTOM : 0));
 }
 
 void flux_snap_flipview(FluxSnapCtx const *ctx) {
@@ -529,16 +596,20 @@ void flux_snap_flipview(FluxSnapCtx const *ctx) {
 }
 
 void flux_snap_pipspager(FluxSnapCtx const *ctx) {
-	FluxPipsPagerState const *pd      = ( FluxPipsPagerState const * ) ctx->data;
-	int                       visible = pd->max_visible < pd->count ? pd->max_visible : pd->count;
-	ctx->snap->u.pips.count           = pd->count;
-	ctx->snap->u.pips.selected        = pd->selected;
-	ctx->snap->u.pips.window_start    = pd->window_start;
-	ctx->snap->u.pips.visible         = visible > 0 ? visible : 0;
-	ctx->snap->u.pips.vertical        = pd->vertical;
-	ctx->snap->u.pips.nav_vis         = pd->nav_vis;
-	ctx->snap->u.pips.pressed_pip     = pd->pressed_pip;
-	ctx->snap->u.pips.pressed_nav     = pd->pressed_nav;
+	FluxPipsPagerState const *pd   = ( FluxPipsPagerState const * ) ctx->data;
+	ctx->snap->u.pips.selected     = pd->selected;
+	ctx->snap->u.pips.window_start = pd->window_start;
+	ctx->snap->u.pips.visible      = flux_pips_visible(pd);
+	ctx->snap->u.pips.vertical     = pd->vertical;
+	ctx->snap->u.pips.prev_vis     = pd->prev_vis;
+	ctx->snap->u.pips.next_vis     = pd->next_vis;
+	ctx->snap->u.pips.prev_enabled = flux_pips_navenabled(pd, false);
+	ctx->snap->u.pips.next_enabled = flux_pips_navenabled(pd, true);
+	ctx->snap->u.pips.pressed_pip  = pd->pressed_pip;
+	ctx->snap->u.pips.pressed_nav  = pd->pressed_nav;
+	int pip                        = -1;
+	ctx->snap->u.pips.focus        = ( uint8_t ) flux_pips_focus(pd, &pip);
+	ctx->snap->u.pips.focus_pip    = pip;
 }
 
 void flux_snap_refresh(FluxSnapCtx const *ctx) {
@@ -606,6 +677,7 @@ void flux_snap_titlebar(FluxSnapCtx const *ctx) {
 	t->title                   = d->title;
 	t->subtitle                = d->subtitle;
 	t->icon_glyph              = d->icon_glyph [0] ? d->icon_glyph : NULL;
+	t->icon_image              = d->icon_image;
 	t->title_w                 = d->title_w;
 	t->subtitle_w              = d->subtitle_w;
 	t->pressed                 = d->pressed;
@@ -628,6 +700,15 @@ void flux_snap_splitpane(FluxSnapCtx const *ctx) {
 	ctx->snap->u.split_pane.divider   = d->divider;
 }
 
+void flux_snap_splitbody(FluxSnapCtx const *ctx) {
+	FluxSplitViewState const *d = ( FluxSplitViewState const * ) ctx->data;
+	if (!d) return;
+	bool scrim                          = d->overlay_mode == XTK_LIGHT_DISMISS_ON
+	                                   && flux_splitview_overlay(d->display_mode)
+	                                   && (d->pane_open || d->anim_active);
+	ctx->snap->u.split_pane.scrim_alpha = scrim ? d->anim_t : 0.0f;
+}
+
 void flux_snap_personpicture(FluxSnapCtx const *ctx) {
 	FluxPersonPictureState const *d = ( FluxPersonPictureState const * ) ctx->data;
 	FluxPersonSnap               *p = &ctx->snap->u.person;
@@ -638,6 +719,7 @@ void flux_snap_personpicture(FluxSnapCtx const *ctx) {
 	p->badge_number                 = d->badge_number;
 	p->diameter                     = d->diameter;
 	p->is_group                     = d->is_group;
+	p->image_ready                  = d->image_path && flux_image_ready(flux_image_get(d->image_path));
 }
 
 void flux_snapshot_build(FluxRenderSnap *snap, XentCtx const *ctx, XentNodeId node, FluxNodeRec const *nd) {
@@ -666,9 +748,17 @@ static uint64_t snap_hash_str(uint64_t h, char const *s) {
 	return snap_fnv(h, s, strlen(s) + 1u);
 }
 
+enum
+{
+	SNAP_IMAGE_STR = 0x8000,
+};
+
+static_assert(sizeof(FluxRenderSnap) < SNAP_IMAGE_STR, "image flag overlaps the string offset");
+
 static uint64_t snap_hash_strings_at(uint64_t h, FluxRenderSnap const *snap) {
 #define STR_OFF(field) (( uint16_t ) (offsetof(FluxRenderSnap, u.field) + 1u))
-	static uint16_t const kStrOff [XTK_CTRL_TYPE_COUNT][4] = {
+#define IMG_OFF(field) (( uint16_t ) (STR_OFF(field) | SNAP_IMAGE_STR))
+	static uint16_t const kStrOff [XTK_CTRL_TYPE_COUNT][7] = {
 	  [FLUX_CONTROL_TEXT]            = {STR_OFF(text.text_content), STR_OFF(text.font_family)},
 	  [FLUX_CONTROL_FONT_ICON]       = {STR_OFF(font_icon.glyph), STR_OFF(font_icon.font_family)},
 	  [FLUX_CONTROL_BUTTON]          = {STR_OFF(button.label), STR_OFF(button.text_content), STR_OFF(button.icon_name)},
@@ -681,7 +771,7 @@ static uint64_t snap_hash_strings_at(uint64_t h, FluxRenderSnap const *snap) {
 	  = {STR_OFF(button.label), STR_OFF(button.text_content), STR_OFF(button.icon_name)},
 	  [FLUX_CONTROL_CHECKBOX] = {STR_OFF(check.label)},
 	  [FLUX_CONTROL_RADIO]    = {STR_OFF(check.label)},
-	  [FLUX_CONTROL_SWITCH]   = {STR_OFF(sw.label)},
+	  [FLUX_CONTROL_SWITCH]   = {STR_OFF(sw.label), STR_OFF(sw.on_text), STR_OFF(sw.off_text)},
 	  [FLUX_CONTROL_TEXT_INPUT]
 	  = {STR_OFF(textbox.text_content), STR_OFF(textbox.placeholder), STR_OFF(textbox.font_family)},
 	  [FLUX_CONTROL_PASSWORD_BOX]
@@ -689,19 +779,21 @@ static uint64_t snap_hash_strings_at(uint64_t h, FluxRenderSnap const *snap) {
 	  [FLUX_CONTROL_NUMBER_BOX]
 	  = {STR_OFF(textbox.text_content), STR_OFF(textbox.placeholder), STR_OFF(textbox.font_family)},
 	  [FLUX_CONTROL_INFO_BADGE]        = {STR_OFF(info_badge.icon_name)},
-	  [FLUX_CONTROL_INFO_BAR]          = {STR_OFF(info_bar.label), STR_OFF(info_bar.text_content)},
+	  [FLUX_CONTROL_INFO_BAR]
+	  = {STR_OFF(info_bar.label), STR_OFF(info_bar.text_content), STR_OFF(info_bar.action_text)},
 	  [FLUX_CONTROL_COMBO_BOX]         = {STR_OFF(combo.text_content), STR_OFF(combo.placeholder)},
 	  [FLUX_CONTROL_LOOPING_ITEM]      = {STR_OFF(loop_item.label)},
 	  [FLUX_CONTROL_TAB_VIEW_ITEM]     = {STR_OFF(tab.label), STR_OFF(tab.icon_name)},
-	  [FLUX_CONTROL_NAV_VIEW_ITEM]     = {STR_OFF(nav.label), STR_OFF(nav.icon_name)},
+	  [FLUX_CONTROL_NAV_VIEW_ITEM]     = {STR_OFF(nav.label), STR_OFF(nav.icon_name), STR_OFF(nav.badge_icon)},
 	  [FLUX_CONTROL_MENU_BAR_ITEM]     = {STR_OFF(menu.label)},
 	  [FLUX_CONTROL_SELECTOR_BAR_ITEM] = {STR_OFF(selector.text)},
 	  [FLUX_CONTROL_BREADCRUMB_ITEM]   = {STR_OFF(breadcrumb.label)},
-	  [FLUX_CONTROL_RATING]            = {STR_OFF(rating.caption)},
+	  [FLUX_CONTROL_RATING]            = {STR_OFF(rating.caption), IMG_OFF(rating.image [0]), IMG_OFF(rating.image [1]), IMG_OFF(rating.image [2]), IMG_OFF(rating.image [3]), IMG_OFF(rating.image [4]), IMG_OFF(rating.image [5])},
 	  [FLUX_CONTROL_TREE_ITEM]         = {STR_OFF(tree_item.label)},
-	  [FLUX_CONTROL_TITLE_BAR] = {STR_OFF(title_bar.title), STR_OFF(title_bar.subtitle), STR_OFF(title_bar.icon_glyph)},
+	  [FLUX_CONTROL_TITLE_BAR]
+	  = {STR_OFF(title_bar.title), STR_OFF(title_bar.subtitle), STR_OFF(title_bar.icon_glyph), IMG_OFF(title_bar.icon_image)},
 	  [FLUX_CONTROL_PERSON_PICTURE]
-	  = {STR_OFF(person.initials), STR_OFF(person.image_path), STR_OFF(person.badge_glyph), STR_OFF(person.badge_image_path)},
+	  = {STR_OFF(person.initials), IMG_OFF(person.image_path), STR_OFF(person.badge_glyph), IMG_OFF(person.badge_image_path)},
 	  [FLUX_CONTROL_COLITEM]      = {STR_OFF(col_item.label)},
 	  [FLUX_CONTROL_COLHEADER]    = {STR_OFF(col_header.item.label)},
 	  [FLUX_CONTROL_APPBARBUTTON] = {STR_OFF(app_bar.label), STR_OFF(app_bar.icon)},
@@ -710,14 +802,18 @@ static uint64_t snap_hash_strings_at(uint64_t h, FluxRenderSnap const *snap) {
 	  [FLUX_CONTROL_COMBO_ITEM]   = {STR_OFF(combo_item.label)},
 	  [FLUX_CONTROL_SUGGEST_ITEM] = {STR_OFF(suggest_item.label)},
 	};
+#undef IMG_OFF
 #undef STR_OFF
 	if (( unsigned ) snap->type >= XTK_CTRL_TYPE_COUNT) return h;
-	for (int i = 0; i < 4; i++) {
+	for (int i = 0; i < 7; i++) {
 		uint16_t off1 = kStrOff [snap->type][i];
 		if (!off1) break;
 		char const *s = NULL;
-		memcpy(&s, ( char const * ) snap + (off1 - 1u), sizeof(s));
+		memcpy(&s, ( char const * ) snap + ((off1 & ~SNAP_IMAGE_STR) - 1u), sizeof(s));
 		h = snap_hash_str(h, s);
+		if (!(off1 & SNAP_IMAGE_STR)) continue;
+		uint64_t stamp = flux_image_stamp(s);
+		h              = snap_fnv(h, &stamp, sizeof(stamp));
 	}
 	return h;
 }
@@ -762,5 +858,7 @@ uint64_t flux_snap_hash(
 		hash             = snap_fnv(hash, &rc->theme, sizeof(rc->theme));
 	}
 	hash = snap_hash_str(hash, snap->locale);
+	hash = snap_hash_str(hash, snap->field.header);
+	hash = snap_hash_str(hash, snap->field.desc);
 	return snap_hash_strings_at(hash, snap);
 }

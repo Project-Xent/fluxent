@@ -17,6 +17,7 @@ typedef enum FluxDialogSurface
 	FLUX_DIALOG_SURFACE_NONE,
 	FLUX_DIALOG_SURFACE_SMOKE,
 	FLUX_DIALOG_SURFACE_CARD,
+	FLUX_DIALOG_SURFACE_LIGHT_DISMISS,
 } FluxDialogSurface;
 
 typedef struct FluxNodeVisuals {
@@ -52,6 +53,7 @@ typedef struct FluxNodeBehavior {
 	bool        (*on_tab)(void *ctx, bool shift, bool entering);
 	void       *on_tab_ctx;
 	XentNodeId  (*tab_entry)(void *ctx, XentNodeId group);
+	XentNodeId  (*tab_within)(void *ctx, XentNodeId from, XentNodeId to);
 	void       *tab_entry_ctx;
 	bool        (*on_key)(void *ctx, FluxKey key, bool down);
 	void       *on_key_ctx;
@@ -121,8 +123,10 @@ typedef struct FluxNodeRec {
 	float                      hover_local_y;
 
 	char const                *tooltip_text;
+	void                      *tooltip_ctrl;
 	uint8_t                    nav_slot;
 	uint8_t                    drop_operation;
+	uint8_t                    click_mode;
 	char const                *drag_text;
 	char const                *drag_files;
 
@@ -146,6 +150,7 @@ typedef struct FluxNodeRec {
 	bool                       render_clip_subtree;
 	float                      clip_top;
 	bool                       clips_children;
+	float                      clip_radius;
 
 	XentDl const              *display_list;
 	bool                       display_list_owned;
@@ -160,6 +165,7 @@ typedef struct FluxNodeRec {
 	float                      prev_scroll_y;
 	bool                       has_prev_render;
 	FluxPrevRender             prev_render;
+	struct FluxField          *field;
 } FluxNodeRec;
 
 struct FluxStore;
@@ -175,6 +181,9 @@ XentNodeId               flux_store_lifted(FluxStore const *store, uint32_t i);
 void                     flux_store_trackframe(FluxStore *store, XentNodeId node, FluxControlType type);
 uint32_t                 flux_store_nframe(FluxStore const *store);
 XentNodeId               flux_store_frame(FluxStore const *store, uint32_t i);
+void                     flux_store_trackfield(FluxStore *store, XentNodeId node, bool on);
+uint32_t                 flux_store_nfield(FluxStore const *store);
+XentNodeId               flux_store_field(FluxStore const *store, uint32_t i);
 
 struct FluxMotionSystem;
 void                     flux_store_setmotion(FluxStore *store, struct FluxMotionSystem *motion);

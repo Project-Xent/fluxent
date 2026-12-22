@@ -4,6 +4,7 @@
 #include "runtime/flux_str.h"
 #include "a11y/flux_uia_app.h"
 #include "motion/flux_motion_internal.h"
+#include "controls/flux_field.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -13,9 +14,9 @@
 #define FLUX_NS_DELETED  2
 
 typedef struct FluxNodeSlot {
-	uint8_t     tag;
-	XentNodeId  key;
-	FluxNodeRec data;
+	uint8_t      tag;
+	XentNodeId   key;
+	FluxNodeRec *rec;
 } FluxNodeSlot;
 
 struct FluxStore {
@@ -35,6 +36,9 @@ struct FluxStore {
 	XentNodeId              *frame_nodes;
 	uint32_t                 nframe;
 	uint32_t                 frame_cap;
+	XentNodeId              *field_nodes;
+	uint32_t                 nfield;
+	uint32_t                 field_cap;
 	FluxUiaNote             *notes;
 	uint32_t                 nnotes;
 	uint32_t                 notes_cap;
@@ -71,9 +75,7 @@ static void ns_insert_rehashed_slot(FluxNodeSlot *slots, uint32_t cap, FluxNodeS
 	uint32_t step = 0;
 	while (slots [idx].tag != FLUX_NS_EMPTY) ns_probe_next(&idx, &step, cap);
 
-	slots [idx].tag  = FLUX_NS_OCCUPIED;
-	slots [idx].key  = src->key;
-	slots [idx].data = src->data;
+	slots [idx] = *src;
 }
 
 static bool ns_rehash(FluxStore *store, uint32_t new_cap) {
@@ -127,6 +129,8 @@ static void node_data_destroy_component(FluxNodeRec *d) {
 		flux_motion_statefree(d->motion);
 		d->motion = NULL;
 	}
+	flux_field_free(d->field);
+	d->field = NULL;
 
 	if (!d->component_data) return;
 
@@ -135,6 +139,11 @@ static void node_data_destroy_component(FluxNodeRec *d) {
 	d->component_data         = NULL;
 	d->destroy_component_data = NULL;
 	d->component_type         = FLUX_CONTROL_CONTAINER;
+}
+
+static void node_rec_free(FluxNodeRec *rec) {
+	node_data_destroy_component(rec);
+	free(rec);
 }
 
 static FluxNodeSlot *ns_find(FluxStore *store, XentNodeId id) {
@@ -180,12 +189,13 @@ static FluxNodeSlot *ns_find_insert_slot(FluxStore *store, XentNodeId id, bool *
 }
 
 static FluxNodeRec *ns_occupy_slot(FluxStore *store, FluxNodeSlot *slot, XentNodeId id, bool was_tombstone) {
-	slot->tag = FLUX_NS_OCCUPIED;
-	slot->key = id;
-	node_data_init(&slot->data, id);
+	FluxNodeRec *rec = ( FluxNodeRec * ) malloc(sizeof(*rec));
+	if (!rec) return NULL;
+	node_data_init(rec, id);
+	*slot = (FluxNodeSlot) {.tag = FLUX_NS_OCCUPIED, .key = id, .rec = rec};
 	store->count++;
 	if (was_tombstone) store->tombstones--;
-	return &slot->data;
+	return rec;
 }
 
 FluxStore *flux_store_create(uint32_t initial_capacity) {
@@ -212,10 +222,11 @@ void flux_store_destroy(FluxStore *store) {
 	}
 	if (store->ctx && store->observer != XENT_NODE_OBSERVER_INVALID) xent_node_delobs(store->ctx, store->observer);
 	for (uint32_t i = 0; i < store->capacity; i++)
-		if (store->slots [i].tag == FLUX_NS_OCCUPIED) node_data_destroy_component(&store->slots [i].data);
+		if (store->slots [i].tag == FLUX_NS_OCCUPIED) node_rec_free(store->slots [i].rec);
 	free(store->slots);
 	free(store->lifted);
 	free(store->frame_nodes);
+	free(store->field_nodes);
 	flux_store_clearnotes(store);
 	free(store->notes);
 	free(store->uia_dirty);
@@ -225,7 +236,7 @@ void flux_store_destroy(FluxStore *store) {
 FluxNodeRec *flux_store_find(FluxStore *store, XentNodeId id) {
 	if (!store || id == XENT_NODE_INVALID) return NULL;
 	FluxNodeSlot *s = ns_find(store, id);
-	return s ? &s->data : NULL;
+	return s ? s->rec : NULL;
 }
 
 FluxNodeRec *flux_store_ensure(FluxStore *store, XentNodeId id) {
@@ -233,7 +244,7 @@ FluxNodeRec *flux_store_ensure(FluxStore *store, XentNodeId id) {
 	if (!store->ctx || !xent_node_valid(store->ctx, id)) return NULL;
 
 	FluxNodeSlot *existing = ns_find(store, id);
-	if (existing) return &existing->data;
+	if (existing) return existing->rec;
 	if (!ns_prepare_insert(store)) return NULL;
 
 	bool          was_tombstone = false;
@@ -273,8 +284,9 @@ void flux_store_del(FluxStore *store, XentNodeId id) {
 	if (!s) return;
 	flux_node_lift(store, id, false);
 	( void ) id_list_set(&store->frame_nodes, &store->nframe, &store->frame_cap, id, false);
-	node_data_destroy_component(&s->data);
-	s->tag = FLUX_NS_DELETED;
+	( void ) id_list_set(&store->field_nodes, &store->nfield, &store->field_cap, id, false);
+	node_rec_free(s->rec);
+	*s = (FluxNodeSlot) {.tag = FLUX_NS_DELETED};
 	store->count--;
 	store->tombstones++;
 }
@@ -303,7 +315,18 @@ void flux_store_trackframe(FluxStore *store, XentNodeId node, FluxControlType ty
 	( void ) id_list_set(&store->frame_nodes, &store->nframe, &store->frame_cap, node, has_frame);
 }
 
-uint32_t   flux_store_nframe(FluxStore const *store) { return store ? store->nframe : 0u; }
+uint32_t flux_store_nframe(FluxStore const *store) { return store ? store->nframe : 0u; }
+
+void     flux_store_trackfield(FluxStore *store, XentNodeId node, bool on) {
+	if (store && node != XENT_NODE_INVALID)
+		( void ) id_list_set(&store->field_nodes, &store->nfield, &store->field_cap, node, on);
+}
+
+uint32_t   flux_store_nfield(FluxStore const *store) { return store ? store->nfield : 0u; }
+
+XentNodeId flux_store_field(FluxStore const *store, uint32_t i) {
+	return store && i < store->nfield ? store->field_nodes [i] : XENT_NODE_INVALID;
+}
 
 XentNodeId flux_store_frame(FluxStore const *store, uint32_t i) {
 	return store && i < store->nframe ? store->frame_nodes [i] : XENT_NODE_INVALID;

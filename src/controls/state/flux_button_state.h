@@ -40,6 +40,7 @@ typedef struct FluxRepeatButtonState {
 	FluxButtonStyle style;
 	uint32_t        repeat_delay_ms;
 	uint32_t        repeat_interval_ms;
+	bool            text_control_button;
 	void            (*on_click)(void *ctx);
 	void           *on_click_ctx;
 } FluxRepeatButtonState;

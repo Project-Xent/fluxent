@@ -5,6 +5,7 @@
 #include "render/flux_fluent.h"
 #include "store/flux_node_rec.h"
 #include "render/flux_icon.h"
+#include "render/flux_image.h"
 #include "runtime/flux_str.h"
 #include "controls/factory/flux_init_nav.h"
 #include "fluxent/flux_host.h"
@@ -39,6 +40,8 @@ static void titlebar_measure_title(FluxTitleBarState *d) {
 	d->title_w    = titlebar_text_width(d, d->title);
 	d->subtitle_w = titlebar_text_width(d, d->subtitle);
 }
+
+static bool titlebar_has_icon(FluxTitleBarState const *d) { return d->icon_glyph [0] != '\0' || d->icon_image; }
 
 static void titlebar_set_icon(FluxTitleBarState *d, char const *name) {
 	d->icon_glyph [0] = '\0';
@@ -104,8 +107,7 @@ static int  titlebar_hit(FluxTitleBarState const *d, float x, float y) {
 	XentRect r = {0};
 	xent_layout_rect(d->ctx, d->node, &r);
 	FluxRect           b = {0.0f, 0.0f, r.w, r.h};
-	FluxTitleBarLayout l
-	  = flux_titlebar_layout(&b, d->show_back, d->show_pane_toggle, d->icon_glyph [0] != '\0', &d->frame);
+	FluxTitleBarLayout l = flux_titlebar_layout(&b, d->show_back, d->show_pane_toggle, titlebar_has_icon(d), &d->frame);
 	if (l.has_back && !d->back_disabled && tb_in(&l.back, x, y)) return FLUX_TB_REGION_BACK;
 	if (l.has_toggle && tb_in(&l.toggle, x, y)) return FLUX_TB_REGION_PANE;
 	if (!l.has_caption) return FLUX_TB_REGION_NONE;
@@ -211,6 +213,7 @@ static void titlebar_destroy(void *component_data) {
 	if (!d) return;
 	flux_str_free(d->title);
 	flux_str_free(d->subtitle);
+	flux_str_free(d->icon_image);
 	free(d);
 }
 
@@ -329,7 +332,7 @@ static bool titlebar_layout_slots(FluxTitleBarState *d, XentNodeId const slots [
 	d->frame.left_header_width  = left.w;
 	d->frame.right_header_width = right.w;
 	FluxTitleBarLayout layout
-	  = flux_titlebar_layout(&bounds, d->show_back, d->show_pane_toggle, d->icon_glyph [0] != '\0', &d->frame);
+	  = flux_titlebar_layout(&bounds, d->show_back, d->show_pane_toggle, titlebar_has_icon(d), &d->frame);
 	float text_w          = titlebar_text_extent(d);
 	float free_w          = fmaxf(0.0f, layout.right_header_x - layout.title_x);
 	d->frame.compact_text = slots [1] && center.w + text_w >= free_w;
@@ -378,7 +381,7 @@ static void titlebar_sync_hit_regions(FluxTitleBarState *d, XentRect const *r, b
 	FluxRect           bounds = {r->x, r->y, r->w, r->h};
 	FluxRect           local  = {0.0f, 0.0f, r->w, r->h};
 	FluxTitleBarLayout l
-	  = flux_titlebar_layout(&local, d->show_back, d->show_pane_toggle, d->icon_glyph [0] != '\0', &d->frame);
+	  = flux_titlebar_layout(&local, d->show_back, d->show_pane_toggle, titlebar_has_icon(d), &d->frame);
 
 	FluxRect pass [FLUX_WINDOW_MAX_TITLE_BAR_PASS];
 	int      n = titlebar_add_slot_regions(d, r, rtl, pass);
@@ -407,10 +410,8 @@ void flux_titlebar_sync(XentCtx *ctx, XentNodeId node, struct FluxNodeRec *nd) {
 void flux_titlebar_settitle(FluxStore *store, XentNodeId id, char const *title, char const *subtitle) {
 	FluxTitleBarState *d = titlebar_data(store, id);
 	if (!d) return;
-	flux_str_free(d->title);
-	flux_str_free(d->subtitle);
-	d->title    = title ? flux_str_dup(title) : NULL;
-	d->subtitle = subtitle ? flux_str_dup(subtitle) : NULL;
+	flux_str_replace(&d->title, title);
+	flux_str_replace(&d->subtitle, subtitle);
 	titlebar_measure_title(d);
 }
 
@@ -432,6 +433,13 @@ void flux_titlebar_settoggle(FluxStore *store, XentNodeId id, bool show) {
 void flux_titlebar_seticon(FluxStore *store, XentNodeId id, char const *icon) {
 	FluxTitleBarState *d = titlebar_data(store, id);
 	if (d) titlebar_set_icon(d, icon);
+}
+
+void flux_titlebar_seticonimage(FluxStore *store, XentNodeId id, char const *path) {
+	FluxTitleBarState *d = titlebar_data(store, id);
+	if (!d) return;
+	flux_str_replace(&d->icon_image, path && path [0] ? path : NULL);
+	if (d->icon_image) flux_image_get(d->icon_image);
 }
 
 void flux_titlebar_setwindowintegration(FluxStore *store, XentNodeId id, bool integrate) {
@@ -497,19 +505,18 @@ bool flux_titlebar_uiarect(FluxStore *store, XentNodeId node, int sub, XentRect 
 	int                part = tb_uia_part(store, node, sub, &d);
 	if (part == FLUX_TB_REGION_NONE) return false;
 	FluxRect           b = {0.0f, 0.0f, rect->w, rect->h};
-	FluxTitleBarLayout l
-	  = flux_titlebar_layout(&b, d->show_back, d->show_pane_toggle, d->icon_glyph [0] != '\0', &d->frame);
-	bool     subtitle = part == TB_UIA_SUBTITLE;
-	FluxRect p        = part == FLUX_TB_REGION_BACK ? l.back
-	                  : part == FLUX_TB_REGION_PANE ? l.toggle
-	                  : part == FLUX_TB_REGION_MIN  ? l.min
-	                  : part == FLUX_TB_REGION_MAX  ? l.max
-	                  : part == FLUX_TB_REGION_CLOSE
-	                    ? l.close
-	                    : flux_titlebar_textrect(
-							&l, rect->h, d->title_w, subtitle ? d->subtitle_w : d->title_w, d->title && d->title [0], subtitle
-						  );
-	*rect             = (XentRect) {rect->x + p.x, rect->y + p.y, p.w, p.h};
+	FluxTitleBarLayout l = flux_titlebar_layout(&b, d->show_back, d->show_pane_toggle, titlebar_has_icon(d), &d->frame);
+	bool               subtitle = part == TB_UIA_SUBTITLE;
+	FluxRect           p        = part == FLUX_TB_REGION_BACK ? l.back
+	                            : part == FLUX_TB_REGION_PANE ? l.toggle
+	                            : part == FLUX_TB_REGION_MIN  ? l.min
+	                            : part == FLUX_TB_REGION_MAX  ? l.max
+	                            : part == FLUX_TB_REGION_CLOSE
+	                              ? l.close
+	                              : flux_titlebar_textrect(
+									  &l, rect->h, d->title_w, subtitle ? d->subtitle_w : d->title_w, d->title && d->title [0], subtitle
+									);
+	*rect                       = (XentRect) {rect->x + p.x, rect->y + p.y, p.w, p.h};
 	return true;
 }
 

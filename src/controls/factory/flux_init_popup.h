@@ -97,12 +97,17 @@ void       flux_dialog_retarget(XentCtx *ctx, FluxStore *store, XentNodeId dst);
 
 void       flux_dialog_synchost(FluxStore *store, XentNodeId dialog, bool open);
 void       flux_dialog_setdefaultbutton(FluxStore *store, XentNodeId dialog, XtkDialogButton button);
+void       flux_dialog_setbuttonenabled(FluxStore *store, XentNodeId dialog, int slot, bool enabled);
+void       flux_dialog_setfullsize(FluxStore *store, XentNodeId dialog, bool full_size);
+void       flux_dialog_setclosable(FluxStore *store, XentNodeId dialog, bool closable);
+void       flux_dialog_setdeferclose(FluxStore *store, XentNodeId dialog, bool defer);
 void       flux_dialog_configure(
   FluxStore *store, XentNodeId dialog, char const *title, char const *primary, char const *secondary, char const *close,
   float width, float content_height
 );
 
 XentNodeId flux_dialogbody_node(FluxStore *store, XentNodeId dialog);
+uint32_t   flux_dialog_frame(XentCtx *ctx, FluxStore *store, XentNodeId node, FluxNodeRec *nd);
 
 typedef struct FluxInfoBarDesc {
 	XentCtx            *ctx;
@@ -111,13 +116,18 @@ typedef struct FluxInfoBarDesc {
 	FluxInfoBarSeverity severity;
 	char const         *title;
 	char const         *message;
+	bool                is_open;
 	bool                is_closable;
+	bool                icon_visible;
 	void                (*on_close)(void *);
 	void               *userdata;
 } FluxInfoBarDesc;
 
 XentNodeId flux_infobar_init(FluxInfoBarDesc const *info);
 void       flux_infobar_frame(FluxStore *store, XentNodeId node);
+void       flux_infobar_seticon(FluxStore *store, XentNodeId id, char const *icon);
+void       flux_infobar_seticonvisible(FluxStore *store, XentNodeId id, bool visible);
+void       flux_infobar_setaction(FluxStore *store, XentNodeId id, char const *action_text);
 
 typedef struct FluxTeachingTipDesc {
 	XentCtx                 *ctx;
@@ -152,6 +162,14 @@ void       flux_teachtip_show(FluxStore *store, XentNodeId tip);
 void       flux_teachtip_hide(FluxStore *store, XentNodeId tip);
 
 void       flux_teachtip_settarget(FluxStore *store, XentNodeId tip, XentNodeId target);
+void       flux_teachtip_settargetid(FluxStore *store, XentNodeId tip, char const *target_id);
+void       flux_teachtip_setconstrain(FluxStore *store, XentNodeId tip, bool constrain);
+void       flux_teachtip_setheroplacement(FluxStore *store, XentNodeId tip, uint32_t placement);
+XentNodeId flux_teachtip_contentnode(FluxStore *store, XentNodeId tip);
+XentNodeId flux_teachtip_slot(FluxStore *store, XentNodeId tip, uint32_t slot);
+void       flux_teachtip_refresh(FluxStore *store, XentNodeId tip);
+uint32_t   flux_teachtip_frame(XentCtx *ctx, FluxStore *store, XentNodeId node, struct FluxNodeRec *nd);
+void       flux_teachtip_slotchanged(FluxStore *store, XentNodeId node);
 
 void       flux_teachtip_setplacement(FluxStore *store, XentNodeId tip, FluxTeachingTipPlacement placement);
 

@@ -24,7 +24,8 @@ typedef struct FluxBackendCtx {
 XtkRtCfg flux_xtk_runtimeconfig(FluxBackendCtx *bctx);
 
 void     flux_input_routeactivation(XtkHost *host, FluxStore *store, XentNodeId node, XtkEventCause cause);
-void flux_input_routeevent(XtkHost *host, XentNodeId node, XtkEventId id, XtkEventPayload payload, XtkEventCause cause);
+uint32_t
+flux_input_routeevent(XtkHost *host, XentNodeId node, XtkEventId id, XtkEventPayload payload, XtkEventCause cause);
 void flux_input_routeinvoke(XtkHost *host, XentNodeId node, XtkEventCause cause);
 
 #endif

@@ -1,5 +1,4 @@
 #include "fluxent/flux_tooltip.h"
-#include "store/flux_node_rec.h"
 #include "fluxent/flux_gfx.h"
 #include "graphics/flux_graphics_compose.h"
 #include "controls/draw/flux_control_record_internal.h"
@@ -13,8 +12,15 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <stddef.h>
 
-#define TOOLTIP_RESHOW_WINDOW_MS 500
+#define TOOLTIP_RESHOW_WINDOW_MS 200
+#define TOOLTIP_SAFE_ZONE_MS     1000
+#define TOOLTIP_HOVER_MS         400u
+#define TOOLTIP_KEYBOARD_GAP     12.0f
+#define TOOLTIP_MOUSE_GAP        20.0f
+#define TOOLTIP_CURSOR_DROP      11.0f
+#define TOOLTIP_EDGE             2.0f
 
 struct FluxTooltip {
 	FluxPopup             *popup;
@@ -24,32 +30,32 @@ struct FluxTooltip {
 	bool                   is_dark;
 	ID2D1SolidColorBrush  *brush;
 	uint32_t               brush_gen;
-	XentNodeId             hovered_node;
+	FluxTooltipRequest     request;
 	char const            *tooltip_text;
-	FluxRect               anchor_screen;
+	FluxRect               shown;
+	POINT                  opened_at;
 	UINT_PTR               timer_id;
+	UINT_PTR               safe_timer_id;
 	bool                   is_visible;
 	ULONGLONG              last_dismiss_tick;
 	FluxUiaTip            *uia;
 };
 
-static void          tooltip_show(FluxTooltip *tt);
-static void          tooltip_hide(FluxTooltip *tt);
-static void          tooltip_start_timer(FluxTooltip *tt, UINT delay_ms);
-static void          tooltip_kill_timer(FluxTooltip *tt);
-static void CALLBACK tooltip_timer_proc(HWND hwnd, UINT msg, UINT_PTR id, DWORD elapsed);
-static void          tooltip_paint(void *ctx, FluxPopup *popup);
+static void  tooltip_show(FluxTooltip *tt);
+static void  tooltip_hide(FluxTooltip *tt);
+static void  tooltip_paint(void *ctx, FluxPopup *popup);
+static void  tooltip_popup_gone(void *ctx);
 
-FluxTooltip         *flux_tooltip_create(FluxWindow *owner) {
+FluxTooltip *flux_tooltip_create(FluxWindow *owner) {
 	if (!owner) return NULL;
 
 	FluxTooltip *tt = ( FluxTooltip * ) calloc(1, sizeof(*tt));
 	if (!tt) return NULL;
 
-	tt->owner        = owner;
-	tt->hovered_node = XENT_NODE_INVALID;
+	tt->owner         = owner;
+	tt->request.owner = XENT_NODE_INVALID;
 
-	tt->popup        = flux_popup_create(owner);
+	tt->popup         = flux_popup_create(owner);
 	if (!tt->popup) {
 		free(tt);
 		return NULL;
@@ -57,6 +63,7 @@ FluxTooltip         *flux_tooltip_create(FluxWindow *owner) {
 
 	flux_popup_setdismissoutside(tt->popup, false);
 	flux_popup_onpaint(tt->popup, tooltip_paint, tt);
+	flux_popup_ondismiss(tt->popup, tooltip_popup_gone, tt);
 	flux_popup_setanim(tt->popup, FLUX_POPUP_ANIM_TOOLTIP);
 	tt->uia = flux_uiatip_create();
 	if (tt->uia) flux_popup_onobject(tt->popup, flux_uiatip_object, tt->uia);
@@ -64,10 +71,19 @@ FluxTooltip         *flux_tooltip_create(FluxWindow *owner) {
 	return tt;
 }
 
+static void tooltip_kill_timer(FluxTooltip *tt, UINT_PTR *timer) {
+	if (!*timer) return;
+	HWND hwnd = flux_window_hwnd(tt->owner);
+	if (hwnd) KillTimer(hwnd, *timer);
+	*timer = 0;
+}
+
 void flux_tooltip_destroy(FluxTooltip *tt) {
 	if (!tt) return;
 
-	tooltip_kill_timer(tt);
+	tooltip_kill_timer(tt, &tt->timer_id);
+	tooltip_kill_timer(tt, &tt->safe_timer_id);
+	if (tt->popup) flux_popup_ondismiss(tt->popup, NULL, NULL);
 
 	if (tt->brush) {
 		ID2D1SolidColorBrush_Release(tt->brush);
@@ -90,69 +106,126 @@ void flux_tooltip_settheme(FluxTooltip *tt, FluxThemeColors const *theme, bool i
 	tt->is_dark = is_dark;
 }
 
-static void tooltip_clear_hover(FluxTooltip *tt) {
-	tooltip_kill_timer(tt);
-	if (tt->is_visible) tooltip_hide(tt);
-	tt->hovered_node = XENT_NODE_INVALID;
-	flux_str_replace(&tt->tooltip_text, NULL);
-}
-
-static bool tooltip_should_reshow(FluxTooltip const *tt, ULONGLONG now_ms) {
-	return tt->is_visible
-	    || (tt->last_dismiss_tick != 0 && (now_ms - tt->last_dismiss_tick) < TOOLTIP_RESHOW_WINDOW_MS);
-}
-
-static void tooltip_schedule_show(FluxTooltip *tt, bool quick) {
-	if (tt->is_visible) {
-		tooltip_hide(tt);
-		tooltip_show(tt);
-		return;
-	}
-
-	tooltip_kill_timer(tt);
-	if (quick) tooltip_show(tt);
-	else tooltip_start_timer(tt, FLUX_TOOLTIP_DELAY_MS);
-}
-
 static bool tooltip_str_eq(char const *a, char const *b) {
 	if (a == b) return true;
 	if (!a || !b) return false;
 	return strcmp(a, b) == 0;
 }
 
-static char const *tooltip_text_at(FluxNodeRec const *nd) {
-	if (!nd) return NULL;
-	if (nd->behavior.tooltip_at)
-		return nd->behavior.tooltip_at(nd->behavior.tooltip_at_ctx, nd->hover_local_x, nd->hover_local_y);
-	return nd->tooltip_text && nd->tooltip_text [0] ? nd->tooltip_text : NULL;
+static float tooltip_cross(POINT o, POINT a, POINT b) {
+	return ( float ) (a.x - o.x) * ( float ) (b.y - o.y) - ( float ) (a.y - o.y) * ( float ) (b.x - o.x);
 }
 
-void flux_tooltip_hover(FluxTooltip *tt, XentNodeId hovered, FluxNodeRec const *nd, FluxRect const *screen_bounds) {
-	if (!tt) return;
-
-	char const *new_text = tooltip_text_at(nd);
-
-	if (hovered == tt->hovered_node && hovered != XENT_NODE_INVALID && tooltip_str_eq(new_text, tt->tooltip_text)) {
-		if (screen_bounds && !tt->is_visible) tt->anchor_screen = *screen_bounds;
-		return;
-	}
-
-	if (hovered == XENT_NODE_INVALID || !new_text) {
-		tooltip_clear_hover(tt);
-		return;
-	}
-
-	tt->hovered_node = hovered;
-	flux_str_replace(&tt->tooltip_text, new_text);
-	if (screen_bounds) tt->anchor_screen = *screen_bounds;
-
-	ULONGLONG now_ms = GetTickCount64();
-	tooltip_schedule_show(tt, tooltip_should_reshow(tt, now_ms));
+static bool tooltip_in_triangle(POINT p, POINT a, POINT b, POINT c) {
+	float u = tooltip_cross(a, b, p), v = tooltip_cross(b, c, p), w = tooltip_cross(c, a, p);
+	if (tooltip_cross(a, b, c) == 0.0f) return false;
+	return (u >= 0.0f && v >= 0.0f && w >= 0.0f) || (u <= 0.0f && v <= 0.0f && w <= 0.0f);
 }
 
-void flux_tooltip_dismiss(FluxTooltip *tt) {
+static void tooltip_corners(FluxRect const *r, POINT out [4]) {
+	LONG l = ( LONG ) r->x, t = ( LONG ) r->y, right = ( LONG ) (r->x + r->w), bottom = ( LONG ) (r->y + r->h);
+	out [0] = (POINT) {l, t};
+	out [1] = (POINT) {l, bottom};
+	out [2] = (POINT) {right, bottom};
+	out [3] = (POINT) {right, t};
+}
+
+static bool tooltip_in_safe_zone(FluxTooltip const *tt, POINT p) {
+	POINT c [8];
+	tooltip_corners(&tt->request.owner_rect, c);
+	tooltip_corners(&tt->shown, c + 4);
+	for (int i = 0; i < 8; i++)
+		for (int j = i + 1; j < 8; j++)
+			for (int k = j + 1; k < 8; k++)
+				if (tooltip_in_triangle(p, c [i], c [j], c [k])) return true;
+	return false;
+}
+
+static UINT tooltip_delay(FluxTooltip const *tt) {
+	UINT hover = 0u;
+	if (!SystemParametersInfoW(SPI_GETMOUSEHOVERTIME, 0, &hover, 0)) hover = TOOLTIP_HOVER_MS;
+	bool again = tt->last_dismiss_tick != 0 && GetTickCount64() - tt->last_dismiss_tick < TOOLTIP_RESHOW_WINDOW_MS;
+	return again && !tt->request.keyboard ? hover * 3u / 2u : hover * 2u;
+}
+
+static void CALLBACK tooltip_timer_proc(HWND hwnd, UINT msg, UINT_PTR id, DWORD elapsed) {
+	( void ) hwnd;
+	( void ) msg;
+	( void ) elapsed;
+
+	FluxTooltip *tt = ( FluxTooltip * ) id;
+	if (!tt || tt->timer_id != id) return;
+	tooltip_kill_timer(tt, &tt->timer_id);
+	if (tt->tooltip_text && !tt->is_visible) tooltip_show(tt);
+}
+
+static void CALLBACK tooltip_safe_proc(HWND hwnd, UINT msg, UINT_PTR id, DWORD elapsed) {
+	( void ) hwnd;
+	( void ) msg;
+	( void ) elapsed;
+
+	FluxTooltip *tt = ( FluxTooltip * ) (id - offsetof(FluxTooltip, safe_timer_id));
+	if (tt->safe_timer_id == id) flux_tooltip_checkpointer(tt);
+}
+
+static bool tooltip_same_request(FluxTooltip const *tt, FluxTooltipRequest const *r) {
+	return r->owner == tt->request.owner
+	    && tooltip_str_eq(r->text, tt->tooltip_text)
+	    && r->placement == tt->request.placement
+	    && r->offset_x == tt->request.offset_x
+	    && r->offset_y == tt->request.offset_y;
+}
+
+void flux_tooltip_request(FluxTooltip *tt, FluxTooltipRequest const *request) {
+	if (!tt || !request || request->owner == XENT_NODE_INVALID || !request->text || !request->text [0]) return;
+	bool live = tt->is_visible || tt->timer_id;
+	if ((live || !request->keyboard) && tooltip_same_request(tt, request)) return;
+	if (tt->is_visible) tooltip_hide(tt);
+	tooltip_kill_timer(tt, &tt->timer_id);
+	tt->request      = *request;
+	tt->request.text = NULL;
+	flux_str_replace(&tt->tooltip_text, request->text);
+	HWND hwnd = flux_window_hwnd(tt->owner);
+	if (hwnd) tt->timer_id = SetTimer(hwnd, ( UINT_PTR ) tt, tooltip_delay(tt), tooltip_timer_proc);
+}
+
+static void tooltip_forget(FluxTooltip *tt) {
+	tooltip_kill_timer(tt, &tt->timer_id);
+	tt->request = (FluxTooltipRequest) {.owner = XENT_NODE_INVALID};
+	flux_str_replace(&tt->tooltip_text, NULL);
+}
+
+void flux_tooltip_leave(FluxTooltip *tt) {
+	if (!tt || tt->is_visible || (tt->timer_id && tt->request.keyboard)) return;
+	tooltip_forget(tt);
+}
+
+void flux_tooltip_checkpointer(FluxTooltip *tt) {
+	POINT p;
+	if (!tt || !tt->is_visible || !tt->safe_timer_id || !GetCursorPos(&p)) return;
+	if (p.x == tt->opened_at.x && p.y == tt->opened_at.y) return;
+	if (tooltip_in_safe_zone(tt, p)) return;
+	tooltip_hide(tt);
+	tooltip_forget(tt);
+}
+
+void flux_tooltip_trackowner(FluxTooltip *tt, FluxRect r) {
+	if (!tt || !tt->is_visible) return;
+	FluxRect const *was   = &tt->request.owner_rect;
+	bool            moved = fabsf(r.x - was->x) > 0.5f
+	                     || fabsf(r.y - was->y) > 0.5f
+	                     || fabsf(r.w - was->w) > 0.5f
+	                     || fabsf(r.h - was->h) > 0.5f;
+	if (!moved) return;
+	tooltip_hide(tt);
+	tooltip_forget(tt);
+}
+
+XentNodeId flux_tooltip_owner(FluxTooltip const *tt) { return tt ? tt->request.owner : XENT_NODE_INVALID; }
+
+void       flux_tooltip_dismiss(FluxTooltip *tt) {
 	if (!tt) return;
-	tooltip_kill_timer(tt);
+	tooltip_kill_timer(tt, &tt->timer_id);
 	if (tt->is_visible) tooltip_hide(tt);
 }
 
@@ -186,51 +259,128 @@ static void tooltip_opened(FluxTooltip *tt) {
 	tt->is_visible = true;
 	flux_uiatip_update(tt->uia, flux_popup_hwnd(tt->popup), tt->tooltip_text);
 	flux_uiatip_raise(tt->uia, true);
+	if (tt->request.event) tt->request.event(tt->request.event_ctx, tt->request.owner, true);
+}
+
+typedef struct TooltipBox {
+	float l, t, r, b;
+} TooltipBox;
+
+static bool tooltip_side_fits(TooltipBox const *dock, TooltipBox const *work, FluxSize size, FluxPlacement side) {
+	switch (side) {
+	case FLUX_PLACEMENT_LEFT  : return dock->l - work->l >= size.w;
+	case FLUX_PLACEMENT_RIGHT : return work->r - dock->r >= size.w;
+	case FLUX_PLACEMENT_TOP   : return dock->t - work->t >= size.h;
+	default                   : return work->b - dock->b >= size.h;
+	}
+}
+
+static FluxPlacement
+tooltip_choose_side(TooltipBox const *dock, TooltipBox const *work, FluxSize size, FluxPlacement want) {
+	FluxPlacement tries [4] = {want};
+	if (want == FLUX_PLACEMENT_LEFT || want == FLUX_PLACEMENT_RIGHT) {
+		tries [1] = want == FLUX_PLACEMENT_LEFT ? FLUX_PLACEMENT_RIGHT : FLUX_PLACEMENT_LEFT;
+		tries [2] = FLUX_PLACEMENT_TOP;
+		tries [3] = FLUX_PLACEMENT_BOTTOM;
+	}
+	else {
+		BOOL right_aligned = TRUE;
+		if (!SystemParametersInfoW(SPI_GETMENUDROPALIGNMENT, 0, &right_aligned, 0)) right_aligned = TRUE;
+		tries [1] = want == FLUX_PLACEMENT_TOP ? FLUX_PLACEMENT_BOTTOM : FLUX_PLACEMENT_TOP;
+		tries [2] = right_aligned ? FLUX_PLACEMENT_RIGHT : FLUX_PLACEMENT_LEFT;
+		tries [3] = right_aligned ? FLUX_PLACEMENT_LEFT : FLUX_PLACEMENT_RIGHT;
+	}
+	for (int i = 0; i < 4; i++)
+		if (tooltip_side_fits(dock, work, size, tries [i])) return tries [i];
+	return want;
+}
+
+static FluxPoint tooltip_place_side(TooltipBox const *dock, TooltipBox const *work, FluxSize size, FluxPlacement want) {
+	FluxPoint at = {(dock->l + dock->r - size.w) * 0.5f, (dock->t + dock->b - size.h) * 0.5f};
+	switch (tooltip_choose_side(dock, work, size, want)) {
+	case FLUX_PLACEMENT_LEFT  : at.x = dock->l - size.w; break;
+	case FLUX_PLACEMENT_RIGHT : at.x = dock->r; break;
+	case FLUX_PLACEMENT_TOP   : at.y = dock->t - size.h; break;
+	default                   : at.y = dock->b; break;
+	}
+	return at;
+}
+
+static FluxPoint
+tooltip_place_cursor(FluxTooltipRequest const *r, POINT cursor, TooltipBox const *work, FluxSize size, float scale) {
+	float     dx = r->offset_x * scale;
+	float     x  = ( float ) cursor.x;
+	FluxPoint at
+	  = {r->rtl ? x - dx - size.w : x + dx, ( float ) cursor.y + (TOOLTIP_CURSOR_DROP + r->offset_y) * scale};
+	if (at.y + size.h > work->b) at.y = work->b - size.h - TOOLTIP_EDGE * scale;
+	if (at.x + size.w > work->r) at.x = work->r - size.w - TOOLTIP_EDGE * scale;
+	return at;
+}
+
+static FluxPlacement tooltip_wanted_side(FluxTooltipRequest const *r) {
+	switch (r->placement) {
+	case FLUX_PLACEMENT_BOTTOM            :
+	case FLUX_PLACEMENT_BOTTOM_EDGE_LEFT  :
+	case FLUX_PLACEMENT_BOTTOM_EDGE_RIGHT : return FLUX_PLACEMENT_BOTTOM;
+	case FLUX_PLACEMENT_LEFT              :
+	case FLUX_PLACEMENT_LEFT_EDGE_TOP     :
+	case FLUX_PLACEMENT_LEFT_EDGE_BOTTOM  : return r->rtl ? FLUX_PLACEMENT_RIGHT : FLUX_PLACEMENT_LEFT;
+	case FLUX_PLACEMENT_RIGHT             :
+	case FLUX_PLACEMENT_RIGHT_EDGE_TOP    :
+	case FLUX_PLACEMENT_RIGHT_EDGE_BOTTOM : return r->rtl ? FLUX_PLACEMENT_LEFT : FLUX_PLACEMENT_RIGHT;
+	default                               : return FLUX_PLACEMENT_TOP;
+	}
+}
+
+static FluxPoint tooltip_position(FluxTooltip const *tt, POINT cursor, FluxSize size, float scale) {
+	FluxTooltipRequest const *r       = &tt->request;
+	FluxRect const           *box     = &r->target_rect;
+	POINT                     near_pt = r->keyboard ? (POINT) {( LONG ) box->x, ( LONG ) box->y} : cursor;
+	MONITORINFO               mi      = {.cbSize = sizeof(mi)};
+	GetMonitorInfoW(MonitorFromPoint(near_pt, MONITOR_DEFAULTTONEAREST), &mi);
+	TooltipBox work
+	  = {( float ) mi.rcWork.left, ( float ) mi.rcWork.top, ( float ) mi.rcWork.right, ( float ) mi.rcWork.bottom};
+	if (r->placement == FLUX_PLACEMENT_AUTO && !r->keyboard) return tooltip_place_cursor(r, cursor, &work, size, scale);
+
+	float      gap  = r->keyboard ? TOOLTIP_KEYBOARD_GAP : TOOLTIP_MOUSE_GAP;
+	float      gx   = (r->offset_x != 0.0f ? r->offset_x : gap) * scale;
+	float      gy   = (r->offset_y != 0.0f ? r->offset_y : gap) * scale;
+	TooltipBox dock = {( float ) cursor.x, ( float ) cursor.y, ( float ) cursor.x, ( float ) cursor.y};
+	if (r->keyboard) dock = (TooltipBox) {box->x, box->y, box->x + box->w, box->y + box->h};
+	dock = (TooltipBox) {dock.l - gx, dock.t - gy, dock.r + gx, dock.b + gy};
+	return tooltip_place_side(&dock, &work, size, tooltip_wanted_side(r));
 }
 
 static void tooltip_show(FluxTooltip *tt) {
-	if (!tt || !tt->tooltip_text || !tt->popup) return;
+	HWND hwnd = flux_window_hwnd(tt->owner);
+	if (!tt->tooltip_text || !tt->popup || !hwnd || !GetCursorPos(&tt->opened_at)) return;
+	if (tt->request.keyboard && GetActiveWindow() != hwnd) return;
 
-	FluxSize content_size = tooltip_measure_content(tt);
-	if (content_size.w < 1.0f || content_size.h < 1.0f) return;
+	FluxSize content = tooltip_measure_content(tt);
+	if (content.w < 1.0f || content.h < 1.0f) return;
 
-	flux_popup_setsize(tt->popup, content_size.w, content_size.h);
-	flux_popup_show(tt->popup, tt->anchor_screen, FLUX_PLACEMENT_BOTTOM);
+	float     scale = flux_window_dpi(tt->owner).dpi_x / FLUX_DPI_BASE;
+	FluxSize  size  = {content.w * scale, content.h * scale};
+	FluxPoint at    = tooltip_position(tt, tt->opened_at, size, scale);
+	flux_popup_setrtl(tt->popup, tt->request.rtl);
+	flux_popup_setsize(tt->popup, content.w, content.h);
+	flux_popup_show(tt->popup, (FluxRect) {at.x, at.y, 0.0f, 0.0f}, FLUX_PLACEMENT_BOTTOM);
+	tt->shown         = (FluxRect) {at.x, at.y, size.w, size.h};
+	tt->safe_timer_id = SetTimer(hwnd, ( UINT_PTR ) &tt->safe_timer_id, TOOLTIP_SAFE_ZONE_MS, tooltip_safe_proc);
 	tooltip_opened(tt);
 }
 
-static void tooltip_hide(FluxTooltip *tt) {
-	if (!tt) return;
-	flux_popup_dismiss(tt->popup);
-	if (tt->is_visible) flux_uiatip_raise(tt->uia, false);
+static void tooltip_popup_gone(void *ctx) {
+	FluxTooltip *tt = ( FluxTooltip * ) ctx;
+	if (!tt->is_visible) return;
 	tt->is_visible        = false;
 	tt->last_dismiss_tick = GetTickCount64();
+	tooltip_kill_timer(tt, &tt->safe_timer_id);
+	flux_uiatip_raise(tt->uia, false);
+	if (tt->request.event) tt->request.event(tt->request.event_ctx, tt->request.owner, false);
 }
 
-static void tooltip_start_timer(FluxTooltip *tt, UINT delay_ms) {
-	tooltip_kill_timer(tt);
-	HWND hwnd = flux_window_hwnd(tt->owner);
-	if (!hwnd) return;
-	tt->timer_id = SetTimer(hwnd, ( UINT_PTR ) tt, delay_ms, tooltip_timer_proc);
-}
-
-static void tooltip_kill_timer(FluxTooltip *tt) {
-	if (!tt->timer_id) return;
-	HWND hwnd = flux_window_hwnd(tt->owner);
-	if (hwnd) KillTimer(hwnd, tt->timer_id);
-	tt->timer_id = 0;
-}
-
-static void CALLBACK tooltip_timer_proc(HWND hwnd, UINT msg, UINT_PTR id, DWORD elapsed) {
-	( void ) hwnd;
-	( void ) msg;
-	( void ) elapsed;
-
-	FluxTooltip *tt = ( FluxTooltip * ) id;
-	if (!tt || tt->timer_id != id) return;
-	tooltip_kill_timer(tt);
-	if (tt->tooltip_text && !tt->is_visible) tooltip_show(tt);
-}
+static void tooltip_hide(FluxTooltip *tt) { flux_popup_dismiss(tt->popup); }
 
 static void tooltip_ensure_brush(FluxTooltip *tt, FluxGfx *gfx, ID2D1DeviceContext *d2d) {
 	uint32_t gen = flux_gfx_generation(gfx);
@@ -341,12 +491,11 @@ void flux_tooltip_setrtl(FluxTooltip *tt, bool rtl) {
 
 void flux_tooltip_showat(FluxTooltip *tt, char const *text, FluxRect anchor, FluxPlacement placement) {
 	if (!tt || !text || !tt->popup) return;
-	tooltip_kill_timer(tt);
+	tooltip_kill_timer(tt, &tt->timer_id);
 	bool open = tt->is_visible;
 	bool same = open && tooltip_str_eq(text, tt->tooltip_text);
 	flux_str_replace(&tt->tooltip_text, text);
-	tt->hovered_node  = XENT_NODE_INVALID;
-	tt->anchor_screen = anchor;
+	tt->request.owner = XENT_NODE_INVALID;
 	FluxSize size     = tooltip_measure_content(tt);
 	if (size.w < 1.0f || size.h < 1.0f) return;
 	flux_popup_setsize(tt->popup, size.w, size.h);

@@ -30,7 +30,9 @@ int  flux_date_now(void);
 int  flux_locale_firstday(void);
 
 void flux_locale_dateorder(int order [3]);
+void flux_locale_dateorder_cal(char const *calendar_id, int order [3]);
 void flux_locale_timeorder(int order [3]);
+void flux_locale_timeorder_clock(bool h12, int order [3]);
 
 bool flux_locale_isclock24(void);
 
@@ -39,6 +41,10 @@ void flux_locale_ampm(char *am, char *pm, size_t size);
 void flux_locale_formatdate(int date, wchar_t const *picture, char *out, size_t size);
 
 void flux_locale_formattemplate(int date, wchar_t const *tmpl, char *out, size_t size);
+bool flux_locale_formatcontext(int date, char const *tmpl_utf8, char const *calendar_utf8, char *out, size_t size);
+bool flux_locale_formatseries(
+  int const *dates, int count, char const *tmpl_utf8, char const *calendar_utf8, char (*out) [64]
+);
 
 void flux_locale_shortestday(int weekday, char *out, size_t size);
 

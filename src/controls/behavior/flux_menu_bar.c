@@ -27,26 +27,26 @@ static void menu_bar_repaint(FluxMenuBarState *d) {
 	if (h) InvalidateRect(h, NULL, FALSE);
 }
 
+static bool menu_bar_close(FluxMenuBarState *d) {
+	if (d->open_index < 0) return true;
+	FluxMenu *menu = d->items [d->open_index].flyout;
+	if (menu && flux_menu_visible(menu) && !flux_menu_dismiss(menu)) return false;
+	if (d->open_index >= 0) d->items [d->open_index].visual.open = false;
+	d->open_index = -1;
+	menu_bar_repaint(d);
+	return true;
+}
+
 static void menu_bar_open(FluxMenuBarItem *it, FluxMenuInputKind input) {
 	FluxMenuBarState *d = it->bar;
 	if (!it->flyout) return;
-	if (d->open_index == it->index) return;
-	if (d->open_index >= 0) d->items [d->open_index].visual.open = false;
-	if (d->open_index >= 0 && d->items [d->open_index].flyout) flux_menu_dismiss(d->items [d->open_index].flyout);
+	if (d->open_index == it->index || !menu_bar_close(d)) return;
 	d->open_index   = it->index;
 	it->visual.open = true;
 	FluxRect anchor = flux_binding_screenanchor(d->window, d->ctx, d->store, it->node);
 	flux_menu_setrtl(it->flyout, xent_resolved_dir(d->ctx, it->node) == XENT_DIRECTION_RTL);
 	flux_menu_bind(it->flyout, d->store, it->node);
-	flux_menu_showinput(it->flyout, anchor, FLUX_PLACEMENT_BOTTOM, input);
-	menu_bar_repaint(d);
-}
-
-static void menu_bar_close(FluxMenuBarState *d) {
-	if (d->open_index < 0) return;
-	d->items [d->open_index].visual.open = false;
-	if (d->items [d->open_index].flyout) flux_menu_dismiss(d->items [d->open_index].flyout);
-	d->open_index = -1;
+	flux_menu_showinput(it->flyout, anchor, FLUX_PLACEMENT_BOTTOM_EDGE_LEFT, input);
 	menu_bar_repaint(d);
 }
 
@@ -56,11 +56,9 @@ static void menu_bar_item_click(void *ctx) {
 	else menu_bar_open(it, FLUX_MENU_INPUT_MOUSE);
 }
 
-static void menu_bar_item_hover(void *ctx, float x, float y) {
-	( void ) x;
-	( void ) y;
+static void menu_bar_item_hover(void *ctx, bool hovered) {
 	FluxMenuBarItem *it = ( FluxMenuBarItem * ) ctx;
-	if (it->bar->open_index >= 0) menu_bar_open(it, FLUX_MENU_INPUT_MOUSE);
+	if (hovered && it->bar->open_index >= 0) menu_bar_open(it, FLUX_MENU_INPUT_MOUSE);
 }
 
 static bool menu_bar_item_key(void *ctx, FluxKey key, bool down) {
@@ -182,24 +180,28 @@ menu_bar_add(FluxMenuBarState *d, char const *title, FluxMenu *flyout, bool owns
 	float item_w     = ceilf(text_w) + 2.0f * FLUX_MENU_BAR_ITEM_PAD_H;
 	xent_setsize(d->ctx, item, (XentSize) {item_w, FLUX_MENU_BAR_ITEM_H});
 
-	FluxMenuBarItem *slot             = &d->items [d->count];
-	slot->bar                         = d;
-	slot->node                        = item;
-	slot->access_key_source           = source;
-	slot->visual.label                = flux_str_dup(title);
-	slot->flyout                      = flyout;
-	slot->index                       = d->count;
-	slot->owns_flyout                 = owns_flyout;
+	FluxMenuBarItem *slot              = &d->items [d->count];
+	slot->bar                          = d;
+	slot->node                         = item;
+	slot->access_key_source            = source;
+	slot->visual.label                 = flux_str_dup(title);
+	slot->flyout                       = flyout;
+	slot->index                        = d->count;
+	slot->owns_flyout                  = owns_flyout;
 
-	ind->component_data               = slot;
-	ind->behavior.on_click            = menu_bar_item_click;
-	ind->behavior.on_click_ctx        = slot;
-	ind->behavior.on_pointer_move     = menu_bar_item_hover;
-	ind->behavior.on_pointer_move_ctx = slot;
-	ind->behavior.on_key              = menu_bar_item_key;
-	ind->behavior.on_key_ctx          = slot;
+	ind->component_data                = slot;
+	ind->behavior.on_click             = menu_bar_item_click;
+	ind->behavior.on_click_ctx         = slot;
+	ind->behavior.on_hover_changed     = menu_bar_item_hover;
+	ind->behavior.on_hover_changed_ctx = slot;
+	ind->behavior.on_key               = menu_bar_item_key;
+	ind->behavior.on_key_ctx           = slot;
 
 	if (flyout) flux_menu_ondismiss(flyout, menu_bar_item_dismissed, slot);
+	if (flux_menu_visible(flyout)) {
+		slot->visual.open = true;
+		d->open_index     = slot->index;
+	}
 
 	xent_setfocusable(d->ctx, item, true);
 	xent_sem_setrole(d->ctx, item, XENT_SEM_ROLE_BUTTON);

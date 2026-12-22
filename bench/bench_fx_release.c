@@ -163,7 +163,7 @@ static bool warmup(Fixture *fixture) {
 	for (uint32_t i = 0; i < WARMUP_ITERATIONS; i++) {
 		if (!patch_one(fixture, i)) return false;
 		if (!xent_layout(flux_app_ctx(fixture->app), flux_app_root(fixture->app), 800.0f, 600.0f)) return false;
-		flux_engine_collect(fixture->engine, flux_app_ctx(fixture->app), flux_app_root(fixture->app));
+		flux_engine_collect(fixture->engine, flux_app_ctx(fixture->app), flux_app_root(fixture->app), true);
 	}
 	return true;
 }
@@ -177,7 +177,7 @@ static bool measure(Fixture *fixture, Measure *measure) {
 		if (!xent_layout(flux_app_ctx(fixture->app), flux_app_root(fixture->app), 800.0f, 600.0f)) return false;
 		XentProfStats profile  = xent_profile_get(flux_app_ctx(fixture->app));
 		measure->visits       += layout_visits(&profile);
-		flux_engine_collect(fixture->engine, flux_app_ctx(fixture->app), flux_app_root(fixture->app));
+		flux_engine_collect(fixture->engine, flux_app_ctx(fixture->app), flux_app_root(fixture->app), true);
 		measure->render += flux_engine_ncmd(fixture->engine);
 	}
 	measure->elapsed = clock_ns() - begin;

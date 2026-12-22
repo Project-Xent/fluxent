@@ -69,6 +69,7 @@ make_format_spec(FluxTextStyle const *s, DWRITE_WORD_WRAPPING wrap, FluxFormatCa
 	k->vert_align  = ( int ) s->vert_align;
 	k->wrapping    = wrap;
 	k->rtl         = s->rtl ? 1 : 0;
+	k->font_slant  = ( int ) s->slant;
 	uint64_t h     = fnv1a_bytes(fam, len + 1u);
 	h              = fnv1a_from(h, k->locale_inline, ll + 1u);
 	h              = fnv1a_from(h, &k->size_bits, sizeof(k->size_bits));
@@ -77,6 +78,7 @@ make_format_spec(FluxTextStyle const *s, DWRITE_WORD_WRAPPING wrap, FluxFormatCa
 	h              = fnv1a_from(h, &k->vert_align, sizeof(k->vert_align));
 	h              = fnv1a_from(h, &k->wrapping, sizeof(k->wrapping));
 	h              = fnv1a_from(h, &k->rtl, sizeof(k->rtl));
+	h              = fnv1a_from(h, &k->font_slant, sizeof(k->font_slant));
 	k->hash        = h;
 	*out_fam       = fam;
 }
@@ -85,7 +87,7 @@ static bool fmt_key_equal(FluxFormatCacheKey const *a, FluxFormatCacheKey const 
 	if (a->hash != b->hash || a->family_len != b->family_len || a->locale_len != b->locale_len) return false;
 	if (a->size_bits != b->size_bits || a->font_weight != b->font_weight) return false;
 	if (a->text_align != b->text_align || a->vert_align != b->vert_align) return false;
-	if (a->wrapping != b->wrapping || a->rtl != b->rtl) return false;
+	if (a->wrapping != b->wrapping || a->rtl != b->rtl || a->font_slant != b->font_slant) return false;
 	if (a->locale_len && memcmp(a->locale_inline, b->locale_inline, a->locale_len) != 0) return false;
 	return memcmp(fmt_family_ptr(a), b_fam, a->family_len) == 0;
 }
@@ -182,7 +184,7 @@ static IDWriteTextFormat *create_styled_format(FluxText *tr, FluxTextStyle const
 
 	IDWriteTextFormat *fmt    = NULL;
 	HRESULT            hr     = IDWriteFactory_CreateTextFormat(
-	  tr->factory, family, NULL, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, locale, &fmt
+	  tr->factory, family, NULL, weight, to_dw_slant(s->slant), DWRITE_FONT_STRETCH_NORMAL, size, locale, &fmt
 	);
 	if (FAILED(hr)) return NULL;
 
@@ -225,6 +227,7 @@ static uint64_t hash_style_extras(FluxTextStyle const *s) {
 	uint64_t h = fnv1a_bytes(&s->run_count, sizeof(s->run_count));
 	h          = fnv1a_from(h, &s->trim, sizeof(s->trim));
 	h          = fnv1a_from(h, &s->max_lines, sizeof(s->max_lines));
+	h          = fnv1a_from(h, &s->decorations, sizeof(s->decorations));
 	for (uint32_t i = 0u; i < s->run_count; ++i) {
 		XentTextRun const *r = &s->runs [i];
 		h                    = fnv1a_from(h, &r->offset, sizeof(r->offset));
@@ -272,6 +275,7 @@ static void make_layout_spec(
 	k->run_count   = req->style->run_count;
 	k->trim        = req->style->trim;
 	k->max_lines   = req->style->max_lines;
+	k->decorations = req->style->decorations;
 	k->max_w_bits  = float_to_bits(req->max_w);
 	k->max_h_bits  = float_to_bits(req->max_h);
 	uint64_t h     = fnv1a_bytes(txt, len + 1u);
@@ -286,7 +290,11 @@ static void make_layout_spec(
 static bool
 layout_key_equal(FluxLayoutCacheKey const *a, FluxLayoutCacheKey const *b, char const *b_txt, char const *b_fam) {
 	if (a->hash != b->hash || a->text_len != b->text_len || a->style_hash != b->style_hash) return false;
-	if (a->run_count != b->run_count || a->trim != b->trim || a->max_lines != b->max_lines) return false;
+	if (a->run_count != b->run_count
+	    || a->trim != b->trim
+	    || a->max_lines != b->max_lines
+	    || a->decorations != b->decorations)
+		return false;
 	if (a->max_w_bits != b->max_w_bits || a->max_h_bits != b->max_h_bits) return false;
 	if (!fmt_key_equal(&a->fmt_spec, &b->fmt_spec, b_fam)) return false;
 	return memcmp(layout_text_ptr(a), b_txt, a->text_len) == 0;

@@ -62,6 +62,7 @@ typedef struct FluxRecStateAnim {
 	float press;
 	float focus;
 	float check;
+	float knob;
 } FluxRecStateAnim;
 
 void flux_rec_noteanimating(FluxRenderCtx const *rc, bool active);
@@ -92,7 +93,6 @@ bool flux_rec_buttonchrome(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxControlState const *state,
   FluxRect const *bounds, float radius, FluxRecButtonColors *colors
 );
-bool flux_rec_buttonlabel(XentDlBuilder *b, FluxRenderSnap const *snap, FluxRect const *bounds, FluxColor text_color);
 bool flux_rec_buildbutton(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds,
   FluxControlState const *state, bool force_accent
@@ -176,13 +176,17 @@ bool flux_rec_exphead(
   FluxControlState const *state
 );
 bool flux_rec_expbody(XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds);
-bool flux_rec_dialogbody(XentDlBuilder *b, FluxRenderCtx const *rc, FluxRect const *bounds);
+bool flux_rec_dialogbody(XentDlBuilder *b, FluxRenderCtx const *rc, FluxRect const *bounds, bool whole);
 bool flux_rec_listitem(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds,
   FluxControlState const *state
 );
 bool flux_rec_listitemfocus(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds
+);
+bool flux_rec_treeitemfocus(
+  XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds,
+  FluxControlState const *state
 );
 bool flux_rec_treeitem(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds,
@@ -208,6 +212,9 @@ bool flux_rec_buildrating(
   FluxControlState const *state
 );
 bool flux_rec_badge(XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds);
+bool flux_rec_badgeat(
+  XentDlBuilder *b, FluxThemeColors const *t, FluxRect const *bounds, uint8_t mode, int32_t value, char const *icon_name
+);
 bool flux_rec_strokearc(
   XentDlBuilder *b, FluxRect const *bounds, float start_deg, float sweep_deg, FluxColor c, float w, XentStrokeCap cap
 );

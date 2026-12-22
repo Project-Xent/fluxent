@@ -54,6 +54,8 @@ typedef struct FluxTextStyle {
 	uint32_t           run_count;
 	XentTextTrim       trim;
 	uint32_t           max_lines;
+	XentFontSlant      slant;
+	uint8_t            decorations;
 } FluxTextStyle;
 
 typedef struct FluxTextLayoutQuery {

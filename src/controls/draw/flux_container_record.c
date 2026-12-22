@@ -23,7 +23,7 @@ static FluxColor expander_header_border(FluxThemeColors const *t, FluxControlSta
 }
 
 static bool expander_header_chrome(
-  XentDlBuilder *b, FluxRect const *bounds, float radius, bool expanded, FluxThemeColors const *t,
+  XentDlBuilder *b, FluxRect const *bounds, float radius, bool expanded, bool up, FluxThemeColors const *t,
   FluxControlState const *state
 ) {
 	FluxColor fill   = t->contrast.active ? t->contrast.button_face : t->card_bg_default;
@@ -32,8 +32,9 @@ static bool expander_header_chrome(
 	if (!expanded)
 		return flux_rec_fillrounded(b, bounds, radius, fill)
 		    && flux_rec_strokerounded(b, bounds, radius, border, width);
-	return expander_panel_edge(b, bounds, radius, width, fill, border, true)
-	    && flux_rec_lineh(b, bounds->x, bounds->x + bounds->w, bounds->y + bounds->h - width, width, border);
+	float line_y = up ? bounds->y : (bounds->y + bounds->h - width);
+	return expander_panel_edge(b, bounds, radius, width, fill, border, !up)
+	    && flux_rec_lineh(b, bounds->x, bounds->x + bounds->w, line_y, width, border);
 }
 
 static bool expander_chevron_chrome(
@@ -59,8 +60,9 @@ static bool expander_chevron(
 	  bounds->x + bounds->w - FLUX_EXPANDER_CHEVRON_MR - FLUX_EXPANDER_CHEVRON_BOX,
 	  bounds->y + (bounds->h - FLUX_EXPANDER_CHEVRON_BOX) * 0.5f, FLUX_EXPANDER_CHEVRON_BOX, FLUX_EXPANDER_CHEVRON_BOX};
 	FluxColor fg;
+	bool      point_up = snap->u.expander.is_checked != snap->u.expander.up;
 	return expander_chevron_chrome(b, &chev, state, flux_rec_theme(rc), &fg)
-	    && flux_rec_updownchevron(b, rc, snap, &chev, state, snap->u.expander.is_checked, fg);
+	    && flux_rec_updownchevron(b, rc, snap, &chev, state, point_up, fg);
 }
 
 bool flux_rec_exphead(
@@ -70,25 +72,29 @@ bool flux_rec_exphead(
 	FluxThemeColors const *t        = flux_rec_theme(rc);
 	float                  radius   = snap->corner_radius > 0.0f ? snap->corner_radius : FLUX_CORNER_RADIUS;
 	bool                   expanded = snap->u.expander.is_checked;
-	if (!expander_header_chrome(b, bounds, radius, expanded, t, state)) return false;
+	if (!expander_header_chrome(b, bounds, radius, expanded, snap->u.expander.up, t, state)) return false;
 	return expander_chevron(b, rc, snap, bounds, state);
 }
 
 bool flux_rec_expbody(XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds) {
 	FluxThemeColors const *t      = flux_rec_theme(rc);
 	float                  radius = snap->corner_radius > 0.0f ? snap->corner_radius : FLUX_CORNER_RADIUS;
+	bool                   top    = snap->u.expander.up;
 	FluxColor bg = rc && rc->is_dark ? flux_color_rgba(255, 255, 255, 0x08) : flux_color_rgba(0xf6, 0xf6, 0xf6, 0x80);
 	if (t->contrast.active)
-		return expander_panel_edge(b, bounds, radius, 1.0f, t->contrast.window, t->contrast.window_text, false);
-	return expander_panel_edge(b, bounds, radius, 1.0f, bg, t->card_stroke_default, false);
+		return expander_panel_edge(b, bounds, radius, 1.0f, t->contrast.window, t->contrast.window_text, top);
+	return expander_panel_edge(b, bounds, radius, 1.0f, bg, t->card_stroke_default, top);
 }
 
-bool flux_rec_dialogbody(XentDlBuilder *b, FluxRenderCtx const *rc, FluxRect const *bounds) {
-	FluxRect               sb = flux_rec_snapbounds(rc, bounds);
-	FluxThemeColors const *t  = flux_rec_theme(rc);
-	bool                   ok = t->contrast.active || flux_rec_filltop(b, &sb, 8.0f, t->layer_alt);
-	if (ok) ok = flux_rec_linehs(b, rc, sb.x, sb.x + sb.w, sb.y + sb.h - 0.5f, 1.0f, t->card_stroke_default);
-	return ok;
+bool flux_rec_dialogbody(XentDlBuilder *b, FluxRenderCtx const *rc, FluxRect const *bounds, bool whole) {
+	FluxThemeColors const *t      = flux_rec_theme(rc);
+	FluxRect               sb     = flux_rec_snapbounds(rc, bounds);
+	float                  edge   = flux_rec_hairline(rc);
+	float                  radius = 8.0f - edge;
+	FluxRect               fill   = {sb.x + edge, sb.y + edge, sb.w - 2.0f * edge, sb.h - (whole ? 2.0f : 1.0f) * edge};
+	if (whole) return t->contrast.active || flux_rec_fillrounded(b, &fill, radius, t->layer_alt);
+	if (!t->contrast.active && !flux_rec_filltop(b, &fill, radius, t->layer_alt)) return false;
+	return flux_rec_linehs(b, rc, fill.x, fill.x + fill.w, sb.y + sb.h - 0.5f, 1.0f, t->card_stroke_default);
 }
 
 static bool splitpane_divider(

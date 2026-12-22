@@ -55,14 +55,22 @@ struct FluxPopup {
 	FluxPlacement         placement;
 	float                 content_w;
 	float                 content_h;
+	float                 offset_x;
+	float                 offset_y;
 
 	bool                  is_visible;
+	uint64_t              show_seq;
 	bool                  dismiss_on_outside;
+	bool                  dismiss_on_move_away;
 
+	FluxPopupClosingFn    closing_cb;
+	void                 *closing_ctx;
 	FluxPopupDismissFn    dismiss_cb;
 	void                 *dismiss_ctx;
 	FluxPopupOwnerPressFn owner_press;
 	void                 *owner_press_ctx;
+	FluxPopupOwnerKeyFn   owner_key;
+	void                 *owner_key_ctx;
 
 	FluxPopupPaintFn      paint_cb;
 	void                 *paint_ctx;
@@ -102,6 +110,7 @@ struct FluxPopup {
 static FluxPopup **g_popup_registry       = NULL;
 static int         g_popup_registry_count = 0;
 static int         g_popup_registry_cap   = 0;
+static uint64_t    g_popup_show_seq       = 0;
 
 static int         popup_registry_find(FluxPopup *p) {
 	for (int i = 0; i < g_popup_registry_count; i++)
@@ -134,6 +143,7 @@ static void popup_registry_remove(FluxPopup *p) {
 }
 
 #define POPUP_MENU_DURATION_MS   250
+#define POPUP_MENU_FADE_MS       83
 #define POPUP_MENU_CLOSED_SCALE  0.5f
 #define POPUP_FLYOUT_DURATION_MS 167
 #define POPUP_FLYOUT_OFFSET_DIP  50.0f
@@ -284,6 +294,12 @@ void flux_popup_ondismiss(FluxPopup *popup, FluxPopupDismissFn cb, void *ctx) {
 	popup->dismiss_ctx = ctx;
 }
 
+void flux_popup_onclosing(FluxPopup *popup, FluxPopupClosingFn cb, void *ctx) {
+	if (!popup) return;
+	popup->closing_cb  = cb;
+	popup->closing_ctx = ctx;
+}
+
 void flux_popup_setanim(FluxPopup *popup, FluxPopupAnimStyle style) {
 	if (!popup) return;
 	popup->anim.style = style;
@@ -330,6 +346,9 @@ static FluxPlacement const kPopupMirror [] = {
   [FLUX_PLACEMENT_TOP_EDGE_RIGHT]    = FLUX_PLACEMENT_TOP_EDGE_LEFT,
   [FLUX_PLACEMENT_RIGHT_EDGE_TOP]    = FLUX_PLACEMENT_LEFT_EDGE_TOP,
   [FLUX_PLACEMENT_LEFT_EDGE_TOP]     = FLUX_PLACEMENT_RIGHT_EDGE_TOP,
+  [FLUX_PLACEMENT_RIGHT_EDGE_BOTTOM] = FLUX_PLACEMENT_LEFT_EDGE_BOTTOM,
+  [FLUX_PLACEMENT_LEFT_EDGE_BOTTOM]  = FLUX_PLACEMENT_RIGHT_EDGE_BOTTOM,
+  [FLUX_PLACEMENT_FULL]              = FLUX_PLACEMENT_FULL,
 };
 
 static FluxPlacement const kPopupFlip [] = {
@@ -344,6 +363,9 @@ static FluxPlacement const kPopupFlip [] = {
   [FLUX_PLACEMENT_TOP_EDGE_RIGHT]    = FLUX_PLACEMENT_BOTTOM_EDGE_RIGHT,
   [FLUX_PLACEMENT_RIGHT_EDGE_TOP]    = FLUX_PLACEMENT_LEFT_EDGE_TOP,
   [FLUX_PLACEMENT_LEFT_EDGE_TOP]     = FLUX_PLACEMENT_RIGHT_EDGE_TOP,
+  [FLUX_PLACEMENT_RIGHT_EDGE_BOTTOM] = FLUX_PLACEMENT_LEFT_EDGE_BOTTOM,
+  [FLUX_PLACEMENT_LEFT_EDGE_BOTTOM]  = FLUX_PLACEMENT_RIGHT_EDGE_BOTTOM,
+  [FLUX_PLACEMENT_FULL]              = FLUX_PLACEMENT_FULL,
 };
 
 static FluxPlacement const kPopupSide [] = {
@@ -358,20 +380,43 @@ static FluxPlacement const kPopupSide [] = {
   [FLUX_PLACEMENT_TOP_EDGE_RIGHT]    = FLUX_PLACEMENT_TOP,
   [FLUX_PLACEMENT_RIGHT_EDGE_TOP]    = FLUX_PLACEMENT_RIGHT,
   [FLUX_PLACEMENT_LEFT_EDGE_TOP]     = FLUX_PLACEMENT_LEFT,
+  [FLUX_PLACEMENT_RIGHT_EDGE_BOTTOM] = FLUX_PLACEMENT_RIGHT,
+  [FLUX_PLACEMENT_LEFT_EDGE_BOTTOM]  = FLUX_PLACEMENT_LEFT,
+  [FLUX_PLACEMENT_FULL]              = FLUX_PLACEMENT_AUTO,
 };
 
+FluxPlacement flux_placement_fromxtk(uint32_t xtk_placement) {
+	static FluxPlacement const kFromXtk [] = {
+	  [XTK_FLYOUT_PLACE_TOP]               = FLUX_PLACEMENT_TOP,
+	  [XTK_FLYOUT_PLACE_BOTTOM]            = FLUX_PLACEMENT_BOTTOM,
+	  [XTK_FLYOUT_PLACE_LEFT]              = FLUX_PLACEMENT_LEFT,
+	  [XTK_FLYOUT_PLACE_RIGHT]             = FLUX_PLACEMENT_RIGHT,
+	  [XTK_FLYOUT_PLACE_FULL]              = FLUX_PLACEMENT_FULL,
+	  [XTK_FLYOUT_PLACE_TOP_EDGE_LEFT]     = FLUX_PLACEMENT_TOP_EDGE_LEFT,
+	  [XTK_FLYOUT_PLACE_TOP_EDGE_RIGHT]    = FLUX_PLACEMENT_TOP_EDGE_RIGHT,
+	  [XTK_FLYOUT_PLACE_BOTTOM_EDGE_LEFT]  = FLUX_PLACEMENT_BOTTOM_EDGE_LEFT,
+	  [XTK_FLYOUT_PLACE_BOTTOM_EDGE_RIGHT] = FLUX_PLACEMENT_BOTTOM_EDGE_RIGHT,
+	  [XTK_FLYOUT_PLACE_LEFT_EDGE_TOP]     = FLUX_PLACEMENT_LEFT_EDGE_TOP,
+	  [XTK_FLYOUT_PLACE_LEFT_EDGE_BOTTOM]  = FLUX_PLACEMENT_LEFT_EDGE_BOTTOM,
+	  [XTK_FLYOUT_PLACE_RIGHT_EDGE_TOP]    = FLUX_PLACEMENT_RIGHT_EDGE_TOP,
+	  [XTK_FLYOUT_PLACE_RIGHT_EDGE_BOTTOM] = FLUX_PLACEMENT_RIGHT_EDGE_BOTTOM,
+	  [XTK_FLYOUT_PLACE_AUTO]              = FLUX_PLACEMENT_AUTO,
+	};
+	return xtk_placement < sizeof(kFromXtk) / sizeof(kFromXtk [0]) ? kFromXtk [xtk_placement] : FLUX_PLACEMENT_AUTO;
+}
+
 static FluxPlacement popup_side(FluxPlacement placement) {
-	return ( unsigned ) placement <= FLUX_PLACEMENT_LEFT_EDGE_TOP ? kPopupSide [placement] : FLUX_PLACEMENT_BOTTOM;
+	return ( unsigned ) placement <= FLUX_PLACEMENT_FULL ? kPopupSide [placement] : FLUX_PLACEMENT_BOTTOM;
 }
 
 static FluxPlacement popup_effective_placement(FluxPlacement placement, bool rtl) {
-	if (( unsigned ) placement > FLUX_PLACEMENT_LEFT_EDGE_TOP) return FLUX_PLACEMENT_BOTTOM;
+	if (( unsigned ) placement > FLUX_PLACEMENT_FULL) return FLUX_PLACEMENT_BOTTOM;
 	if (placement == FLUX_PLACEMENT_AUTO) return FLUX_PLACEMENT_BOTTOM;
 	return rtl ? kPopupMirror [placement] : placement;
 }
 
 static FluxPlacement popup_flip_placement(FluxPlacement placement) {
-	return ( unsigned ) placement <= FLUX_PLACEMENT_LEFT_EDGE_TOP ? kPopupFlip [placement] : FLUX_PLACEMENT_BOTTOM;
+	return ( unsigned ) placement <= FLUX_PLACEMENT_FULL ? kPopupFlip [placement] : FLUX_PLACEMENT_BOTTOM;
 }
 
 typedef struct PopupPositionParams {
@@ -430,26 +475,37 @@ static PopupPoint popup_position_left(PopupPositionParams const *p, bool anchore
 	};
 }
 
-static PopupPoint popup_position_edge(PopupPositionParams const *p) {
+static PopupPoint popup_position_edge(PopupPositionParams const *p, HWND owner_hwnd) {
+	if (p->placement == FLUX_PLACEMENT_FULL) {
+		RECT rc = {0};
+		if (owner_hwnd && GetClientRect(owner_hwnd, &rc)) {
+			POINT tl = {rc.left, rc.top};
+			ClientToScreen(owner_hwnd, &tl);
+			return (PopupPoint) {tl.x + ((rc.right - rc.left) - p->pw) / 2, tl.y + ((rc.bottom - rc.top) - p->ph) / 2};
+		}
+	}
 	FluxRect const *a     = p->anchor;
 	int             gap   = ( int ) (4 * p->scale + 0.5f);
 	int             left  = ( int ) a->x;
 	int             right = ( int ) (a->x + a->w) - p->pw;
 	int             below = ( int ) (a->y + a->h) + gap;
 	int             above = ( int ) a->y - p->ph - gap;
+	int             bot   = ( int ) (a->y + a->h) - p->ph;
 	switch (p->placement) {
 	case FLUX_PLACEMENT_BOTTOM_EDGE_LEFT  : return (PopupPoint) {left, below};
 	case FLUX_PLACEMENT_BOTTOM_EDGE_RIGHT : return (PopupPoint) {right, below};
 	case FLUX_PLACEMENT_TOP_EDGE_LEFT     : return (PopupPoint) {left, above};
 	case FLUX_PLACEMENT_TOP_EDGE_RIGHT    : return (PopupPoint) {right, above};
 	case FLUX_PLACEMENT_RIGHT_EDGE_TOP    : return (PopupPoint) {( int ) (a->x + a->w) + gap, ( int ) a->y};
+	case FLUX_PLACEMENT_RIGHT_EDGE_BOTTOM : return (PopupPoint) {( int ) (a->x + a->w) + gap, bot};
+	case FLUX_PLACEMENT_LEFT_EDGE_BOTTOM  : return (PopupPoint) {( int ) a->x - p->pw - gap, bot};
 	default                               : return (PopupPoint) {( int ) a->x - p->pw - gap, ( int ) a->y};
 	}
 }
 
-static void popup_compute_position(PopupPositionParams const *p, int *x, int *y) {
+static void popup_compute_position(PopupPositionParams const *p, HWND owner_hwnd, int *x, int *y) {
 	if (p->placement >= FLUX_PLACEMENT_BOTTOM_EDGE_LEFT) {
-		PopupPoint edge = popup_position_edge(p);
+		PopupPoint edge = popup_position_edge(p, owner_hwnd);
 		*x              = edge.x;
 		*y              = edge.y;
 		return;
@@ -651,11 +707,14 @@ static void popup_position(FluxPopup *popup) {
 	  .ph        = ph,
 	};
 
-	popup_compute_position(&params, &x, &y);
+	popup_compute_position(&params, popup->owner_hwnd, &x, &y);
 	if (popup_needs_flip(&params, &work, x, y)) {
 		params.placement = popup_flip_placement(params.placement);
-		popup_compute_position(&params, &x, &y);
+		popup_compute_position(&params, popup->owner_hwnd, &x, &y);
 	}
+	float dx  = popup->rtl ? -popup->offset_x : popup->offset_x;
+	x        += ( int ) (dx * scale);
+	y        += ( int ) (popup->offset_y * scale);
 	popup_clamp_window_rect(&work, pw, ph, &x, &y);
 
 	PopupInsets in               = popup_insets(popup);
@@ -761,7 +820,8 @@ static bool popup_anim_step(void *ctx, unsigned long now) {
 	}
 	float t    = ( float ) (flux_anim_ms() - popup->anim.start_ms) / ( float ) popup->anim.duration_ms;
 	bool  done = t >= 1.0f;
-	popup_apply_open_frame(popup, done ? 1.0f : t);
+	if (!popup->anim.closing || popup->anim.style != FLUX_POPUP_ANIM_MENU)
+		popup_apply_open_frame(popup, done ? 1.0f : t);
 	if (done) {
 		if (popup->anim.closing) ShowWindow(popup->popup_hwnd, SW_HIDE);
 		popup->anim.active   = false;
@@ -811,8 +871,9 @@ static void popup_paint_now(FluxPopup *popup);
 void        flux_popup_show(FluxPopup *popup, FluxRect anchor, FluxPlacement placement) {
 	if (!popup) return;
 
-	popup->anchor     = anchor;
-	popup->placement  = placement;
+	popup->anchor    = anchor;
+	popup->placement = placement;
+	if (!popup->is_visible) popup->show_seq = ++g_popup_show_seq;
 	popup->is_visible = true;
 
 	popup_position(popup);
@@ -828,18 +889,22 @@ void        flux_popup_show(FluxPopup *popup, FluxRect anchor, FluxPlacement pla
 }
 
 static bool popup_start_close_animation(FluxPopup *popup) {
-	if (popup->anim.style != FLUX_POPUP_ANIM_PICKER) return false;
+	bool menu = popup->anim.style == FLUX_POPUP_ANIM_MENU;
+	if (!menu && popup->anim.style != FLUX_POPUP_ANIM_PICKER) return false;
+	float held = popup->anim.active && !popup->anim.closing ? popup->anim.progress : 1.0f;
 	popup_stop_animation(popup);
+	if (menu) popup->anim.progress = held;
 	popup->anim.closing     = true;
 	popup->anim.active      = true;
 	popup->anim.start_ms    = flux_anim_ms();
-	popup->anim.duration_ms = 167;
+	popup->anim.duration_ms = menu ? POPUP_MENU_FADE_MS : 167;
 	flux_anim_register(&popup->anim, popup_anim_step);
 	return true;
 }
 
 void flux_popup_dismiss(FluxPopup *popup) {
 	if (!popup || !popup->is_visible) return;
+	if (popup->closing_cb && !popup->closing_cb(popup->closing_ctx)) return;
 
 	popup->is_visible = false;
 	if (popup->popup_hwnd) KillTimer(popup->popup_hwnd, FLUX_POPUP_REDRAW_TIMER);
@@ -882,11 +947,11 @@ FluxPopupMenuTransition flux_popup_menutransition(FluxPopup const *popup, float 
 
 	float progress         = popup_clampf(popup->anim.progress, 0.0f, 1.0f);
 	float remaining        = opened_length * POPUP_MENU_CLOSED_SCALE * (1.0f - progress);
-	float direction        = side == FLUX_PLACEMENT_BOTTOM ? 1.0f : -1.0f;
+	float direction        = side == FLUX_PLACEMENT_TOP ? 1.0f : -1.0f;
 
 	tr.active              = true;
 	tr.border_scale_y      = 1.0f - POPUP_MENU_CLOSED_SCALE * (1.0f - progress);
-	tr.border_center_y     = side == FLUX_PLACEMENT_TOP ? opened_length : 0.0f;
+	tr.border_center_y     = side == FLUX_PLACEMENT_BOTTOM ? opened_length : 0.0f;
 	tr.content_translate_y = direction * remaining;
 	tr.clip_translate_y    = -tr.content_translate_y;
 	return tr;
@@ -945,6 +1010,40 @@ void flux_popup_setmaxh(FluxPopup *popup, float max_h) {
 	if (popup->is_visible) popup_position(popup);
 }
 
+void flux_popup_setoffset(FluxPopup *popup, float dx, float dy) {
+	if (!popup) return;
+	popup->offset_x = dx;
+	popup->offset_y = dy;
+	if (popup->is_visible) popup_position(popup);
+}
+
+void flux_popup_setmoveawaydismiss(FluxPopup *popup, bool enabled) {
+	if (popup) popup->dismiss_on_move_away = enabled;
+}
+
+static bool popup_pointer_too_far(FluxPopup const *p, int sx, int sy) {
+	FluxPoint origin = flux_popup_contentorigin(p);
+	float     scale  = popup_scale_for_owner(p);
+	float     left = origin.x, top = origin.y;
+	float     right = left + p->content_w * scale, bottom = top + p->content_h * scale;
+	float     dx    = ( float ) sx < left ? left - ( float ) sx : (( float ) sx > right ? ( float ) sx - right : 0.0f);
+	float     dy    = ( float ) sy < top ? top - ( float ) sy : (( float ) sy > bottom ? ( float ) sy - bottom : 0.0f);
+	float     limit = 80.0f * scale;
+	return dx * dx + dy * dy > limit * limit;
+}
+
+void flux_popup_checkmoveaway(HWND owner_hwnd, int screen_x, int screen_y) {
+	if (!owner_hwnd || g_popup_registry_count <= 0) return;
+	FluxPopup *hit [16];
+	int        n = 0;
+	for (int i = 0; i < g_popup_registry_count && n < 16; i++) {
+		FluxPopup *p = g_popup_registry [i];
+		if (!p || !p->is_visible || !p->dismiss_on_move_away || p->owner_hwnd != owner_hwnd) continue;
+		if (popup_pointer_too_far(p, screen_x, screen_y)) hit [n++] = p;
+	}
+	for (int i = 0; i < n; i++) flux_popup_dismiss(hit [i]);
+}
+
 bool flux_popup_lightdismissvisible(HWND owner_hwnd) {
 	if (!owner_hwnd) return false;
 	for (int i = 0; i < g_popup_registry_count; i++) {
@@ -952,6 +1051,17 @@ bool flux_popup_lightdismissvisible(HWND owner_hwnd) {
 		if (p && p->is_visible && p->dismiss_on_outside && p->owner_hwnd == owner_hwnd) return true;
 	}
 	return false;
+}
+
+bool flux_popup_escape(HWND owner) {
+	FluxPopup *top = NULL;
+	for (int i = 0; i < g_popup_registry_count; i++) {
+		FluxPopup *p = g_popup_registry [i];
+		if (!p->is_visible || !p->dismiss_on_outside || p->owner_hwnd != owner) continue;
+		if (!top || p->show_seq > top->show_seq) top = p;
+	}
+	flux_popup_dismiss(top);
+	return top != NULL;
 }
 
 bool flux_popup_commandbaraccessscope(HWND owner, FluxUiaContext *info) {
@@ -968,6 +1078,30 @@ bool flux_popup_commandbaraccessscope(HWND owner, FluxUiaContext *info) {
 void flux_popup_onownerpress(FluxPopup *popup, FluxPopupOwnerPressFn cb, void *ctx) {
 	popup->owner_press     = cb;
 	popup->owner_press_ctx = ctx;
+}
+
+void flux_popup_onownerkey(FluxPopup *popup, FluxPopupOwnerKeyFn cb, void *ctx) {
+	popup->owner_key     = cb;
+	popup->owner_key_ctx = ctx;
+}
+
+static FluxPopup *popup_keyed_before(HWND owner, uint64_t seq) {
+	FluxPopup *top = NULL;
+	for (int i = 0; i < g_popup_registry_count; i++) {
+		FluxPopup *p = g_popup_registry [i];
+		if (!p->is_visible || !p->owner_key || p->owner_hwnd != owner || p->show_seq >= seq) continue;
+		if (!top || p->show_seq > top->show_seq) top = p;
+	}
+	return top;
+}
+
+bool flux_popup_ownerkey(HWND owner, FluxKey key) {
+	uint64_t seq = UINT64_MAX;
+	for (FluxPopup *p = popup_keyed_before(owner, seq); p; p = popup_keyed_before(owner, seq)) {
+		seq = p->show_seq;
+		if (p->owner_key(p->owner_key_ctx, key)) return true;
+	}
+	return false;
 }
 
 bool flux_popup_ownerpresspasses(HWND owner, XentNodeId node) {
@@ -1030,7 +1164,7 @@ static float popup_logical_x(FluxPopup const *popup, float x) {
 
 static LRESULT popup_on_mouse_event(PopupWindowMessage const *m, FluxPopupMouseEvent ev) {
 	FluxPopup *popup = m->popup;
-	if (!popup || !popup->mouse_cb) return 0;
+	if (!popup || !popup->mouse_cb || !popup->is_visible) return 0;
 
 	popup->last_input_touch = (GetMessageExtraInfo() & 0xffffff00) == 0xff515700;
 
@@ -1174,9 +1308,11 @@ static void popup_paint_content(FluxPopup *popup) {
 	if (d2d) ID2D1RenderTarget_SetTransform(( ID2D1RenderTarget * ) d2d, &m);
 }
 
-static float popup_picker_opacity(FluxPopup const *popup) {
-	if (popup->anim.style != FLUX_POPUP_ANIM_PICKER || !popup->anim.closing || !popup->anim.active) return 1.0f;
+static float popup_close_opacity(FluxPopup const *popup) {
+	if (!popup->anim.closing || !popup->anim.active) return 1.0f;
 	float elapsed = ( float ) (flux_anim_ms() - popup->anim.start_ms);
+	if (popup->anim.style == FLUX_POPUP_ANIM_MENU) return 1.0f - popup_clampf(elapsed / POPUP_MENU_FADE_MS, 0.0f, 1.0f);
+	if (popup->anim.style != FLUX_POPUP_ANIM_PICKER) return 1.0f;
 	return 1.0f - popup_clampf((elapsed - 84.0f) / 83.0f, 0.0f, 1.0f);
 }
 
@@ -1187,7 +1323,7 @@ static void popup_paint_now(FluxPopup *popup) {
 	float blur            = flux_theme_systemcontrast() ? 0.0f : POPUP_ACRYLIC_BLUR;
 	popup->acrylic_active = flux_gfx_enableacrylic(popup->graphics, blur);
 
-	flux_gfx_setopacity(popup->graphics, popup_picker_opacity(popup));
+	flux_gfx_setopacity(popup->graphics, popup_close_opacity(popup));
 	flux_gfx_begin(popup->graphics);
 	flux_gfx_clear(popup->graphics, flux_color_rgba(0, 0, 0, 0));
 
@@ -1243,6 +1379,7 @@ static bool popup_handle_mouse_message(PopupWindowMessage const *m, LRESULT *res
 
 static LRESULT popup_on_hittest(PopupWindowMessage const *m) {
 	if (!m->popup) return HTCLIENT;
+	if (!m->popup->is_visible) return HTTRANSPARENT;
 	POINT pt = {( short ) LOWORD(m->lp), ( short ) HIWORD(m->lp)};
 	ScreenToClient(m->hwnd, &pt);
 	PopupInsets in    = popup_insets(m->popup);

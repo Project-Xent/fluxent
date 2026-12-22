@@ -25,7 +25,12 @@ typedef enum FluxPlacement
 	FLUX_PLACEMENT_TOP_EDGE_RIGHT,
 	FLUX_PLACEMENT_RIGHT_EDGE_TOP,
 	FLUX_PLACEMENT_LEFT_EDGE_TOP,
+	FLUX_PLACEMENT_RIGHT_EDGE_BOTTOM,
+	FLUX_PLACEMENT_LEFT_EDGE_BOTTOM,
+	FLUX_PLACEMENT_FULL,
 } FluxPlacement;
+
+FluxPlacement             flux_placement_fromxtk(uint32_t xtk_placement);
 
 typedef struct FluxPopup  FluxPopup;
 typedef struct FluxText   FluxText;
@@ -75,8 +80,11 @@ void                    flux_popup_setsize(FluxPopup *popup, float width, float 
 void                    flux_popup_setdismissoutside(FluxPopup *popup, bool dismiss);
 
 typedef void            (*FluxPopupDismissFn)(void *ctx);
+typedef bool            (*FluxPopupClosingFn)(void *ctx);
 /** Borrows `ctx` until this callback is replaced or the popup is destroyed. */
 void                    flux_popup_ondismiss(FluxPopup *popup, FluxPopupDismissFn cb, void *ctx);
+/** Asked before the popup hides. Returning false leaves it to the callback, which may have hidden it already. */
+void                    flux_popup_onclosing(FluxPopup *popup, FluxPopupClosingFn cb, void *ctx);
 
 typedef void            (*FluxPopupPaintFn)(void *ctx, FluxPopup *popup);
 /** Borrows `ctx` until this callback is replaced or the popup is destroyed. */
@@ -110,6 +118,9 @@ bool         flux_popup_acrylicactive(FluxPopup const *popup);
 FluxColor    flux_popup_acrylictint(FluxPopup const *popup, FluxColor fill);
 
 void         flux_popup_setmaxh(FluxPopup *popup, float max_h);
+void         flux_popup_setoffset(FluxPopup *popup, float dx, float dy);
+void         flux_popup_setmoveawaydismiss(FluxPopup *popup, bool enabled);
+void         flux_popup_checkmoveaway(HWND owner_hwnd, int screen_x, int screen_y);
 void         flux_popup_setshadow(FluxPopup *popup, bool shadow, float corner);
 FluxPoint    flux_popup_contentorigin(FluxPopup const *popup);
 void         flux_popup_setsplit(FluxPopup *popup, float closed_length, float offset_from_center);

@@ -45,10 +45,22 @@ static char const *submitted(GalleryApp *g) {
 	return g->model.combo_submit ? gallery_fmt(g, "Submitted: %s", g->model.combo_submit) : "Nothing submitted yet";
 }
 
+static char const *combo_open_text(GalleryApp *g) {
+	return gallery_fmt(g, "Open: %s", g->model.combo_open ? "true" : "false");
+}
+
 static void combo_sync(GalleryApp *g) {
 	gallery_settext(g, g->live_output [MSG_COMBO], picked(g, kColors, g->model.combo_sel));
 	gallery_settext(g, g->live_output [MSG_COMBO_FONT], picked(g, kFonts, g->model.combo_font));
 	gallery_settext(g, g->live_output [MSG_COMBO_SUBMIT], submitted(g));
+	gallery_settext(g, g->live_output [MSG_COMBO_OPEN], combo_open_text(g));
+	static int seen_open_push;
+	if (seen_open_push != g->model.combo_open_push) {
+		seen_open_push = g->model.combo_open_push;
+		xtk_combo_setopen(
+		  &g->scene, ( XtkCtrl ) g->live_control [MSG_COMBO_OPEN_TOGGLE], g->model.combo_open, (XtkChangeStamp) {0}
+		);
+	}
 }
 
 static XtkLocalId combo(
@@ -92,6 +104,31 @@ bool page_combo_build(PageBuild *b) {
 		xtk_combo_onselect(b->txn, xtk_ref_local(cb), page_post, page_bind(b, MSG_COMBO_EDIT));
 		xtk_combo_onsubmit(b->txn, xtk_ref_local(cb), page_post, page_bind(b, MSG_COMBO_SUBMIT));
 		page_keepout(b, MSG_COMBO_SUBMIT, page_output(b, demo.row, submitted(b->app)));
+	}
+	{
+		PageDemo demo
+		  = page_demo(b, page_example(b, parent, "A ComboBox with a controlled drop-down and a short max height."));
+		XtkLocalId cb = xtk_combo_create(
+		  b->txn, demo.items,
+		  &(XtkComboProps) {
+			.set = XTK_COMBO_PLACEHOLDER_MASK | XTK_COMBO_SEL_MASK | XTK_COMBO_MAXDROPDOWNH_MASK | XTK_COMBO_OPEN_MASK,
+			.placeholder  = "Controlled drop-down",
+			.sel          = m->combo_font,
+			.maxdropdownh = 200.0f,
+			.open         = m->combo_open,
+		  }
+		);
+		xtk_txn_setitems(b->txn, xtk_ref_local(cb), kFonts, FONT_COUNT);
+		xtk_combo_onselect(b->txn, xtk_ref_local(cb), page_post, page_bind(b, MSG_COMBO_FONT));
+		xtk_combo_onopen(b->txn, xtk_ref_local(cb), page_post, page_bind(b, MSG_COMBO_OPEN));
+		page_keep(b, MSG_COMBO_OPEN_TOGGLE, cb);
+		XtkLocalId btn = xtk_button_create(
+		  b->txn, demo.items,
+		  &(XtkButtonProps) {
+			.set = XTK_BUTTON_TEXT_MASK | XTK_BUTTON_ENABLED_MASK, .text = "Toggle drop-down", .enabled = true}
+		);
+		xtk_button_oninvoke(b->txn, xtk_ref_local(btn), page_post, page_bind(b, MSG_COMBO_OPEN_TOGGLE));
+		page_keepout(b, MSG_COMBO_OPEN, page_output(b, demo.row, combo_open_text(b->app)));
 	}
 	return true;
 }

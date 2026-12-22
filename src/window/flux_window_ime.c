@@ -163,3 +163,8 @@ void flux_window_setimepos(FluxWindow *win, int x, int y, int height) {
 	window_apply_ime_position(win, hImc);
 	ImmReleaseContext(win->hwnd, hImc);
 }
+
+void flux_window_setimeenabled(FluxWindow *win, bool enabled) {
+	if (!win || !win->hwnd) return;
+	ImmAssociateContextEx(win->hwnd, NULL, enabled ? IACE_DEFAULT : 0);
+}

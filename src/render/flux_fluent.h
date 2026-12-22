@@ -33,7 +33,8 @@
 #define FLUX_TOGGLE_KNOB_HOVER         14.0f
 #define FLUX_TOGGLE_KNOB_PRESS_W       17.0f
 #define FLUX_TOGGLE_KNOB_PRESS_H       14.0f
-#define FLUX_TOGGLE_TRAVEL_EXT         3.0f
+#define FLUX_TOGGLE_TRAVEL_EXT         1.5f
+#define FLUX_TOGGLE_TRAVEL             (FLUX_TOGGLE_WIDTH - FLUX_TOGGLE_HEIGHT)
 
 #define FLUX_CHECKBOX_SIZE             20.0f
 #define FLUX_CHECKBOX_CORNER           4.0f
@@ -51,10 +52,10 @@
 #define FLUX_SCROLLBAR_PAD             2.0f
 #define FLUX_SCROLL_VIS_EPS            0.5f
 
-#define FLUX_TEXTBOX_PAD_L             10.0f
-#define FLUX_TEXTBOX_PAD_T             5.0f
-#define FLUX_TEXTBOX_PAD_R             6.0f
-#define FLUX_TEXTBOX_PAD_B             6.0f
+#define FLUX_TEXTBOX_PAD_L             11.0f
+#define FLUX_TEXTBOX_PAD_T             6.0f
+#define FLUX_TEXTBOX_PAD_R             7.0f
+#define FLUX_TEXTBOX_PAD_B             7.0f
 #define FLUX_COMBO_GLYPH_COL           38.0f
 #define FLUX_COMBO_EDITOR_RESERVE      32.0f
 

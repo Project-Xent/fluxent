@@ -19,6 +19,12 @@ void flux_slider_retarget(XentCtx *ctx, FluxStore *store, XentNodeId dst);
 
 void flux_slider_setvertical(FluxStore *store, XentNodeId id, bool vertical);
 
+void flux_slider_setreversed(FluxStore *store, XentNodeId id, bool reversed);
+
+void flux_slider_setthumbtip(FluxStore *store, XentNodeId id, bool enabled);
+
+void flux_slider_setvtip(FluxStore *store, XentNodeId id, uint8_t vtip);
+
 void flux_slider_setrange(FluxStore *store, XentNodeId id, bool is_range);
 
 void flux_slider_setthumb(FluxStore *store, XentNodeId id, int thumb, float value);

@@ -10,33 +10,39 @@
 #define CAL_VIEW_END_S    0.5
 
 typedef struct CalItemState {
-	bool today, selected, hovered, pressed, out_of_scope, enabled;
+	bool today, selected, hovered, pressed, out_of_scope, enabled, blackout;
 } CalItemState;
 
 static FluxColor cal_clear(void) { return flux_color_rgba(0, 0, 0, 0); }
 
 static FluxColor cal_contrast_item_fill(FluxContrastColors const *p, CalItemState const *s) {
 	if (s->today) return p->highlight;
-	if (!s->enabled) return cal_clear();
+	if (!s->enabled || s->blackout) return cal_clear();
 	if (s->pressed || s->hovered) return p->window;
 	return s->out_of_scope ? p->button_face : cal_clear();
 }
 
 static FluxColor cal_item_fill(FluxThemeColors const *t, CalItemState const *s) {
 	if (!s->enabled) return s->today ? t->accent_disabled : cal_clear();
-	if (s->today) return s->pressed ? t->accent_tertiary : (s->hovered ? t->accent_secondary : t->accent_default);
+	if (s->today)
+		return s->blackout ? t->accent_default
+		     : s->pressed  ? t->accent_tertiary
+		     : s->hovered  ? t->accent_secondary
+		                   : t->accent_default;
+	if (s->blackout) return cal_clear();
 	if (s->pressed) return t->subtle_fill_tertiary;
 	return s->hovered ? t->subtle_fill_secondary : cal_clear();
 }
 
 static FluxColor cal_contrast_item_border(FluxContrastColors const *p, CalItemState const *s) {
-	if (!s->enabled) return s->today || s->selected ? p->gray_text : cal_clear();
+	if (!s->enabled || s->blackout) return s->today || s->selected ? p->gray_text : cal_clear();
 	if (s->today) return cal_clear();
 	return s->selected || s->pressed || s->hovered ? p->highlight : cal_clear();
 }
 
 static FluxColor cal_item_border(FluxThemeColors const *t, CalItemState const *s) {
 	if (s->today) return s->enabled ? cal_clear() : t->accent_disabled;
+	if (s->blackout) return cal_clear();
 	if (s->selected && !s->enabled) return t->accent_disabled;
 	if (s->selected)
 		return s->pressed ? t->subtle_fill_tertiary : (s->hovered ? t->accent_secondary : t->accent_default);
@@ -45,6 +51,8 @@ static FluxColor cal_item_border(FluxThemeColors const *t, CalItemState const *s
 }
 
 static FluxColor cal_item_text_enabled(FluxThemeColors const *t, CalItemState const *s) {
+	if (s->today && s->blackout) return (FluxColor) {(t->text_on_accent_primary.rgba & 0xffffff00u) | 0x66u};
+	if (s->blackout) return t->text_disabled;
 	if (s->today) return t->text_on_accent_primary;
 	if (s->selected) return s->pressed ? t->accent_text_tertiary : t->accent_text_primary;
 	if (s->pressed) return s->out_of_scope ? t->text_tertiary : t->text_secondary;
@@ -54,7 +62,7 @@ static FluxColor cal_item_text_enabled(FluxThemeColors const *t, CalItemState co
 
 static FluxColor cal_contrast_item_text(FluxContrastColors const *p, CalItemState const *s) {
 	if (s->today) return p->highlight_text;
-	if (!s->enabled) return p->gray_text;
+	if (!s->enabled || s->blackout) return p->gray_text;
 	if (s->selected || s->pressed) return p->highlight;
 	return s->out_of_scope ? p->hotlight : p->button_text;
 }
@@ -111,14 +119,52 @@ typedef struct CalPaint {
 } CalPaint;
 
 static CalItemState cal_item_state(CalPaint const *p, int view, int index, int date) {
-	bool live = view == p->d->view;
+	bool live     = view == p->d->view;
+	bool blackout = view == FLUX_CAL_MONTH && flux_calendar_blackout(p->d, date);
 	return (CalItemState) {
 	  .today        = p->d->today_highlighted && flux_calendar_today(view, date),
-	  .selected     = view == FLUX_CAL_MONTH && flux_calendar_selected(p->d, date),
-	  .hovered      = live && p->d->hover == index,
-	  .pressed      = live && p->d->pressed == index && p->d->hover == index,
+	  .selected     = view == FLUX_CAL_MONTH && !blackout && flux_calendar_selected(p->d, date),
+	  .hovered      = live && !blackout && p->d->hover == index,
+	  .pressed      = live && !blackout && p->d->pressed == index && p->d->hover == index,
 	  .out_of_scope = flux_calendar_outofscope(p->d, view, index, p->now),
-	  .enabled      = p->state->enabled != 0};
+	  .enabled      = p->state->enabled != 0,
+	  .blackout     = blackout};
+}
+
+static bool cal_record_density(
+  XentDlBuilder *b, FluxCalendarState const *d, int view, int date, FluxRect const *item, float radius, bool out_scope
+) {
+	if (view != FLUX_CAL_MONTH) return true;
+	XtkCalendarDensity const *den = flux_calendar_density(d, date);
+	if (!den || den->ncolor == 0) return true;
+	uint32_t n     = den->ncolor > 10u ? 10u : den->ncolor;
+	float    bar_h = fminf(item->h / 10.0f - 1.0f, 5.0f);
+	if (bar_h <= 0.0f) return true;
+	uint8_t alpha = out_scope ? 26u : 89u;
+	float   y     = item->y + item->h - bar_h;
+	bool    ok    = xent_dl_pushcliprrect(b, flux_rec_xrect(item), radius);
+	for (uint32_t i = 0; ok && i < n; ++i) {
+		uint32_t  rgba  = den->colors [i].rgba;
+		FluxColor c     = {(rgba & 0xffffff00u) | ((rgba & 255u) * alpha / 255u)};
+		FluxRect  bar   = {item->x + 1.0f, y, item->w - 2.0f, bar_h};
+		ok              = flux_rec_fillrect(b, &bar, c);
+		y              -= bar_h + 1.0f;
+	}
+	return xent_dl_popclip(b) && ok;
+}
+
+static bool
+cal_record_blackout(XentDlBuilder *b, FluxThemeColors const *t, CalItemState const *s, FluxRect const *item) {
+	if (!s->blackout) return true;
+	float     dx  = fmaxf(0.0f, floorf((item->w - 17.5f) * 0.5f));
+	float     dy  = fmaxf(0.0f, floorf((item->h - 17.5f) * 0.5f));
+	FluxColor ink = s->today           ? (t->contrast.active ? t->contrast.highlight_text : t->text_on_accent_primary)
+	              : t->contrast.active ? t->contrast.gray_text
+	                                   : t->text_disabled;
+	return xent_dl_strokeline(
+	  b, item->x + dx, item->y + dy, item->x + item->w - dx, item->y + item->h - dy, flux_rec_xcolor(ink), 1.0f,
+	  XENT_STROKE_CAP_FLAT
+	);
 }
 
 static bool cal_record_day_focus(XentDlBuilder *b, FluxContrastColors const *p, FluxRect const *item, float radius) {
@@ -135,6 +181,7 @@ static bool cal_record_item(XentDlBuilder *b, CalPaint const *p, int view, int i
 	float         radius = flux_calendar_radius(&item);
 	CalItemColors colors = cal_item_colors(p->t, &s);
 	bool          ok     = flux_rec_fillrounded(b, &item, radius, colors.fill);
+	ok                   = ok && cal_record_density(b, p->d, view, date, &item, radius, s.out_of_scope);
 	ok                   = ok && flux_rec_strokerounded(b, &item, radius - 0.5f, colors.border, 1.0f);
 	if (ok && s.today && s.selected) {
 		FluxRect  inner = {item.x + 1.0f, item.y + 1.0f, item.w - 2.0f, item.h - 2.0f};
@@ -142,6 +189,7 @@ static bool cal_record_item(XentDlBuilder *b, CalPaint const *p, int view, int i
 		ok              = flux_rec_strokerounded(b, &inner, radius - 1.5f, ink, 1.0f);
 	}
 	ok = ok && cal_item_texts(b, &item, view, date, p->d->group_label, colors.text);
+	ok = ok && cal_record_blackout(b, p->t, &s, &item);
 	if (!ok || view != p->d->view || p->d->focus != index || !p->d->focus_visual || !p->state->focused) return ok;
 	if (p->t->contrast.active && view == FLUX_CAL_MONTH) return cal_record_day_focus(b, &p->t->contrast, &item, radius);
 	FluxRect ring = {item.x - 1.0f, item.y - 1.0f, item.w + 2.0f, item.h + 2.0f};

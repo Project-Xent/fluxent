@@ -139,14 +139,27 @@ static void cp_sync_sliders(ColorPickerData *d, uint32_t keep) {
 	FluxSliderState *third = cp_slider(d, d->third);
 	FluxSliderState *alpha = cp_slider(d, d->alpha_slider);
 	if (third && !(keep & CP_KEEP_THIRD)) {
-		bool hue             = d->visual.spectrum == XTK_SPECTRUM_SATURATION_VALUE;
-		third->max_value     = hue ? FLUX_CP_MAX_HUE : 100.0f;
-		float v              = hue                                          ? d->visual.hue
-		                     : d->visual.spectrum == XTK_SPECTRUM_HUE_VALUE ? d->visual.saturation * 100.0f
-		                                                                    : d->visual.value * 100.0f;
-		third->current_value = third->intermediate_value = v;
+		int   ch = flux_cp_thirdchannel(d->visual.spectrum);
+		float lo = ( float ) (ch == 0 ? d->visual.min_hue : (ch == 1 ? d->visual.min_sat : d->visual.min_val));
+		float hi = ( float ) (ch == 0 ? d->visual.max_hue : (ch == 1 ? d->visual.max_sat : d->visual.max_val));
+		if (hi < lo) hi = lo;
+		third->min_value = lo;
+		third->max_value = hi;
+		float v          = ch == 0 ? d->visual.hue : ch == 1 ? d->visual.saturation * 100.0f : d->visual.value * 100.0f;
+		third->current_value = third->intermediate_value = fminf(hi, fmaxf(lo, v));
 	}
 	if (alpha && !(keep & CP_KEEP_ALPHA)) alpha->current_value = alpha->intermediate_value = cp_alpha(d) * 100.0f;
+}
+
+static float cp_clampf(float v, float lo, float hi) {
+	float top = hi < lo ? lo : hi;
+	return fminf(top, fmaxf(lo, v));
+}
+
+static void cp_clamp_hsv(ColorPickerData const *d, float *h, float *s, float *v) {
+	*h = cp_clampf(*h, ( float ) d->visual.min_hue, ( float ) d->visual.max_hue);
+	*s = cp_clampf(*s, ( float ) d->visual.min_sat / 100.0f, ( float ) d->visual.max_sat / 100.0f);
+	*v = cp_clampf(*v, ( float ) d->visual.min_val / 100.0f, ( float ) d->visual.max_val / 100.0f);
 }
 
 static void cp_apply(ColorPickerData *d, FluxColor before, uint32_t keep, bool user) {
@@ -160,7 +173,8 @@ static void cp_apply(ColorPickerData *d, FluxColor before, uint32_t keep, bool u
 }
 
 static void cp_set_hsv(ColorPickerData *d, float h, float s, float v, uint32_t keep) {
-	FluxColor before     = d->visual.color;
+	FluxColor before = d->visual.color;
+	cp_clamp_hsv(d, &h, &s, &v);
 	d->visual.hue        = h;
 	d->visual.saturation = s;
 	d->visual.value      = v;
@@ -188,11 +202,14 @@ static bool cp_parse(char const *text, int base, unsigned long *out) {
 	return *end == '\0';
 }
 
-static bool cp_field_valid(int index, char const *text) {
+static bool cp_field_valid(ColorPickerData const *d, int index, char const *text) {
 	unsigned long v;
 	if (!cp_parse(text, 10, &v)) return false;
-	unsigned long hi = index < CP_HUE ? 255u : index == CP_HUE ? ( unsigned long ) FLUX_CP_MAX_HUE : 100u;
-	return v <= hi;
+	if (index < CP_HUE) return v <= 255u;
+	int lo = index == CP_HUE ? d->visual.min_hue : (index == CP_SATURATION ? d->visual.min_sat : d->visual.min_val);
+	int hi = index == CP_HUE ? d->visual.max_hue : (index == CP_SATURATION ? d->visual.max_sat : d->visual.max_val);
+	if (hi < lo) hi = lo;
+	return ( int ) v >= lo && ( int ) v <= hi;
 }
 
 static void cp_rgb_changed(ColorPickerData *d) {
@@ -259,7 +276,7 @@ static void cp_field_changed(void *ctx, char const *text) {
 		cp_hex_text(d);
 		return;
 	}
-	d->valid = cp_field_valid(field->index, text);
+	d->valid = cp_field_valid(d, field->index, text);
 	if (!d->valid) return;
 	if (field->index < CP_HUE) cp_rgb_changed(d);
 	else cp_hsv_changed(d);
@@ -287,8 +304,9 @@ static void cp_third_changed(void *ctx, float value) {
 	ColorPickerData *d = ctx;
 	if (d->updating) return;
 	float h = d->visual.hue, s = d->visual.saturation, v = d->visual.value;
-	if (d->visual.spectrum == XTK_SPECTRUM_HUE_VALUE) s = value / 100.0f;
-	else if (d->visual.spectrum == XTK_SPECTRUM_SATURATION_VALUE) h = value;
+	int   c = flux_cp_thirdchannel(d->visual.spectrum);
+	if (c == 0) h = value;
+	else if (c == 1) s = value / 100.0f;
 	else v = value / 100.0f;
 	cp_set_hsv(d, h, s, v, CP_KEEP_THIRD);
 }
@@ -326,15 +344,23 @@ static void cp_named(double *hsv, int c, bool lower, bool wrap) {
 }
 
 static void cp_point(ColorPickerData *d, float x, float y) {
-	float span = FLUX_CP_SPECTRUM - 1.0f;
-	float cx   = fminf(span, fmaxf(0.0f, roundf(x))) / span;
-	float cy   = fminf(span, fmaxf(0.0f, roundf(y - FLUX_CP_PAD))) / span;
-	float h = d->visual.hue, s = d->visual.saturation, v = d->visual.value;
-	switch (d->visual.spectrum) {
-	case XTK_SPECTRUM_HUE_VALUE        : h = cx * FLUX_CP_MAX_HUE, v = 1.0f - cy; break;
-	case XTK_SPECTRUM_SATURATION_VALUE : s = cx, v = 1.0f - cy; break;
-	default                            : h = cx * FLUX_CP_MAX_HUE, s = 1.0f - cy; break;
+	float u, y_frac, h, s, v;
+	if (d->visual.shape == XTK_SPECTRUM_RING) {
+		float r   = FLUX_CP_SPECTRUM * 0.5f;
+		float dx  = x - r;
+		float dy  = (y - FLUX_CP_PAD) - r;
+		float df  = fminf(1.0f, hypotf(dx, dy) / r);
+		float ang = atan2f(dy, dx);
+		if (ang < 0.0f) ang += 6.2831853f;
+		u      = ang / 6.2831853f;
+		y_frac = 1.0f - df;
 	}
+	else {
+		float span = FLUX_CP_SPECTRUM - 1.0f;
+		u          = fminf(span, fmaxf(0.0f, roundf(x))) / span;
+		y_frac     = fminf(span, fmaxf(0.0f, roundf(y - FLUX_CP_PAD))) / span;
+	}
+	flux_cp_hsvfromuv(&d->visual, u, y_frac, &h, &s, &v);
 	cp_set_hsv(d, h, s, v, 0);
 }
 
@@ -343,11 +369,16 @@ static void cp_pointer(void *ctx, float x, float y) {
 	if (d->dragging) cp_point(d, x, y);
 }
 
+static bool cp_hit_spectrum(ColorPickerData const *d, float x, float y) {
+	if (!d->visual.spectrum_vis) return false;
+	return x >= 0.0f && x < FLUX_CP_SPECTRUM && y >= FLUX_CP_PAD && y < FLUX_CP_PAD + FLUX_CP_SPECTRUM;
+}
+
 static void cp_press(void *ctx, float x, float y, int clicks) {
 	( void ) clicks;
 	ColorPickerData *d  = ctx;
 	FluxNodeRec     *nd = flux_store_find(d->store, d->node);
-	d->dragging         = x >= 0.0f && x < FLUX_CP_SPECTRUM && y >= FLUX_CP_PAD && y < FLUX_CP_PAD + FLUX_CP_SPECTRUM;
+	d->dragging         = cp_hit_spectrum(d, x, y);
 	d->visual.large     = d->dragging && nd && nd->state.pointer_type != FLUX_POINTER_MOUSE;
 	if (d->dragging) cp_point(d, x, y);
 }
@@ -358,21 +389,32 @@ static void cp_release(void *ctx) {
 	d->visual.large    = false;
 }
 
-static float cp_step(float now, float step, bool lower, float hi) {
+static float cp_step(float now, float step, bool lower, float lo, float hi) {
+	if (hi <= lo) return lo;
 	float next = now + (lower ? -step : step);
-	if (next < 0.0f) next = now == 0.0f ? hi : 0.0f;
-	if (next > hi) next = now == hi ? 0.0f : hi;
+	if (next < lo) next = now <= lo ? hi : lo;
+	if (next > hi) next = now >= hi ? lo : hi;
 	return next;
 }
 
+static int cp_axis_channel(uint8_t spectrum, bool horizontal) {
+	if (horizontal) {
+		if (spectrum == XTK_SPECTRUM_HUE_SATURATION || spectrum == XTK_SPECTRUM_HUE_VALUE) return 0;
+		if (spectrum == XTK_SPECTRUM_SATURATION_VALUE || spectrum == XTK_SPECTRUM_SATURATION_HUE) return 1;
+		return 2;
+	}
+	if (spectrum == XTK_SPECTRUM_SATURATION_HUE || spectrum == XTK_SPECTRUM_VALUE_HUE) return 0;
+	if (spectrum == XTK_SPECTRUM_HUE_SATURATION || spectrum == XTK_SPECTRUM_VALUE_SATURATION) return 1;
+	return 2;
+}
+
 static bool cp_key_target(ColorPickerData const *d, FluxKey key, int *c, bool *lower) {
+	if (!d->visual.spectrum_vis) return false;
 	bool horizontal = key == FLUX_KEY_LEFT || key == FLUX_KEY_RIGHT;
 	if (!horizontal && key != FLUX_KEY_UP && key != FLUX_KEY_DOWN) return false;
-	int  spectrum = d->visual.spectrum;
-	bool hue      = horizontal ? spectrum != XTK_SPECTRUM_SATURATION_VALUE : false;
-	*lower        = hue ? key == FLUX_KEY_LEFT : key == FLUX_KEY_RIGHT || key == FLUX_KEY_DOWN;
-	if (horizontal && spectrum == XTK_SPECTRUM_SATURATION_VALUE) *lower = !*lower;
-	*c = hue ? 0 : horizontal || spectrum == XTK_SPECTRUM_HUE_SATURATION ? 1 : 2;
+	*c     = cp_axis_channel(d->visual.spectrum, horizontal);
+	*lower = *c == 0 ? (key == FLUX_KEY_LEFT || key == FLUX_KEY_UP) : (key == FLUX_KEY_RIGHT || key == FLUX_KEY_DOWN);
+	if (horizontal && d->visual.spectrum == XTK_SPECTRUM_SATURATION_VALUE) *lower = !*lower;
 	return true;
 }
 
@@ -387,16 +429,15 @@ static bool cp_key(void *ctx, FluxKey key, bool down) {
 		cp_set_hsv(d, ( float ) hsv [0], ( float ) hsv [1], ( float ) hsv [2], 0);
 		return true;
 	}
-	float hi = c == 0 ? FLUX_CP_MAX_HUE : 100.0f, scale = c == 0 ? 1.0f : 100.0f;
-	hsv [c] = cp_step(( float ) hsv [c] * scale, 1.0f, lower, hi) / scale;
+	float lo    = ( float ) (c == 0 ? d->visual.min_hue : (c == 1 ? d->visual.min_sat : d->visual.min_val));
+	float hi    = ( float ) (c == 0 ? d->visual.max_hue : (c == 1 ? d->visual.max_sat : d->visual.max_val));
+	float scale = c == 0 ? 1.0f : 100.0f;
+	hsv [c]     = cp_step(( float ) hsv [c] * scale, 1.0f, lower, lo, hi < lo ? lo : hi) / scale;
 	cp_set_hsv(d, ( float ) hsv [0], ( float ) hsv [1], ( float ) hsv [2], 0);
 	return true;
 }
 
-static int cp_third_channel(ColorPickerData const *d) {
-	int spectrum = d->visual.spectrum;
-	return spectrum == XTK_SPECTRUM_SATURATION_VALUE ? 0 : spectrum == XTK_SPECTRUM_HUE_VALUE ? 1 : 2;
-}
+static int  cp_third_channel(ColorPickerData const *d) { return flux_cp_thirdchannel(d->visual.spectrum); }
 
 static bool cp_third_key(void *ctx, FluxKey key, bool down) {
 	ColorPickerData *d     = ctx;
@@ -475,13 +516,24 @@ static char const *cp_alpha_hover(void *ctx, float x, float y) {
 }
 
 static bool cp_spectrum_tip(void *ctx, char *text, size_t cap, FluxRect *local, FluxPlacement *placement) {
-	ColorPickerData *d        = ctx;
-	int              spectrum = d->visual.spectrum;
-	float            span     = FLUX_CP_SPECTRUM - 1.0f;
-	float cx = spectrum == XTK_SPECTRUM_SATURATION_VALUE ? d->visual.saturation : d->visual.hue / FLUX_CP_MAX_HUE;
-	float cy = spectrum == XTK_SPECTRUM_HUE_SATURATION ? 1.0f - d->visual.saturation : 1.0f - d->visual.value;
+	ColorPickerData *d = ctx;
+	if (!d->visual.spectrum_vis) return false;
+	float u, y_frac, px, py;
+	flux_cp_uvfromhsv(&d->visual, &u, &y_frac);
+	if (d->visual.shape == XTK_SPECTRUM_RING) {
+		float r   = FLUX_CP_SPECTRUM * 0.5f;
+		float ang = u * 6.2831853f;
+		float df  = 1.0f - y_frac;
+		px        = r + cosf(ang) * r * df;
+		py        = FLUX_CP_PAD + r + sinf(ang) * r * df;
+	}
+	else {
+		float span = FLUX_CP_SPECTRUM - 1.0f;
+		px         = u * span;
+		py         = FLUX_CP_PAD + y_frac * span;
+	}
 	snprintf(text, cap, "%s", cp_name(d->visual.color));
-	*local = (FluxRect) {cx * span - 8.0f, FLUX_CP_PAD + cy * span - 8.0f - CP_TIP_LIFT, 16.0f, 16.0f + CP_TIP_LIFT};
+	*local     = (FluxRect) {px - 8.0f, py - 8.0f - CP_TIP_LIFT, 16.0f, 16.0f + CP_TIP_LIFT};
 	*placement = FLUX_PLACEMENT_TOP;
 	return true;
 }
@@ -703,7 +755,19 @@ XentNodeId  flux_colorpicker_init(XentCtx *ctx, FluxStore *store, FluxControlEnv
 	  .node   = node,
 	  .dirty  = true,
 	  .valid  = true,
-	  .visual = {.color = {0xffffffffu}, .value = 1.0f}
+	  .visual = {
+				 .color             = {0xffffffffu},
+				 .value             = 1.0f,
+				 .max_hue           = 359,
+				 .max_sat           = 100,
+				 .max_val           = 100,
+				 .spectrum_vis      = true,
+				 .preview_vis       = true,
+				 .slider_vis        = true,
+				 .alpha_slider_vis  = true,
+				 .channel_input_vis = true,
+				 .alpha_input_vis   = true,
+				 .hex_input_vis     = true}
     };
 	nd->component_data               = d;
 	nd->destroy_component_data       = cp_destroy;
@@ -720,7 +784,7 @@ XentNodeId  flux_colorpicker_init(XentCtx *ctx, FluxStore *store, FluxControlEnv
 	nd->behavior.auto_tooltip        = cp_spectrum_tip;
 	nd->behavior.auto_tooltip_ctx    = d;
 	xent_setproto(ctx, node, XENT_PROTOCOL_ABSOLUTE);
-	xent_setsize(ctx, node, (XentSize) {FLUX_CP_CONTENT_W, flux_colorpicker_geom(false, false, false).height});
+	xent_setsize(ctx, node, (XentSize) {FLUX_CP_CONTENT_W, flux_colorpicker_geomof(&d->visual).height});
 	xent_setminsize(ctx, node, (XentSize) {FLUX_CP_CONTENT_W, 0});
 	xent_setmaxsize(ctx, node, (XentSize) {392, NAN});
 	xent_setfocusable(ctx, node, true);
@@ -768,9 +832,8 @@ static void cp_uia_labels(ColorPickerData *d) {
 	static char const *const names [CP_FIELDS]
 	  = {"Red", "Green", "Blue", "Hue", "Saturation", "Value (Brightness)", "Opacity", NULL};
 	static char const *const third [3] = {"Hue", "Saturation", "Value (Brightness)"};
-	int                      spectrum  = d->visual.spectrum;
-	int          channel = spectrum == XTK_SPECTRUM_SATURATION_VALUE ? 0 : spectrum == XTK_SPECTRUM_HUE_VALUE ? 1 : 2;
-	FluxNodeRec *t = flux_store_find(d->store, d->third), *a = flux_store_find(d->store, d->alpha_slider);
+	int                      channel   = flux_cp_thirdchannel(d->visual.spectrum);
+	FluxNodeRec             *t = flux_store_find(d->store, d->third), *a = flux_store_find(d->store, d->alpha_slider);
 	if (t) t->uia = &cp_uia_third;
 	if (a) a->uia = &cp_uia_alpha;
 	flux_uia_partlabel(d->ctx, d->third, third [channel], xent_sem_enabled(d->ctx, d->third));
@@ -791,25 +854,22 @@ void flux_colorpicker_sync(XentNodeId node, FluxNodeRec *nd) {
 	bool                alpha = d->visual.alpha;
 	FluxColorPickerGeom g     = flux_colorpicker_geomof(&d->visual);
 	float               w     = FLUX_CP_CONTENT_W;
-	bool                shown = g.entries;
-	cp_place(d, d->third, (FluxRect) {0, g.third_y, w, FLUX_CP_SLIDER_H}, true, enabled);
-	cp_place(d, d->alpha_slider, (FluxRect) {0, g.alpha_y, w, FLUX_CP_SLIDER_H}, alpha, enabled);
-	cp_place(
-	  d, d->more, (FluxRect) {w - FLUX_CP_MORE_W, g.more_y, FLUX_CP_MORE_W, FLUX_CP_ROW_H}, d->visual.more_button,
-	  enabled
-	);
-	cp_place(d, d->combo, (FluxRect) {0, g.entries_y, FLUX_CP_FIELD_W, FLUX_CP_ROW_H}, shown, enabled);
-	cp_place(
-	  d, d->field [CP_HEX], (FluxRect) {w - FLUX_CP_HEX_W, g.entries_y, FLUX_CP_HEX_W, FLUX_CP_ROW_H}, shown, enabled
-	);
+	float               sp    = d->visual.spectrum_vis ? FLUX_CP_SPECTRUM : 0.0f;
+	xent_setfocusable(d->ctx, node, d->visual.spectrum_vis && enabled);
+	xent_setcollapsed(d->ctx, d->spectrum, !d->visual.spectrum_vis);
+	flux_uia_partplace(d->ctx, d->spectrum, (XentRect) {0.0f, FLUX_CP_PAD, sp, sp}, (XentPoint) {0});
+	cp_place(d, d->third, (FluxRect) {0, g.third_y, w, FLUX_CP_SLIDER_H}, g.third_vis, enabled);
+	cp_place(d, d->alpha_slider, (FluxRect) {0, g.alpha_y, w, FLUX_CP_SLIDER_H}, g.alpha_slider_vis, enabled);
+	cp_place(d, d->more, (FluxRect) {w - FLUX_CP_MORE_W, g.more_y, FLUX_CP_MORE_W, FLUX_CP_ROW_H}, g.more_vis, enabled);
+	cp_place(d, d->combo, (FluxRect) {0, g.entries_y, FLUX_CP_FIELD_W, FLUX_CP_ROW_H}, g.combo_vis, enabled);
+	cp_place(d, d->field [CP_HEX], (FluxRect) {g.hex_x, g.entries_y, FLUX_CP_HEX_W, FLUX_CP_ROW_H}, g.hex_vis, enabled);
 	for (int i = 0; i < 3; ++i) {
 		FluxRect row = {0, flux_colorpicker_rowy(&g, i), FLUX_CP_FIELD_W, FLUX_CP_ROW_H};
-		cp_place(d, d->field [CP_RED + i], row, shown && !d->visual.hsv, enabled);
-		cp_place(d, d->field [CP_HUE + i], row, shown && d->visual.hsv, enabled);
+		cp_place(d, d->field [CP_RED + i], row, g.channels_vis && !d->visual.hsv, enabled);
+		cp_place(d, d->field [CP_HUE + i], row, g.channels_vis && d->visual.hsv, enabled);
 	}
 	cp_place(
-	  d, d->field [CP_ALPHA], (FluxRect) {0, flux_colorpicker_rowy(&g, 3), FLUX_CP_FIELD_W, FLUX_CP_ROW_H},
-	  shown && alpha, enabled
+	  d, d->field [CP_ALPHA], (FluxRect) {0, g.alpha_row_y, FLUX_CP_FIELD_W, FLUX_CP_ROW_H}, g.alpha_input_vis, enabled
 	);
 	FluxTextBoxState *hex = cp_textbox(d, CP_HEX);
 	if (hex) hex->max_length = alpha ? 9u : 7u;
@@ -817,19 +877,63 @@ void flux_colorpicker_sync(XentNodeId node, FluxNodeRec *nd) {
 	xent_seth(d->ctx, node, g.height);
 }
 
+static int16_t cp_clamp_i16(int32_t v, int32_t lo, int32_t hi) { return ( int16_t ) (v < lo ? lo : (v > hi ? hi : v)); }
+
+static bool    cp_set_vis(ColorPickerData *d, XtkPropertyId property, bool b) {
+	switch (property) {
+	case XTK_PROP_ALPHA_ENABLED         : d->visual.alpha = b; return true;
+	case XTK_PROP_MORE_BUTTON_VISIBLE   : d->visual.more_button = b; return true;
+	case XTK_PROP_SPECTRUM_VISIBLE      : d->visual.spectrum_vis = b; return true;
+	case XTK_PROP_COLOR_PREVIEW_VISIBLE : d->visual.preview_vis = b; return true;
+	case XTK_PROP_COLOR_SLIDER_VISIBLE  : d->visual.slider_vis = b; return true;
+	case XTK_PROP_ALPHA_SLIDER_VISIBLE  : d->visual.alpha_slider_vis = b; return true;
+	case XTK_PROP_CHANNEL_INPUT_VISIBLE : d->visual.channel_input_vis = b; return true;
+	case XTK_PROP_ALPHA_INPUT_VISIBLE   : d->visual.alpha_input_vis = b; return true;
+	case XTK_PROP_HEX_INPUT_VISIBLE     : d->visual.hex_input_vis = b; return true;
+	case XTK_PROP_HAS_PREV_COLOR        : d->visual.has_previous_color = b; return true;
+	default                             : return false;
+	}
+}
+
+static bool cp_set_bound(ColorPickerData *d, XtkPropertyId property, int32_t v) {
+	switch (property) {
+	case XTK_PROP_MIN_HUE        : d->visual.min_hue = cp_clamp_i16(v, 0, 359); break;
+	case XTK_PROP_MAX_HUE        : d->visual.max_hue = cp_clamp_i16(v, 0, 359); break;
+	case XTK_PROP_MIN_SATURATION : d->visual.min_sat = cp_clamp_i16(v, 0, 100); break;
+	case XTK_PROP_MAX_SATURATION : d->visual.max_sat = cp_clamp_i16(v, 0, 100); break;
+	case XTK_PROP_MIN_VALUE      : d->visual.min_val = cp_clamp_i16(v, 0, 100); break;
+	case XTK_PROP_MAX_VALUE      : d->visual.max_val = cp_clamp_i16(v, 0, 100); break;
+	default                      : return false;
+	}
+	cp_clamp_hsv(d, &d->visual.hue, &d->visual.saturation, &d->visual.value);
+	d->visual.color = flux_color_fromhsv(d->visual.hue, d->visual.saturation, d->visual.value, cp_alpha(d));
+	return true;
+}
+
 bool flux_colorpicker_set(FluxStore *store, XentNodeId node, XtkPropertyId property, XtkValue const *value) {
 	ColorPickerData *d = cp_data(store, node);
 	if (!d) return false;
 	if (property == XTK_PROP_COLOR && d->visual.color.rgba == value->u.color.rgba) return true;
+	if (value->kind == XTK_VALUE_BOOL && cp_set_vis(d, property, value->u.b)) {
+		d->dirty = true;
+		cp_apply(d, d->visual.color, 0, false);
+		return true;
+	}
+	if (value->kind == XTK_VALUE_I32 && cp_set_bound(d, property, value->u.i32)) {
+		d->dirty = true;
+		cp_apply(d, d->visual.color, 0, false);
+		return true;
+	}
 	switch (property) {
 	case XTK_PROP_COLOR :
 		d->visual.color.rgba = value->u.color.rgba;
 		flux_color_tohsv(d->visual.color, &d->visual.hue, &d->visual.saturation, &d->visual.value);
+		cp_clamp_hsv(d, &d->visual.hue, &d->visual.saturation, &d->visual.value);
 		break;
-	case XTK_PROP_ALPHA_ENABLED       : d->visual.alpha = value->u.b; break;
-	case XTK_PROP_MORE_BUTTON_VISIBLE : d->visual.more_button = value->u.b; break;
-	case XTK_PROP_SPECTRUM            : d->visual.spectrum = ( uint8_t ) value->u.u32; break;
-	default                           : return false;
+	case XTK_PROP_PREV_COLOR     : d->visual.previous_color.rgba = value->u.color.rgba; break;
+	case XTK_PROP_SPECTRUM       : d->visual.spectrum = ( uint8_t ) value->u.u32; break;
+	case XTK_PROP_SPECTRUM_SHAPE : d->visual.shape = ( uint8_t ) value->u.u32; break;
+	default                      : return false;
 	}
 	d->dirty = true;
 	cp_apply(d, d->visual.color, 0, false);

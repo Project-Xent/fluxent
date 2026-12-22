@@ -30,6 +30,7 @@ typedef struct FluxPersonPictureState {
 	char const *badge_text;
 	int         badge_number;
 	bool        is_group;
+	bool        image_shown;
 
 	char        resolved [12];
 } FluxPersonPictureState;

@@ -164,6 +164,10 @@ static void prop_localized_type(FluxUia *self, int role, VARIANT *out) {
 static void prop_accelerator(FluxUia *self, int role, VARIANT *out) {
 	( void ) role;
 	prop_app_text(self, FLUX_A11Y_ACCELERATOR, out);
+	if (out->vt != VT_EMPTY || flux_node_type(self->info.store, self->node) != FLUX_CONTROL_PASSWORD_BOX) return;
+	FluxNodeRec const      *nd = flux_store_find(self->info.store, self->node);
+	FluxTextBoxState const *tb = nd ? ( FluxTextBoxState const * ) nd->component_data : NULL;
+	if (tb && tb->reveal != FLUX_REVEAL_HIDDEN) put_wide(out, L"ALT F8 to show password");
 }
 
 static void prop_access_key(FluxUia *self, int role, VARIANT *out) {

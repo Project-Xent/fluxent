@@ -62,6 +62,7 @@ target("fluxent")
                  "cwinrt-bindings-globalization-datetimeformatting",
                  "cwinrt-bindings-globalization-numberformatting",
                  "cwinrt-bindings-data-text",
+                 "cwinrt-bindings-system-userprofile",
                  "cwinrt-bindings-ui-input")
     else
         add_packages("xent-core", "xent-kit", "cwinrt", { public = true })
@@ -237,6 +238,12 @@ gui_binary("titlebar_demo", { "examples/titlebar_demo" })
 gui_binary("installer_wizard", { "examples/installer_wizard" })
 gui_binary("shell_demo", { "examples/shell_demo" })
 gui_binary("multilang_inbox", { "examples/multilang_inbox" })
+gui_binary("xentaskmgr", { "examples/xentaskmgr" })
+target("xentaskmgr")
+    add_includedirs("examples/xentaskmgr/ui")
+    add_files("examples/xentaskmgr/xentaskmgr.rc")
+    add_syslinks("iphlpapi", "psapi", "pdh", "wtsapi32", "ntdll", "powrprof", "version", "dbghelp", "shlwapi", "dwmapi", "kernel32", "shell32", "ole32", "dxgi", "d3d12", "setupapi", "wlanapi")
+target_end()
 
 target("bench_fx_release")
     set_default(false)

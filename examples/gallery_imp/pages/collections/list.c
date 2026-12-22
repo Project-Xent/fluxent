@@ -180,5 +180,18 @@ bool page_listview_build(PageBuild *b) {
 		.set = XTK_LIST_H_MASK | XTK_LIST_SEL_MASK | XTK_LIST_NITEM_MASK, .h = 360.0f, .sel = -1, .nitem = total}
 	);
 	page_groups(b, contacts, groups, 26, contact_header, contact_row);
+	XtkLocalId nocheck = xtk_list_create(
+	  b->txn, page_example(b, parent, "Multi-select without check boxes (multicheck = false)."),
+	  &(XtkListProps) {
+		.set
+	    = XTK_LIST_H_MASK | XTK_LIST_NITEM_MASK | XTK_LIST_ITEMH_MASK | XTK_LIST_MODE_MASK | XTK_LIST_MULTICHECK_MASK,
+		.h          = 160.0f,
+		.nitem      = 6,
+		.itemh      = 36.0f,
+		.mode       = XTK_LIST_SELECT_MULTIPLE,
+		.multicheck = false,
+	  }
+	);
+	page_list(b, nocheck, list_row);
 	return true;
 }

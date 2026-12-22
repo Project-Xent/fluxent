@@ -2,6 +2,8 @@
 #include <fluxent/flux_host.h>
 #include <xtk/xtk_catalog.h>
 #include "store/flux_node_rec.h"
+#include "bridge/flux_internal.h"
+#include "controls/flux_field.h"
 #include "controls/behavior/flux_hyperlink_action.h"
 #include "controls/draw/flux_control_draw.h"
 #include "runtime/flux_str.h"
@@ -9,9 +11,12 @@
 #include "controls/factory/flux_init_container.h"
 #include "controls/factory/flux_init_media.h"
 #include "controls/factory/flux_init_value.h"
+#include "render/flux_fluent.h"
 #include "render/flux_engine.h"
+#include <xent/xent_text.h>
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -35,6 +40,9 @@ static void checkbox_data_destroy(void *component_data) {
 	FluxCheckboxState *cd = ( FluxCheckboxState * ) component_data;
 	if (!cd) return;
 	flux_str_free(cd->label);
+	flux_str_free(cd->group_name);
+	flux_str_free(cd->on_content);
+	flux_str_free(cd->off_content);
 	free(cd);
 }
 
@@ -214,6 +222,144 @@ static void checkbox_click_trampoline(void *ctx) {
 	if (cd->on_change) cd->on_change(cd->on_change_ctx, cd->state);
 }
 
+static bool radio_same_group(FluxCheckboxState const *a, FluxCheckboxState const *b) {
+	bool a_named = a->group_name && a->group_name [0];
+	bool b_named = b->group_name && b->group_name [0];
+	if (a_named != b_named) return false;
+	return !a_named || strcmp(a->group_name, b->group_name) == 0;
+}
+
+static FluxCheckboxState const *radio_state(FluxStore *store, XentNodeId id) {
+	FluxNodeRec const *nd = flux_store_find(store, id);
+	return nd && nd->component_type == FLUX_CONTROL_RADIO ? ( FluxCheckboxState const * ) nd->component_data : NULL;
+}
+
+bool flux_radio_samegroup(FluxStore *store, XentNodeId a, XentNodeId b) {
+	FluxCheckboxState const *left  = radio_state(store, a);
+	FluxCheckboxState const *right = radio_state(store, b);
+	return left && right && radio_same_group(left, right);
+}
+
+bool flux_radio_uiaselected(FluxStore *store, XentNodeId node) {
+	FluxCheckboxState const *cd = radio_state(store, node);
+	return cd && cd->state == FLUX_CHECK_CHECKED;
+}
+
+bool flux_radio_grouped(FluxStore *store, XentNodeId id) {
+	FluxCheckboxState const *cd = radio_state(store, id);
+	return cd && cd->group_name && cd->group_name [0];
+}
+
+static bool radio_rival(FluxCheckboxState const *chosen, XentNodeId id) {
+	if (id == chosen->node) return false;
+	FluxCheckboxState const *other = radio_state(chosen->store, id);
+	return other && other->state != FLUX_CHECK_UNCHECKED && radio_same_group(chosen, other);
+}
+
+static size_t radio_collect(FluxCheckboxState const *chosen, XentNodeId root, bool deep, XentNodeId *out) {
+	size_t n = 0;
+	for (XentNodeId c = xent_node_first(chosen->ctx, root); c != XENT_NODE_INVALID; c = xent_node_next(chosen->ctx, c))
+	{
+		if (radio_rival(chosen, c)) {
+			if (out) out [n] = c;
+			n++;
+		}
+		if (deep) n += radio_collect(chosen, c, true, out ? out + n : NULL);
+	}
+	return n;
+}
+
+static size_t radio_rivals(FluxCheckboxState const *chosen, XentNodeId **out) {
+	XentNodeId root = xent_node_parent(chosen->ctx, chosen->node);
+	bool       deep = chosen->group_name && chosen->group_name [0];
+	*out            = NULL;
+	if (root != XENT_NODE_INVALID && flux_node_type(chosen->store, root) == FLUX_CONTROL_RADIO_BUTTONS) return 0;
+	if (!deep && root == XENT_NODE_INVALID) return 0;
+	if (deep) root = chosen->node;
+	while (deep && xent_node_parent(chosen->ctx, root) != XENT_NODE_INVALID) root = xent_node_parent(chosen->ctx, root);
+	size_t count = radio_collect(chosen, root, deep, NULL);
+	*out         = count ? ( XentNodeId * ) malloc(count * sizeof(XentNodeId)) : NULL;
+	return *out ? radio_collect(chosen, root, deep, *out) : 0;
+}
+
+static void radio_uncheck(FluxStore *store, XentNodeId id) {
+	FluxNodeRec *nd = flux_store_find(store, id);
+	if (!nd || nd->component_type != FLUX_CONTROL_RADIO || !nd->component_data) return;
+	FluxCheckboxState *cd = ( FluxCheckboxState * ) nd->component_data;
+	if (cd->state == FLUX_CHECK_UNCHECKED) return;
+	flux_checkbox_setstate(cd, FLUX_CHECK_UNCHECKED);
+	if (cd->on_change) cd->on_change(cd->on_change_ctx, cd->state);
+	flux_input_routeevent(
+	  flux_store_host(store), id, XTK_EVENT_CHANGE_BOOL,
+	  (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_BOOL, .u.b = false}, XTK_EVENT_CAUSE_USER
+	);
+}
+
+static void radio_click_trampoline(void *ctx) {
+	FluxCheckboxState *cd = ( FluxCheckboxState * ) ctx;
+	if (!cd || cd->state == FLUX_CHECK_CHECKED) return;
+	FluxStore  *store = cd->store;
+	XentNodeId  node  = cd->node;
+	XentNodeId *rivals;
+	size_t      count = radio_rivals(cd, &rivals);
+	flux_checkbox_setstate(cd, FLUX_CHECK_CHECKED);
+	for (size_t i = 0; i < count; i++) radio_uncheck(store, rivals [i]);
+	free(rivals);
+	if (flux_node_type(store, node) != FLUX_CONTROL_RADIO) return;
+	cd = ( FluxCheckboxState * ) flux_store_find(store, node)->component_data;
+	flux_checkbox_setstate(cd, FLUX_CHECK_CHECKED);
+	if (cd->on_change) cd->on_change(cd->on_change_ctx, cd->state);
+}
+
+char const *flux_switch_text(FluxCheckboxState const *cd, bool on) {
+	bool        set = on ? cd->on_set : cd->off_set;
+	char const *val = on ? cd->on_content : cd->off_content;
+	if (!set) return on ? "On" : "Off";
+	return (val && val [0]) ? val : NULL;
+}
+
+void flux_switch_uianame(FluxStore *store, XentNodeId node, char *out, size_t size) {
+	FluxNodeRec *nd = flux_store_find(store, node);
+	if (!nd || !nd->component_data) return;
+	FluxCheckboxState const *cd     = ( FluxCheckboxState const * ) nd->component_data;
+	bool                     on     = cd->state == FLUX_CHECK_CHECKED;
+	char const              *text   = (on ? cd->on_set : cd->off_set) ? flux_switch_text(cd, on) : NULL;
+	char const              *header = flux_field_header(store, node);
+	bool                     both   = header && header [0] && text;
+	snprintf(out, size, "%s%s%s", header ? header : "", both ? " " : "", text ? text : "");
+}
+
+static float switch_measure_width(XentCtx *ctx, char const *text) {
+	if (!text || !text [0]) return 0.0f;
+	XentTextMeasureReq req
+	  = {.text = text, .font_size = 14.0f, .font_weight = 400u, .width_mode = XENT_MEASURE_UNDEFINED};
+	XentTextMetrics m = {0};
+	return xent_text_measure(ctx, &req, &m) ? m.width : 0.0f;
+}
+
+void flux_switch_updatemetrics(FluxStore *store, XentNodeId node) {
+	FluxNodeRec *nd = flux_store_find(store, node);
+	if (!nd || nd->component_type != FLUX_CONTROL_SWITCH || !nd->component_data) return;
+	FluxCheckboxState const *cd  = ( FluxCheckboxState const * ) nd->component_data;
+	XentCtx                 *ctx = flux_store_ctx(store);
+	char const              *on  = flux_switch_text(cd, true);
+	char const              *off = flux_switch_text(cd, false);
+	if (!on && !off) {
+		xent_settext(ctx, node, NULL);
+		xent_setp(ctx, node, (XentInsets) {0});
+		xent_setsize(ctx, node, (XentSize) {FLUX_TOGGLE_WIDTH, 32.0f});
+		xent_setminsize(ctx, node, (XentSize) {FLUX_TOGGLE_WIDTH, 32.0f});
+		return;
+	}
+	char const *wider = switch_measure_width(ctx, on) >= switch_measure_width(ctx, off) ? (on ? on : off) : off;
+	xent_settext(ctx, node, wider);
+	xent_setlinebreak(ctx, node, XENT_LINEBREAK_NOWRAP);
+	xent_setfontsize(ctx, node, 14.0f);
+	xent_setp(ctx, node, (XentInsets) {FLUX_TOGGLE_WIDTH + 12.0f, 5.0f, 0.0f, 5.0f});
+	xent_setsize(ctx, node, (XentSize) {NAN, 32.0f});
+	xent_setminsize(ctx, node, (XentSize) {FLUX_TOGGLE_WIDTH, 32.0f});
+}
+
 void flux_toggle_applymetrics(XentCtx *ctx, XentNodeId node, FluxControlType type, char const *label) {
 	if (type == FLUX_CONTROL_CHECKBOX) {
 		xent_settext(ctx, node, label && label [0] ? label : NULL);
@@ -238,6 +384,56 @@ static void toggle_default_metrics(FluxToggleDesc const *info, XentNodeId node, 
 	flux_toggle_applymetrics(info->ctx, node, type, info->label);
 }
 
+static float constexpr SWITCH_TAP_MOUSE = 4.0f;
+static float constexpr SWITCH_TAP_TOUCH = 10.0f;
+
+static void switch_pointer_down(void *ctx, float x, float y, int click_count) {
+	( void ) click_count;
+	FluxCheckboxState *cd = ( FluxCheckboxState * ) ctx;
+	cd->dragging          = true;
+	cd->dragged           = false;
+	cd->drag_origin       = (FluxPoint) {x, y};
+	cd->drag_knob         = cd->state == FLUX_CHECK_CHECKED ? FLUX_TOGGLE_TRAVEL : 0.0f;
+}
+
+static void switch_pointer_move(void *ctx, float x, float y) {
+	FluxCheckboxState *cd = ( FluxCheckboxState * ) ctx;
+	if (!cd->dragging) return;
+	FluxNodeRec const *nd    = flux_store_find(cd->store, cd->node);
+	bool               touch = nd && nd->state.pointer_type == FLUX_POINTER_TOUCH;
+	float              slop  = touch ? SWITCH_TAP_TOUCH : SWITCH_TAP_MOUSE;
+	float              dx    = x - cd->drag_origin.x;
+	if (fabsf(dx) > slop || fabsf(y - cd->drag_origin.y) > slop) cd->dragged = true;
+	cd->drag_knob = (cd->state == FLUX_CHECK_CHECKED ? FLUX_TOGGLE_TRAVEL : 0.0f) + dx;
+}
+
+static bool switch_release(void *ctx) {
+	FluxCheckboxState *cd = ( FluxCheckboxState * ) ctx;
+	if (!cd->dragging) return false;
+	cd->dragging = false;
+	if (!cd->dragged) return false;
+	float half    = FLUX_TOGGLE_TRAVEL * 0.5f;
+	bool  toggled = cd->state == FLUX_CHECK_CHECKED ? cd->drag_knob <= half : cd->drag_knob >= half;
+	if (!toggled) return true;
+	XtkHost *host = flux_store_host(cd->store);
+	if (host) flux_input_routeactivation(host, cd->store, cd->node, XTK_EVENT_CAUSE_USER);
+	else checkbox_click_trampoline(cd);
+	return true;
+}
+
+static void switch_cancel(void *ctx) { (( FluxCheckboxState * ) ctx)->dragging = false; }
+
+static void switch_bind_drag(FluxNodeRec *nd, FluxCheckboxState *cd) {
+	nd->behavior.on_pointer_down     = switch_pointer_down;
+	nd->behavior.on_pointer_down_ctx = cd;
+	nd->behavior.on_pointer_move     = switch_pointer_move;
+	nd->behavior.on_pointer_move_ctx = cd;
+	nd->behavior.on_release          = switch_release;
+	nd->behavior.on_release_ctx      = cd;
+	nd->behavior.on_cancel           = switch_cancel;
+	nd->behavior.on_cancel_ctx       = cd;
+}
+
 static XentNodeId create_toggle_node(FluxToggleDesc const *info, FluxControlType type) {
 	XentNodeId node = flux_factory_createnode(info->ctx, info->store, info->parent, type);
 	if (node == XENT_NODE_INVALID) return XENT_NODE_INVALID;
@@ -253,15 +449,21 @@ static XentNodeId create_toggle_node(FluxToggleDesc const *info, FluxControlType
 	}
 	cd->label                  = flux_str_dup(info->label);
 	cd->ctx                    = info->ctx;
+	cd->store                  = info->store;
 	cd->node                   = node;
 	cd->state                  = info->checked ? FLUX_CHECK_CHECKED : FLUX_CHECK_UNCHECKED;
+	cd->is_radio               = type == FLUX_CONTROL_RADIO;
 	cd->on_change              = info->on_change;
 	cd->on_change_ctx          = info->userdata;
 
 	nd->component_data         = cd;
 	nd->destroy_component_data = checkbox_data_destroy;
-	nd->behavior.on_click      = checkbox_click_trampoline;
+	nd->behavior.on_click      = cd->is_radio ? radio_click_trampoline : checkbox_click_trampoline;
 	nd->behavior.on_click_ctx  = cd;
+	if (type == FLUX_CONTROL_SWITCH) {
+		switch_bind_drag(nd, cd);
+		flux_switch_updatemetrics(info->store, node);
+	}
 
 	if (info->label) xent_sem_setlabel(info->ctx, node, info->label);
 	xent_setfocusable(info->ctx, node, true);

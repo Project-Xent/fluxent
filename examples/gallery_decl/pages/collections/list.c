@@ -202,6 +202,22 @@ XtkEl *page_listview(XtkUi *ui, Model const *m) {
 			),
 			NAN, 360.0f
 		  )
+		),
+		example(
+		  ui, "Multi-select without check boxes (no_multi_checkbox = true).",
+		  xtk_sized(
+			xtk_list(
+			  ui,
+			  (XtkListDesc) {
+				.nitem             = 6,
+				.itemh             = 36.0f,
+				.item              = list_row,
+				.sel_mode          = XTK_LIST_SELECT_MULTIPLE,
+				.no_multi_checkbox = true,
+			  }
+			),
+			NAN, 160.0f
+		  )
 		)
 	  )
 	);

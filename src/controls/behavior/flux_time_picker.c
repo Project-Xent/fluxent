@@ -34,7 +34,7 @@ static int  time_step(FluxTimePickerState const *td) { return td->step > 0 ? td-
 
 static void time_resolve_order(FluxTimePickerState *td) {
 	int all [3];
-	flux_locale_timeorder(all);
+	flux_locale_timeorder_clock(td->h12, all);
 	td->columns = 0;
 	for (int i = 0; i < 3; ++i)
 		if (all [i] != COL_PERIOD || td->h12) td->order [td->columns++] = all [i];
@@ -183,7 +183,7 @@ static void time_spoken(FluxPickerState const *pd, char *out, size_t size) {
 	FluxTimePickerState const *td = ( FluxTimePickerState const * ) pd;
 	SYSTEMTIME                 st = {.wYear = 2000, .wMonth = 1, .wDay = 1};
 	wchar_t                    text [64];
-	if (td->minutes <= 0) return;
+	if (td->minutes < 0) return;
 	st.wHour   = ( WORD ) (td->minutes / 60);
 	st.wMinute = ( WORD ) (td->minutes % 60);
 	if (!GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &st, td->h12 ? L"h:mm tt" : L"HH:mm", text, 64)) return;

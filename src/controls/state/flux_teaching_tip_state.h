@@ -44,6 +44,8 @@ typedef struct FluxTeachingTipState {
 	int8_t                   tail_visibility;
 	bool                     light_dismiss;
 	bool                     untargeted;
+	bool                     constrain_to_root;
+	uint8_t                  hero_placement;
 	float                    placement_margin;
 	bool                     open;
 	void                     (*on_action)(void *ctx);

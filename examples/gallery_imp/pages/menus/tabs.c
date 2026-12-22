@@ -24,7 +24,7 @@ static void tab_items(GalleryApp *g, XtkTxn *txn, XtkNodeRef tabs) {
 static XtkLocalId tab_content(GalleryApp *g, XtkTxn *txn, XtkNodeRef tabs) {
 	Model const *m = &g->model;
 	if (m->ntab == 0) return XTK_LOCAL_INVALID;
-	XtkLocalId col = ui_card(txn, tabs, 8.0f, XENT_FLEX_ALIGN_STRETCH, 16.0f);
+	XtkLocalId col = ui_padded(txn, tabs, 8.0f, XENT_FLEX_ALIGN_STRETCH, 16.0f);
 	ui_text(
 	  txn, xtk_ref_local(col), gallery_fmt(g, "Document %d", m->tab_ids [tab_sel(m)]), 20.0f, FLUX_FONT_SEMI_BOLD
 	);
@@ -67,5 +67,32 @@ bool page_tabview_build(PageBuild *b) {
 	xtk_tabs_oninvoke(b->txn, ref, page_post, page_bind(b, MSG_TAB_ADD));
 	page_keep(b, MSG_TAB_SELECT, tabs);
 	page_keepx(b, 0, tab_content(b->app, b->txn, ref));
+	XtkNodeRef ex2
+	  = page_example(b, parent, "Compact width mode, OnHover close buttons, non-closable first tab, reorder disabled.");
+	XtkLocalId tv2    = xtk_tabs_create(b->txn, ex2, &(XtkSelectionProps) {.set = XTK_SELECTION_H_MASK, .h = 160.0f});
+	XtkNodeRef r2     = xtk_ref_local(tv2);
+	XtkTabDesc ct [3] = {
+	  {.icon = "Pin", .label = "Pinned", .not_closable = true},
+	  {.icon = "Document", .label = "Alpha"},
+	  {.icon = "Document", .label = "Beta"},
+	};
+	xtk_txn_settabs(b->txn, r2, ct, 3);
+	xtk_txn_set(b->txn, r2, XTK_PROP_ITEM_COUNT, (XtkValue) {.kind = XTK_VALUE_I32, .u.i32 = 3}, (XtkChangeStamp) {0});
+	xtk_txn_set(
+	  b->txn, r2, XTK_PROP_SELECTED_INDEX, (XtkValue) {.kind = XTK_VALUE_I32, .u.i32 = 0}, (XtkChangeStamp) {0}
+	);
+	xtk_txn_set(
+	  b->txn, r2, XTK_PROP_TAB_WIDTH_MODE, (XtkValue) {.kind = XTK_VALUE_ENUM, .u.u32 = XTK_TAB_WIDTH_COMPACT},
+	  (XtkChangeStamp) {0}
+	);
+	xtk_txn_set(
+	  b->txn, r2, XTK_PROP_CLOSE_OVERLAY_MODE, (XtkValue) {.kind = XTK_VALUE_ENUM, .u.u32 = XTK_TAB_CLOSE_ON_HOVER},
+	  (XtkChangeStamp) {0}
+	);
+	xtk_txn_set(
+	  b->txn, r2, XTK_PROP_CAN_REORDER, (XtkValue) {.kind = XTK_VALUE_BOOL, .u.b = false}, (XtkChangeStamp) {0}
+	);
+	XtkLocalId c2 = ui_padded(b->txn, r2, 0.0f, XENT_FLEX_ALIGN_STRETCH, 12.0f);
+	ui_text(b->txn, xtk_ref_local(c2), "Compact + OnHover close + Pinned tab", 14.0f, FLUX_FONT_REGULAR);
 	return true;
 }

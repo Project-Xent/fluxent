@@ -14,6 +14,8 @@ typedef struct FluxTextState {
 	FluxColor      text_color;
 	float          font_size;
 	FluxFontWeight font_weight;
+	XentFontSlant  slant;
+	uint8_t        decorations;
 	FluxTextAlign  alignment;
 	FluxTextVAlign vertical_alignment;
 	uint8_t        max_lines;

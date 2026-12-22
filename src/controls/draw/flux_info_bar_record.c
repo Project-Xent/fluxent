@@ -1,14 +1,8 @@
 #include "controls/draw/flux_control_record_internal.h"
-#include "fluxent/flux_text.h"
-
-#include <string.h>
 
 #define IB_PAD_LEFT      16.0f
 #define IB_ICON_TOP      16.0f
 #define IB_ICON_SIZE     16.0f
-#define IB_ICON_GAP      14.0f
-#define IB_TEXT_TOP      14.0f
-#define IB_MSG_GAP       12.0f
 #define IB_TEXT_FONT     14.0f
 #define IB_CLOSE_SIZE    38.0f
 #define IB_CLOSE_MARGIN  5.0f
@@ -46,22 +40,13 @@ static IbSeverity ib_severity(int sev, bool dark, FluxThemeColors const *t) {
 	return (IbSeverity) {bg [d][s], icon_bg, inv, glyph [s]};
 }
 
-static float ib_draw_run(
-  XentDlBuilder *b, FluxText *tr, char const *text, float x, float top, float right, uint16_t weight, FluxColor color
+static bool ib_draw_text(
+  XentDlBuilder *b, FluxRect const *bounds, XentRect part, char const *text, uint16_t weight, FluxColor color
 ) {
-	if (!text || !text [0] || x >= right) return x;
-	float         avail = right - x;
-	FluxTextStyle ms;
-	memset(&ms, 0, sizeof(ms));
-	ms.font_size    = IB_TEXT_FONT;
-	ms.font_weight  = ( FluxFontWeight ) weight;
-	ms.word_wrap    = true;
-	float         w = tr ? flux_minf(flux_text_measure(tr, text, &ms, avail).w, avail) : 0.0f;
-	FluxRect      r = {x, top, avail, flux_maxf(20.0f, tr ? flux_text_measure(tr, text, &ms, avail).h : 20.0f)};
-	XentTextStyle style
-	  = {.font_size = IB_TEXT_FONT, .font_weight = weight, .h_align = 0u, .v_align = 0u, .flags = XENT_DL_TEXT_WRAP};
-	if (!flux_rec_textex(b, &r, text, &style, color)) return x;
-	return x + w;
+	if (part.w <= 0.0f) return true;
+	FluxRect      r     = {bounds->x + part.x, bounds->y + part.y, part.w, part.h};
+	XentTextStyle style = {.font_size = IB_TEXT_FONT, .font_weight = weight, .flags = XENT_DL_TEXT_WRAP};
+	return flux_rec_textex(b, &r, text, &style, color);
 }
 
 static bool ib_draw_close_contrast(
@@ -96,11 +81,40 @@ ib_draw_severity(XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const
 	float                  radius    = snap->corner_radius > 0.0f ? snap->corner_radius : FLUX_CORNER_RADIUS;
 	FluxColor              border    = t->contrast.active ? t->contrast.button_text : t->card_stroke_default;
 	float                  thickness = t->contrast.active ? 2.0f : FLUX_STROKE_WIDTH;
-	FluxRect               icon      = {bounds->x + IB_PAD_LEFT, bounds->y + IB_ICON_TOP, IB_ICON_SIZE, IB_ICON_SIZE};
-	return flux_rec_fillrounded(b, bounds, radius, s.bg)
-	    && flux_rec_strokerounded(b, bounds, radius, border, thickness)
-	    && flux_rec_glyphwc(b, &icon, IB_ICON_BG_GLYPH, IB_ICON_SIZE, s.icon_bg)
+	if (!flux_rec_fillrounded(b, bounds, radius, s.bg) || !flux_rec_strokerounded(b, bounds, radius, border, thickness))
+		return false;
+	if (!snap->u.info_bar.icon_visible) return true;
+	FluxRect icon = {bounds->x + IB_PAD_LEFT, bounds->y + IB_ICON_TOP, IB_ICON_SIZE, IB_ICON_SIZE};
+	if (snap->u.info_bar.icon_glyph) {
+		wchar_t custom [2] = {( wchar_t ) snap->u.info_bar.icon_glyph, 0};
+		return flux_rec_glyphwc(b, &icon, custom, IB_ICON_SIZE, t->text_primary);
+	}
+	return flux_rec_glyphwc(b, &icon, IB_ICON_BG_GLYPH, IB_ICON_SIZE, s.icon_bg)
 	    && flux_rec_glyphwc(b, &icon, s.glyph, IB_ICON_SIZE, s.icon_fg);
+}
+
+static bool ib_draw_action(
+  XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds,
+  FluxControlState const *state, FluxThemeColors const *t
+) {
+	char const *txt  = snap->u.info_bar.action_text;
+	XentRect    part = snap->u.info_bar.layout.action;
+	if (!txt || !txt [0] || part.w <= 0.0f) return true;
+	FluxRect      box  = {bounds->x + part.x, bounds->y + part.y, part.w, part.h};
+	bool          hot  = state
+	                  && state->enabled
+	                  && state->hovered
+	                  && snap->hover_local_x >= part.x
+	                  && snap->hover_local_x < part.x + part.w
+	                  && snap->hover_local_y >= part.y
+	                  && snap->hover_local_y < part.y + part.h;
+	FluxColor     fill = hot ? (state->pressed ? t->ctrl_fill_tertiary : t->ctrl_fill_secondary) : t->ctrl_fill_default;
+	FluxColor     stroke = t->contrast.active ? t->contrast.button_text : t->ctrl_stroke_default;
+	FluxColor     fg     = (state && !state->enabled) ? t->text_disabled : t->text_primary;
+	XentTextStyle st     = {.font_size = IB_TEXT_FONT, .font_weight = 400u, .h_align = 1u, .v_align = 1u};
+	return flux_rec_fillrounded(b, &box, FLUX_CORNER_RADIUS, fill)
+	    && flux_rec_strokerounded(b, &box, FLUX_CORNER_RADIUS, stroke, FLUX_STROKE_WIDTH)
+	    && flux_rec_textex(b, &box, txt, &st, fg);
 }
 
 bool flux_rec_infobar(
@@ -110,16 +124,10 @@ bool flux_rec_infobar(
 	FluxThemeColors const *t = flux_rec_theme(rc);
 	if (!ib_draw_severity(b, rc, snap, bounds)) return false;
 
-	bool      closable   = snap->u.info_bar.is_closable;
-	float     close_left = closable ? bounds->x + bounds->w - IB_CLOSE_MARGIN - IB_CLOSE_SIZE : bounds->x + bounds->w;
-	float     text_x     = bounds->x + IB_PAD_LEFT + IB_ICON_SIZE + IB_ICON_GAP;
-	float     text_top   = bounds->y + IB_TEXT_TOP;
-	float     text_right = flux_maxf(text_x, close_left - IB_MSG_GAP);
-	FluxText *tr         = rc ? rc->text : NULL;
-
-	float     after = ib_draw_run(b, tr, snap->u.info_bar.label, text_x, text_top, text_right, 600u, t->text_primary);
-	float     msg_x = after + (after > text_x ? IB_MSG_GAP : 0.0f);
-	( void ) ib_draw_run(b, tr, snap->u.info_bar.text_content, msg_x, text_top, text_right, 400u, t->text_primary);
-
-	return !closable || !state || ib_draw_close(b, bounds, state, snap->hover_local_x, t);
+	FluxInfoBarLayout const *l = &snap->u.info_bar.layout;
+	if (!ib_draw_text(b, bounds, l->title, snap->u.info_bar.label, 600u, t->text_primary)
+	    || !ib_draw_text(b, bounds, l->message, snap->u.info_bar.text_content, 400u, t->text_primary)
+	    || !ib_draw_action(b, rc, snap, bounds, state, t))
+		return false;
+	return !snap->u.info_bar.is_closable || !state || ib_draw_close(b, bounds, state, snap->hover_local_x, t);
 }

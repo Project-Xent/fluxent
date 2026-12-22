@@ -78,9 +78,12 @@ typedef struct FluxListViewState {
 
 	int               focused;
 	int               pending_focus;
+	int               follow;
 	int               anchor;
 	bool              anchor_set;
 	bool              single_follows_focus;
+	bool              no_check;
+	float             cache_length;
 
 	FluxListSelRange *ranges;
 	int               range_count;

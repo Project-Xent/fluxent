@@ -12,8 +12,6 @@ typedef struct FluxText         FluxText;
 typedef struct FluxInput        FluxInput;
 typedef struct FluxTabViewState FluxTabViewState;
 
-#define FLUX_TAB_VIEW_MAX_TABS 32
-
 typedef enum FluxTabKind
 {
 	FLUX_TAB_KIND_TAB        = 0,
@@ -63,6 +61,11 @@ typedef struct FluxTabViewItem {
 	DWORD             close_start;
 } FluxTabViewItem;
 
+typedef struct FluxTabSlot {
+	FluxTabViewItem tab;
+	FluxTabViewItem close;
+} FluxTabSlot;
+
 struct FluxTabViewState {
 	XentCtx                *ctx;
 	FluxStore              *store;
@@ -75,19 +78,22 @@ struct FluxTabViewState {
 	XentNodeId              tabs_host;
 	XentNodeId              content;
 	XentNodeId              add_node;
+	XentNodeId              focus_node;
 	XentNodeId              scroll_dec;
 	XentNodeId              scroll_inc;
 
 	FluxTabViewItem         add_item;
 	FluxTabViewItem         scroll_items [2];
-	FluxTabViewItem         tabs [FLUX_TAB_VIEW_MAX_TABS];
-	FluxTabViewItem         close_items [FLUX_TAB_VIEW_MAX_TABS];
-	int                     order [FLUX_TAB_VIEW_MAX_TABS];
+	FluxTabSlot           **slots;
+	int                    *order;
 	int                     count;
+	int                     cap;
 	int                     selected;
 
 	FluxTabWidthMode        width_mode;
 	FluxTabCloseOverlayMode close_overlay;
+	uint8_t                *not_closable;
+	int                     not_closable_count;
 	bool                    can_reorder;
 	bool                    add_visible;
 	bool                    scroll_visible;
@@ -112,6 +118,10 @@ struct FluxTabViewState {
 	bool                    scroll_anim;
 
 	bool                    anim_active;
+	uint8_t                 refocus_frames;
+	bool                    refocus_suppressed;
+	int                     refocus_tab;
+	XentNodeId              refocus_from;
 
 	void                    (*on_selection_changed)(void *ctx, int index);
 	void                   *selection_ctx;

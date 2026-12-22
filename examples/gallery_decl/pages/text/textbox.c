@@ -65,6 +65,33 @@ XtkEl *page_textbox(XtkUi *ui, Model const *m) {
 			),
 			"Scrollable read-only log", NULL
 		  )
+		),
+		example(
+		  ui, "Controlled selection and paste notification.",
+		  demo_card(
+			ui,
+			xtk_column(
+			  ui, (XtkStackDesc) {.gap = 8, .align = XENT_FLEX_ALIGN_START},
+			  xtk_kids(
+				xtk_sized(
+				  xtk_textbox(
+					ui, "Select or paste here",
+					(XtkTextBoxDesc) {
+					  .content    = m->tb_sel_text,
+					  .sel_start  = m->tb_sel_start,
+					  .sel_length = m->tb_sel_len,
+					  .change     = xtk_msg(MSG_TB_SEL_TEXT),
+					  .selection  = xtk_msg(MSG_TB_SEL_CHANGE),
+					  .paste      = xtk_msg(MSG_TB_PASTE),
+					}
+				  ),
+				  340, NAN
+				),
+				xtk_button(ui, "Select first 5", (XtkButtonDesc) {.click = xtk_msg(MSG_TB_SEL_FIVE)})
+			  )
+			),
+			xtk_fmt(ui, "Selection: %d, %d | Pastes: %d", m->tb_sel_start, m->tb_sel_len, m->tb_paste_count), NULL
+		  )
 		)
 	  )
 	);

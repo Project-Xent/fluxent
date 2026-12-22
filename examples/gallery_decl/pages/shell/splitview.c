@@ -79,18 +79,15 @@ static XtkEl *options(XtkUi *ui, Model const *m) {
 		  (XtkButtonDesc) {
 			.style = m->split_open ? XTK_BUTTON_ACCENT : XTK_BUTTON_STANDARD, .click = xtk_msg(MSG_SPLIT_TOGGLE)}
 		),
-		xtk_column(
-		  ui, (XtkStackDesc) {.gap = 4},
-		  xtk_kids(
-			option_header(ui, "Placement"),
-			xtk_row(
-			  ui, (XtkStackDesc) {.gap = 12, .align = XENT_FLEX_ALIGN_CENTER},
-			  xtk_kids(
-				xtk_switch(ui, (XtkToggleDesc) {.checked = m->split_right, .change = xtk_msg(MSG_SPLIT_PLACE)}),
-				xtk_text(ui, m->split_right ? "Right" : "Left", (XtkTextDesc) {0})
-			  )
-			)
-		  )
+		xtk_switch(
+		  ui,
+		  (XtkToggleDesc) {
+			.checked     = m->split_right,
+			.change      = xtk_msg(MSG_SPLIT_PLACE),
+			.header      = "Placement",
+			.on_content  = "Right",
+			.off_content = "Left",
+		  }
 		),
 		xtk_column(
 		  ui, (XtkStackDesc) {.gap = 4},
@@ -139,7 +136,12 @@ static XtkEl *options(XtkUi *ui, Model const *m) {
 													  196.0f, NAN
 													)
 		  )
-		)
+		),
+		xtk_checkbox(
+		  ui, "LightDismissOverlayMode: On",
+		  (XtkToggleDesc) {.checked = m->split_scrim, .change = xtk_msg(MSG_SPLIT_SCRIM)}
+		),
+		xtk_text(ui, xtk_fmt(ui, "Pane events: %d", m->split_evts), (XtkTextDesc) {.size = 13})
 	  )
 	);
 }
@@ -168,6 +170,11 @@ XtkEl *page_split_view(XtkUi *ui, Model const *m) {
 					.pane_placement      = m->split_right ? XTK_SPLITVIEW_RIGHT : XTK_SPLITVIEW_LEFT,
 					.open_pane_length    = m->split_open_len,
 					.compact_pane_length = m->split_compact_len,
+					.overlay_mode        = m->split_scrim ? XTK_LIGHT_DISMISS_ON : XTK_LIGHT_DISMISS_AUTO,
+					.pane_opening        = xtk_msg(MSG_SPLIT_EVT),
+					.pane_opened         = xtk_msg(MSG_SPLIT_EVT),
+					.pane_closing        = xtk_msg(MSG_SPLIT_EVT),
+					.pane_closed         = xtk_msg(MSG_SPLIT_EVT),
 				  },
 				  split_pane(ui, m), split_content(ui, m)
 				),

@@ -33,9 +33,12 @@ typedef struct FluxSplitViewState {
 	XentNodeId         node;
 	XentNodeId         dismiss_pane;
 	XentNodeId         previous_focus;
+	bool               previous_suppressed;
+	bool               focus_pane;
 
 	uint8_t            display_mode;
 	uint8_t            placement;
+	uint8_t            overlay_mode;
 	bool               pane_open;
 	float              open_len;
 	float              compact_len;

@@ -29,6 +29,8 @@ typedef struct FluxLeafMetrics {
 void     flux_leaf_defaultmetrics(FluxLeafMetrics const *m);
 void     flux_toggle_applymetrics(XentCtx *ctx, XentNodeId node, FluxControlType type, char const *label);
 
+void     flux_switch_uianame(FluxStore *store, XentNodeId node, char *out, size_t size);
+
 void     flux_button_datadestroy(void *component_data);
 
 FluxRect flux_binding_screenanchor(FluxWindow *window, XentCtx *ctx, FluxStore *store, XentNodeId node);

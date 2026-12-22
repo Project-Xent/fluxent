@@ -82,6 +82,7 @@ void      flux_window_extendtitlebar(FluxWindow *win, bool enabled);
 bool      flux_window_titlebar(FluxWindow const *win);
 
 void      flux_window_setimepos(FluxWindow *win, int x, int y, int height);
+void      flux_window_setimeenabled(FluxWindow *win, bool enabled);
 void      flux_window_setcursor(FluxWindow *win, int cursor_type);
 
 void      flux_window_abandonpointer(FluxWindow *win, uint32_t pointer_id);

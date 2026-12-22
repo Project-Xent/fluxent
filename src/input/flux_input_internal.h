@@ -68,6 +68,7 @@ struct FluxInput {
 	uint32_t           pointer_id;
 	FluxPoint          pointer;
 	bool               pointer_valid;
+	bool               press_activated;
 	FluxScrollDrag     scroll_drag;
 	FluxTouchPan       touch;
 	FluxRefreshPull    refresh_pull;
@@ -119,6 +120,8 @@ bool input_route_scroll_node(FluxInput *input, XentNodeId node, float *remaining
 void flux_scroll_updatehover(FluxInput *input, XentNodeId hit_node, float px, float py);
 XentNodeId      input_scrollable_ancestor(FluxInput *input, XentNodeId node);
 
+bool            flux_input_scrollkey(FluxInput *input, FluxKey key);
+bool            flux_input_accelerator(FluxInput *input, FluxKey key);
 void            input_node_abs_rect(FluxInput const *input, XentNodeId node, FluxRect *out);
 bool            flux_input_xyfocus(FluxInput *input, XentNodeId root, FluxKey dir);
 bool            flux_input_keyactivate(FluxInput *input, FluxKey key, bool down);

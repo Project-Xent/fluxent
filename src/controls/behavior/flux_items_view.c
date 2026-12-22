@@ -73,6 +73,7 @@ XentNodeId flux_itemsview_init(FluxItemsViewDesc const *info) {
 	ld->realized_last        = -1;
 	ld->focused              = -1;
 	ld->pending_focus        = -1;
+	ld->follow               = -1;
 	ld->single_follows_focus = true;
 	ld->on_select            = info->on_select;
 	ld->on_select_ctx        = info->userdata;
@@ -86,6 +87,7 @@ XentNodeId flux_itemsview_init(FluxItemsViewDesc const *info) {
 
 	nd->component_data         = d;
 	nd->destroy_component_data = items_view_data_destroy;
+	flux_list_bindtab(ld);
 
 	xent_sem_setrole(info->ctx, root, XENT_SEM_ROLE_CONTAINER);
 	return root;

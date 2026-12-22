@@ -25,6 +25,12 @@ XentDl *flux_container_record(
 		FluxColor smoke = {(theme->contrast.window.rgba & 0xffffff00u) | 0xccu};
 		FLUX_REC_END(flux_rec_fillrect(b, bounds, smoke));
 	}
+	if (snap->dialog_surface == FLUX_DIALOG_SURFACE_LIGHT_DISMISS) {
+		FluxColor scrim = theme->contrast.active ? (FluxColor) {(theme->contrast.window.rgba & 0xffffff00u) | 0x99u}
+		                : (rc && rc->is_dark)    ? flux_color_rgba(0, 0, 0, 0x99)
+		                                         : flux_color_rgba(255, 255, 255, 0x99);
+		FLUX_REC_END(flux_rec_fillrect(b, bounds, scrim));
+	}
 	bool ok = flux_rec_fillbg(b, snap, bounds) && flux_rec_strokeborder(b, snap, bounds);
 	FLUX_REC_END(ok);
 }
@@ -42,6 +48,8 @@ static FluxTextStyle text_hit_style(FluxRenderSnap const *snap) {
 	ts.rtl         = snap->rtl;
 	ts.trim        = snap->u.text.trim;
 	ts.max_lines   = snap->u.text.max_lines;
+	ts.slant       = snap->u.text.slant;
+	ts.decorations = snap->u.text.decorations;
 	return ts;
 }
 
@@ -103,6 +111,8 @@ static XentTextStyle text_record_style(FluxRenderSnap const *snap) {
 	  .trim        = snap->u.text.trim,
 	  .font_family = snap->u.text.font_family,
 	  .locale      = snap->locale,
+	  .slant       = snap->u.text.slant,
+	  .decorations = snap->u.text.decorations,
 	};
 }
 
@@ -441,10 +451,9 @@ XentDl *flux_expbody_record(
 XentDl *flux_dialogbody_record(
   FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
 ) {
-	( void ) snap;
 	( void ) state;
 	FLUX_REC_BEGIN();
-	FLUX_REC_END(flux_rec_dialogbody(b, rc, bounds));
+	FLUX_REC_END(flux_rec_dialogbody(b, rc, bounds, snap->dialog_surface == FLUX_DIALOG_SURFACE_CARD));
 }
 
 XentDl *flux_flyout_record(
@@ -472,7 +481,7 @@ XentDl *flux_listitem_record(
 XentDl *flux_listitem_overlayrecord(
   FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
 ) {
-	if (!state->focused || !state->enabled || !flux_rec_theme(rc)->contrast.active) return NULL;
+	if (!state->focused || !state->enabled) return NULL;
 	FLUX_REC_BEGIN();
 	FLUX_REC_END(flux_rec_listitemfocus(b, rc, snap, bounds));
 }
@@ -503,6 +512,14 @@ XentDl *flux_groupheader_record(
 	bool     ok    = line.w <= 0.0f || flux_rec_fillrect(b, &line, flux_rec_theme(rc)->base_low);
 	if (ok && state->focused) ok = flux_rec_focusrect(b, flux_rec_theme(rc), &frame, 0.0f);
 	FLUX_REC_END(ok);
+}
+
+XentDl *flux_treeitem_overlayrecord(
+  FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
+) {
+	if (!state->focused || !state->enabled || snap->u.tree_item.cell_w <= 0.0f) return NULL;
+	FLUX_REC_BEGIN();
+	FLUX_REC_END(flux_rec_treeitemfocus(b, rc, snap, bounds, state));
 }
 
 XentDl *flux_treeitem_record(
@@ -584,6 +601,21 @@ XentDl *flux_splitpane_record(
 	( void ) state;
 	FLUX_REC_BEGIN();
 	FLUX_REC_END(flux_rec_splitpane(b, rc, snap, bounds));
+}
+
+XentDl *flux_splitbody_overlayrecord(
+  FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
+) {
+	( void ) state;
+	float a = snap->u.split_pane.scrim_alpha;
+	if (a <= 0.001f) return NULL;
+	FLUX_REC_BEGIN();
+	FluxThemeColors const *theme = flux_rec_theme(rc);
+	uint8_t                alpha = ( uint8_t ) (0x99u * flux_clamp01(a));
+	FluxColor scrim = theme->contrast.active ? (FluxColor) {(theme->contrast.window.rgba & 0xffffff00u) | alpha}
+	                : (rc && rc->is_dark)    ? flux_color_rgba(0, 0, 0, alpha)
+	                                         : flux_color_rgba(255, 255, 255, alpha);
+	FLUX_REC_END(flux_rec_fillrect(b, bounds, scrim));
 }
 
 XentDl *flux_titlebar_record(

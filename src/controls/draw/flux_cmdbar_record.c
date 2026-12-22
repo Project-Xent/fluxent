@@ -12,6 +12,7 @@
 #define FLUX_REC_END(ok) return flux_rec_finish(b, ok)
 
 #define CMD_MORE_GLYPH   L"\xE712"
+#define ABB_FLYOUT_GLYPH L"\xE974"
 
 typedef struct AbbColors {
 	FluxColor fill;
@@ -112,6 +113,19 @@ static bool abb_focus(XentDlBuilder *b, FluxThemeColors const *t, FluxRect const
 	return flux_rec_focusrect(b, t, &outer, FLUX_ABB_CORNER);
 }
 
+static bool abb_chevron(
+  XentDlBuilder *b, FluxThemeColors const *t, FluxAppBarSnap const *a, FluxRect const *r, FluxControlState const *s,
+  FluxColor contrast_ink
+) {
+	if (!a->chevron) return true;
+	FluxColor c   = t->contrast.active ? contrast_ink
+	              : !s->enabled        ? t->text_disabled
+	              : s->pressed         ? t->text_tertiary
+	                                   : t->text_secondary;
+	FluxRect  box = {r->x + r->w - 12.0f - 8.0f, r->y + 20.0f, 8.0f, 8.0f};
+	return flux_rec_glyphwc(b, &box, ABB_FLYOUT_GLYPH, 8.0f, c);
+}
+
 static bool abb_button(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *r, FluxControlState const *s
 ) {
@@ -124,7 +138,11 @@ static bool abb_button(
 	if (ok && c.elevation) ok = flux_rec_elevationborder(b, rc, &inner, FLUX_ABB_CORNER, true);
 	ok                    = ok && flux_rec_strokerounded(b, &inner, FLUX_ABB_CORNER - 0.5f, c.stroke, 1.0f);
 	FluxRect const *focus = t->contrast.active ? &inner : r;
-	return ok && abb_icon(b, a, r, c.text) && abb_label(b, a, r, c.text) && abb_focus(b, t, focus, s);
+	return ok
+	    && abb_icon(b, a, r, c.text)
+	    && abb_label(b, a, r, c.text)
+	    && abb_chevron(b, t, a, r, s, c.text)
+	    && abb_focus(b, t, focus, s);
 }
 
 XentDl *flux_appbar_record(

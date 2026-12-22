@@ -94,7 +94,8 @@ static int slider_pick_thumb(FluxSliderState const *sd, FluxSliderLine const *li
 	float d0    = fabsf(pos - at0);
 	float d1    = fabsf(pos - at1);
 	if (d0 != d1) return d1 < d0 ? 1 : 0;
-	return (line->vertical ? pos < at0 : pos > at0) ? 1 : 0;
+	bool invert = line->vertical ^ line->reversed;
+	return (invert ? pos < at0 : pos > at0) ? 1 : 0;
 }
 
 static bool slider_begin_drag(FluxSliderInputState *sid, FluxSliderLine const *line, float x, float y) {
@@ -114,7 +115,13 @@ static bool slider_begin_drag(FluxSliderInputState *sid, FluxSliderLine const *l
 	sid->drag_value      = value;
 	sid->drag_from_thumb = on_thumb;
 	sd->thumb_held       = true;
-	if (on_thumb) slider_set_live(sd, value);
+	if (on_thumb) {
+		slider_set_live(sd, value);
+		int32_t thumb = sd->is_range ? ( int32_t ) sd->active_thumb : 0;
+		slider_route(
+		  sid, XTK_EVENT_THUMB_DRAG_START, (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_I32, .u.i32 = thumb}
+		);
+	}
 	return on_thumb;
 }
 
@@ -123,7 +130,8 @@ static float slider_drag_live(FluxSliderInputState const *sid, FluxSliderLine co
 	float                  range = sd->max_value - sd->min_value;
 	if (!sid->drag_from_thumb) return sd->min_value + flux_slider_fractionat(line, x, y) * range;
 
-	float change = sd->vertical ? sid->drag_origin - y : x - sid->drag_origin;
+	float sign   = sd->reversed ? -1.0f : 1.0f;
+	float change = (sd->vertical ? sid->drag_origin - y : x - sid->drag_origin) * sign;
 	float offset = change * range / fmaxf(line->length, 1.0f);
 	return slider_clampf(sid->drag_value + offset, sd->min_value, sd->max_value);
 }
@@ -136,6 +144,7 @@ static void slider_move_trampoline(void *ctx, float local_x, float local_y) {
 	if (!xent_layout_rect(sid->ctx, sid->node, &rect)) return;
 
 	FluxSliderLine line = flux_slider_line(0.0f, 0.0f, rect.w, rect.h, sd->vertical);
+	line.reversed       = sd->reversed;
 	if (sd->color_picker) {
 		line.start  = 9.0f;
 		line.length = fmaxf(0.0f, rect.w - 18.0f);
@@ -151,12 +160,25 @@ static void slider_move_trampoline(void *ctx, float local_x, float local_y) {
 
 static void slider_release(void *ctx) {
 	FluxSliderInputState *sid = ( FluxSliderInputState * ) ctx;
-	if (sid) sid->base.thumb_held = false;
+	if (!sid) return;
+	bool ended           = sid->base.thumb_held && sid->drag_from_thumb;
+	sid->base.thumb_held = false;
+	sid->drag_from_thumb = false;
+	if (ended) {
+		int32_t thumb = sid->base.is_range ? ( int32_t ) sid->base.active_thumb : 0;
+		slider_route(sid, XTK_EVENT_THUMB_DRAG_END, (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_I32, .u.i32 = thumb});
+	}
+}
+
+static float slider_key_step_delta(FluxSliderState const *sd) {
+	if (sd->snaps_to == FLUX_SLIDER_SNAPS_TO_TICKS) return sd->tick_frequency;
+	if (sd->is_range && sd->step_frequency > 0.0f) return sd->step_frequency;
+	return sd->small_change;
 }
 
 static void slider_step(FluxSliderInputState *sid, bool forward) {
 	FluxSliderState *sd         = &sid->base;
-	float            step_delta = sd->snaps_to == FLUX_SLIDER_SNAPS_TO_TICKS ? sd->tick_frequency : sd->small_change;
+	float            step_delta = slider_key_step_delta(sd);
 	if (step_delta <= 0.0f) return;
 
 	float value = slider_value(sd);
@@ -175,12 +197,14 @@ static void slider_jump_to(FluxSliderInputState *sid, float value) {
 }
 
 static bool slider_dispatch_key(FluxSliderInputState *sid, FluxKey key) {
-	FluxSliderState *sd = &sid->base;
+	FluxSliderState *sd     = &sid->base;
+	bool             rtl    = xent_resolved_dir(sid->ctx, sid->node) == XENT_DIRECTION_RTL;
+	bool             invert = rtl ^ sd->reversed;
 	switch (key) {
-	case FLUX_KEY_LEFT  :
-	case FLUX_KEY_DOWN  : slider_step(sid, false); return true;
-	case FLUX_KEY_RIGHT :
-	case FLUX_KEY_UP    : slider_step(sid, true); return true;
+	case FLUX_KEY_LEFT  : slider_step(sid, invert); return true;
+	case FLUX_KEY_RIGHT : slider_step(sid, !invert); return true;
+	case FLUX_KEY_DOWN  : slider_step(sid, sd->reversed); return true;
+	case FLUX_KEY_UP    : slider_step(sid, !sd->reversed); return true;
 	case FLUX_KEY_HOME  : slider_jump_to(sid, sd->min_value); return true;
 	case FLUX_KEY_END   : slider_jump_to(sid, sd->max_value); return true;
 	default             : return false;
@@ -194,6 +218,12 @@ static bool slider_on_key(void *ctx, FluxKey key, bool down) {
 	return true;
 }
 
+static void slider_on_focus(void *ctx) {
+	FluxSliderInputState *sid = ( FluxSliderInputState * ) ctx;
+	FluxNodeRec const    *nd  = flux_store_find(sid->store, sid->node);
+	sid->tip_keyboard         = nd && !sid->base.is_range && nd->state.focused && !nd->state.suppress_focus;
+}
+
 static void slider_on_blur(void *ctx) { (( FluxSliderInputState * ) ctx)->tip_keyboard = false; }
 
 static int  slider_tip_decimals(float step) {
@@ -202,21 +232,29 @@ static int  slider_tip_decimals(float step) {
 	return places;
 }
 
+static FluxPlacement slider_tooltip_placement(FluxSliderState const *sd) {
+	if (!sd->vertical) return FLUX_PLACEMENT_TOP;
+	if (!sd->is_range) return GetSystemMetrics(SM_MENUDROPALIGNMENT) ? FLUX_PLACEMENT_RIGHT : FLUX_PLACEMENT_LEFT;
+	return sd->vtip == XTK_VTIP_LEFT ? FLUX_PLACEMENT_LEFT : FLUX_PLACEMENT_RIGHT;
+}
+
 static bool slider_auto_tooltip(void *ctx, char *text, size_t cap, FluxRect *local, FluxPlacement *placement) {
 	FluxSliderInputState *sid = ( FluxSliderInputState * ) ctx;
 	FluxSliderState      *sd  = &sid->base;
 	XentRect              r   = {0};
-	if (sd->color_picker) return false;
+	if (sd->color_picker || sd->no_thumb_tip) return false;
+	if (sd->is_range && sd->vertical && sd->vtip == XTK_VTIP_NONE) return false;
 	if (!(sd->thumb_held || sid->tip_keyboard) || !xent_layout_rect(sid->ctx, sid->node, &r)) return false;
 	float          held  = sd->is_range ? sd->range_live [sd->active_thumb] : sd->intermediate_value;
 	float          value = sd->thumb_held ? held : slider_value(sd);
 	FluxSliderLine line  = flux_slider_line(0.0f, 0.0f, r.w, r.h, sd->vertical);
-	float          range = fmaxf(sd->max_value - sd->min_value, 1e-6f);
-	float          along = flux_slider_along(&line, (value - sd->min_value) / range);
-	float          o     = FLUX_SLIDER_THUMB_OUTER;
+	line.reversed        = sd->reversed;
+	float range          = fmaxf(sd->max_value - sd->min_value, 1e-6f);
+	float along          = flux_slider_along(&line, (value - sd->min_value) / range);
+	float o              = FLUX_SLIDER_THUMB_OUTER;
 	*local               = sd->vertical ? (FluxRect) {line.cross - o, along - o, o * 2.0f, o * 2.0f}
 	                                    : (FluxRect) {along - o, line.cross - o, o * 2.0f, o * 2.0f};
-	*placement           = sd->vertical ? FLUX_PLACEMENT_LEFT : FLUX_PLACEMENT_TOP;
+	*placement           = slider_tooltip_placement(sd);
 	snprintf(text, cap, "%.*f", slider_tip_decimals(sd->step_frequency), value);
 	return true;
 }
@@ -247,6 +285,8 @@ static void slider_wire(FluxNodeRec *nd, FluxSliderInputState *sid) {
 	nd->behavior.on_key_ctx          = sid;
 	nd->behavior.on_tab              = slider_on_tab;
 	nd->behavior.on_tab_ctx          = sid;
+	nd->behavior.on_focus            = slider_on_focus;
+	nd->behavior.on_focus_ctx        = sid;
 	nd->behavior.on_blur             = slider_on_blur;
 	nd->behavior.on_blur_ctx         = sid;
 	nd->behavior.auto_tooltip        = slider_auto_tooltip;
@@ -306,6 +346,21 @@ void flux_slider_retarget(XentCtx *ctx, FluxStore *store, XentNodeId dst) {
 void flux_slider_setvertical(FluxStore *store, XentNodeId id, bool vertical) {
 	FluxSliderInputState *sid = slider_input(store, id);
 	if (sid) sid->base.vertical = vertical;
+}
+
+void flux_slider_setreversed(FluxStore *store, XentNodeId id, bool reversed) {
+	FluxSliderInputState *sid = slider_input(store, id);
+	if (sid) sid->base.reversed = reversed;
+}
+
+void flux_slider_setthumbtip(FluxStore *store, XentNodeId id, bool enabled) {
+	FluxSliderInputState *sid = slider_input(store, id);
+	if (sid) sid->base.no_thumb_tip = !enabled;
+}
+
+void flux_slider_setvtip(FluxStore *store, XentNodeId id, uint8_t vtip) {
+	FluxSliderInputState *sid = slider_input(store, id);
+	if (sid) sid->base.vtip = vtip;
 }
 
 void flux_slider_setrange(FluxStore *store, XentNodeId id, bool is_range) {
@@ -378,13 +433,14 @@ bool flux_slider_uiaspan(FluxStore *store, XentNodeId node, int *first, int *las
 bool flux_slider_uiarect(FluxStore *store, XentNodeId node, int sub, XentRect *rect) {
 	FluxSliderState const *sd = slider_range(store, node);
 	if (!sd || sub < 0 || sub > 1) return false;
-	FluxSliderLine line  = flux_slider_line(rect->x, rect->y, rect->w, rect->h, sd->vertical);
-	float          range = sd->max_value - sd->min_value;
-	float          at    = range > 0.0f ? (sd->range_value [sub] - sd->min_value) / range : 0.0f;
-	float          along = flux_slider_along(&line, at);
-	float          r     = FLUX_SLIDER_THUMB_OUTER;
-	*rect                = sd->vertical ? (XentRect) {line.cross - r, along - r, r * 2.0f, r * 2.0f}
-	                                    : (XentRect) {along - r, line.cross - r, r * 2.0f, r * 2.0f};
+	FluxSliderLine line = flux_slider_line(rect->x, rect->y, rect->w, rect->h, sd->vertical);
+	line.reversed       = sd->reversed;
+	float range         = sd->max_value - sd->min_value;
+	float at            = range > 0.0f ? (sd->range_value [sub] - sd->min_value) / range : 0.0f;
+	float along         = flux_slider_along(&line, at);
+	float r             = FLUX_SLIDER_THUMB_OUTER;
+	*rect               = sd->vertical ? (XentRect) {line.cross - r, along - r, r * 2.0f, r * 2.0f}
+	                                   : (XentRect) {along - r, line.cross - r, r * 2.0f, r * 2.0f};
 	return true;
 }
 

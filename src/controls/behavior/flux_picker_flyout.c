@@ -123,8 +123,8 @@ static bool pfly_build(FluxPickerFlyout *fly) {
 
 	fly->accept                    = pfly_make_button(fly, "Accept", pfly_accept_click);
 	fly->dismiss                   = pfly_make_button(fly, "Cancel", pfly_dismiss_click);
-	flux_uia_settext(fly->desc.store, fly->accept, FLUX_A11Y_NAME, "î£»");
-	flux_uia_settext(fly->desc.store, fly->dismiss, FLUX_A11Y_NAME, "î");
+	flux_uia_settext(fly->desc.store, fly->accept, FLUX_A11Y_NAME, "Accept");
+	flux_uia_settext(fly->desc.store, fly->dismiss, FLUX_A11Y_NAME, "Dismiss");
 	return fly->accept != XENT_NODE_INVALID && fly->dismiss != XENT_NODE_INVALID;
 }
 

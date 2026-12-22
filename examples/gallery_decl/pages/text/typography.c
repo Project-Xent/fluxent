@@ -79,6 +79,19 @@ XtkEl *page_typography(XtkUi *ui, Model const *m) {
 			  )
 			)
 		  )
+		),
+		example(
+		  ui, "Font style and decorations.",
+		  xtk_card(
+			ui, (XtkStackDesc) {.gap = 8},
+			xtk_kids(
+			  xtk_text(
+				ui, "Italic underlined sample",
+				(XtkTextDesc) {.size = 16, .font_style = XTK_FONT_STYLE_ITALIC, .decorations = XTK_TEXT_DECO_UNDERLINE}
+			  ),
+			  xtk_text(ui, "Strikethrough sample", (XtkTextDesc) {.size = 16, .decorations = XTK_TEXT_DECO_STRIKE})
+			)
+		  )
 		)
 	  )
 	);

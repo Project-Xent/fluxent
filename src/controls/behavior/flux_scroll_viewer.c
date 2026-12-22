@@ -4,6 +4,7 @@
 #include <xtk/xtk_catalog.h>
 
 #include "runtime/flux_anim_driver.h"
+#include "input/flux_dmanip.h"
 #include "fluxent/flux_window.h"
 
 #include <stdlib.h>
@@ -81,25 +82,119 @@ void flux_scroll_request(FluxStore *store, XentNodeId node, float x, float y) {
 	if (cx || cy) flux_scroll_offsetchanged(sd);
 }
 
-bool flux_scroll_sync(XentCtx *ctx, XentNodeId node, FluxNodeRec *nd) {
+static float constexpr SCROLL_EDGE_TOLERANCE = 0.1f;
+
+static XentRect scroll_content_bounds(FluxScrollState const *sd, XentRect const *viewport, XentRect const *r) {
+	return (XentRect) {flux_scroll_start(sd, r, viewport), r->y - viewport->y, r->w, r->h};
+}
+
+typedef struct ScrollAnchorSearch {
+	XentCtx         *ctx;
+	FluxStore       *store;
+	FluxScrollState *sd;
+	XentRect         viewport;
+	float            best;
+} ScrollAnchorSearch;
+
+static float scroll_edge_distance(float anchor, float viewport, float viewport_len, float start, float len) {
+	if (anchor <= 0.0f) return 0.0f;
+	float point = viewport + anchor * viewport_len;
+	float head  = point - start;
+	float tail  = point - start - len;
+	return head * head + tail * tail;
+}
+
+static bool scroll_find_anchor(ScrollAnchorSearch *s, XentNodeId parent) {
+	FluxScrollState *sd    = s->sd;
+	bool             found = false;
+	for (XentNodeId c = xent_node_first(s->ctx, parent); c != XENT_NODE_INVALID; c = xent_node_next(s->ctx, c)) {
+		XentRect r = {0};
+		if (!xent_layout_rect(s->ctx, c, &r) || r.w <= 0.0f || r.h <= 0.0f) continue;
+		XentRect b = scroll_content_bounds(sd, &s->viewport, &r);
+		if (b.x >= sd->scroll_x + s->viewport.w || b.x + b.w <= sd->scroll_x) continue;
+		if (b.y >= sd->scroll_y + s->viewport.h || b.y + b.h <= sd->scroll_y) continue;
+		found = true;
+		if (flux_node_type(s->store, c) != FLUX_CONTROL_SCROLL && scroll_find_anchor(s, c)) continue;
+		float dist = scroll_edge_distance(sd->h_anchor, sd->scroll_x, s->viewport.w, b.x, b.w)
+		           + scroll_edge_distance(sd->v_anchor, sd->scroll_y, s->viewport.h, b.y, b.h);
+		if (dist > s->best) continue;
+		s->best           = dist;
+		sd->anchor_node   = c;
+		sd->anchor_bounds = b;
+	}
+	return found;
+}
+
+static void scroll_select_anchor(XentCtx *ctx, FluxStore *store, XentNodeId node, FluxScrollState *sd, XentRect rect) {
+	sd->anchor_node     = XENT_NODE_INVALID;
+	sd->anchor_viewport = (XentSize) {rect.w, rect.h};
+	if (sd->virtualized || sd->content_manual || (sd->h_anchor <= 0.0f && sd->v_anchor <= 0.0f)) return;
+	ScrollAnchorSearch search = {.ctx = ctx, .store = store, .sd = sd, .viewport = rect, .best = INFINITY};
+	( void ) scroll_find_anchor(&search, node);
+}
+
+static bool scroll_anchor_bounds(XentCtx *ctx, XentNodeId node, FluxScrollState *sd, XentRect rect, XentRect *out) {
+	if (sd->anchor_node == XENT_NODE_INVALID || !xent_node_valid(ctx, sd->anchor_node)) return false;
+	XentNodeId p = xent_node_parent(ctx, sd->anchor_node);
+	while (p != XENT_NODE_INVALID && p != node) p = xent_node_parent(ctx, p);
+	XentRect r = {0};
+	if (p != node || !xent_layout_rect(ctx, sd->anchor_node, &r) || r.w <= 0.0f || r.h <= 0.0f) return false;
+	*out = scroll_content_bounds(sd, &rect, &r);
+	return true;
+}
+
+static float scroll_anchored(float offset, float anchor, float old_max, float new_max, float element_delta) {
+	if (anchor <= 0.0f) return offset;
+	if (anchor >= 1.0f && offset > old_max - SCROLL_EDGE_TOLERANCE) return new_max;
+	return offset + element_delta;
+}
+
+static void
+scroll_apply_anchor(XentCtx *ctx, XentNodeId node, FluxScrollState *sd, XentRect rect, float max_x, float max_y) {
+	if (sd->wheel_active || sd->anchor_viewport.h <= 0.0f) return;
+	XentRect now = {0};
+	XentRect old = sd->anchor_bounds;
+	float    dx  = 0.0f;
+	float    dy  = 0.0f;
+	if (scroll_anchor_bounds(ctx, node, sd, rect, &now)) {
+		dx = now.x - old.x + sd->h_anchor * (now.w - old.w - rect.w + sd->anchor_viewport.w);
+		dy = now.y - old.y + sd->v_anchor * (now.h - old.h - rect.h + sd->anchor_viewport.h);
+	}
+	sd->scroll_x = scroll_anchored(sd->scroll_x, sd->h_anchor, sd->max_x, max_x, dx);
+	sd->scroll_y = scroll_anchored(sd->scroll_y, sd->v_anchor, sd->max_y, max_y, dy);
+}
+
+static void scroll_sync_dmanip_flag(FluxScrollState *sd) {
+	if (!sd->dmanip_viewport) return;
+	if (flux_dmanip_vpactive(( FluxDManipViewport const * ) sd->dmanip_viewport))
+		sd->interacting |= FLUX_SCROLL_INT_DMANIP;
+	else sd->interacting &= ( uint8_t ) ~FLUX_SCROLL_INT_DMANIP;
+}
+
+bool flux_scroll_sync(XentCtx *ctx, FluxStore *store, XentNodeId node, FluxNodeRec *nd) {
 	FluxScrollState *sd   = ( FluxScrollState * ) nd->component_data;
 	XentRect         rect = {0};
 	if (!sd || !xent_layout_rect(ctx, node, &rect)) return false;
+	scroll_sync_dmanip_flag(sd);
 	flux_scroll_measure(ctx, node, sd);
 	float max_x = scroll_max(sd->content_w, rect.w);
 	float max_y = scroll_max(sd->content_h, rect.h);
 	bool  moved = sd->reports && sd->user_moved;
 	if (moved) sd->pin_end = 0;
+	scroll_apply_anchor(ctx, node, sd, rect, max_x, max_y);
 	if (sd->pin_end) sd->scroll_y = max_y;
 	sd->scroll_x = fminf(fmaxf(sd->scroll_x, 0.0f), max_x);
 	sd->scroll_y = fminf(fmaxf(sd->scroll_y, 0.0f), max_y);
+	sd->max_x    = max_x;
+	sd->max_y    = max_y;
+	scroll_select_anchor(ctx, store, node, sd, rect);
 	if (!sd->reports) return false;
-	sd->user_moved = 0;
-	sd->reported_x = sd->scroll_x;
-	sd->reported_y = sd->scroll_y;
-	sd->max_x      = max_x;
-	sd->max_y      = max_y;
-	return moved;
+	bool settled      = sd->settle_pending && !sd->wheel_active && !sd->interacting;
+	sd->user_moved    = 0;
+	sd->reported_x    = sd->scroll_x;
+	sd->reported_y    = sd->scroll_y;
+	sd->report_scroll = ( uint8_t ) (moved ? 1 : 0);
+	return moved || settled;
 }
 
 static XentNodeId scroll_report_target(FluxStore *store, XentNodeId node) {
@@ -107,8 +202,12 @@ static XentNodeId scroll_report_target(FluxStore *store, XentNodeId node) {
 	XentNodeId parent = ctx ? xent_node_parent(ctx, node) : XENT_NODE_INVALID;
 	if (parent == XENT_NODE_INVALID) return node;
 	FluxControlType pt = flux_node_type(store, parent);
-	if (pt == FLUX_CONTROL_LIST
-	    || pt == FLUX_CONTROL_LIST_BOX
+	if (pt == FLUX_CONTROL_LIST) {
+		XentNodeId gp = xent_node_parent(ctx, parent);
+		if (gp != XENT_NODE_INVALID && flux_node_type(store, gp) == FLUX_CONTROL_TREE_VIEW) return gp;
+		return parent;
+	}
+	if (pt == FLUX_CONTROL_LIST_BOX
 	    || pt == FLUX_CONTROL_GRID_VIEW
 	    || pt == FLUX_CONTROL_ITEMS_REPEATER
 	    || pt == FLUX_CONTROL_ITEMS_VIEW)
@@ -116,13 +215,9 @@ static XentNodeId scroll_report_target(FluxStore *store, XentNodeId node) {
 	return node;
 }
 
-void flux_scroll_report(FluxStore *store, XentNodeId node) {
-	FluxScrollState *sd   = reporting_scroll(store, node);
-	XtkHost         *host = flux_store_host(store);
-	if (!sd || !host) return;
-	XtkCtrl target = ( XtkCtrl ) scroll_report_target(store, node);
-	XtkEvent event  = {
-	  .id             = XTK_EVENT_SCROLL,
+static void scroll_emit_event(XtkHost *host, XtkCtrl target, XtkEventId id, FluxScrollState const *sd) {
+	XtkEvent event = {
+	  .id             = id,
 	  .target         = target,
 	  .source         = target,
 	  .current_target = target,
@@ -131,7 +226,22 @@ void flux_scroll_report(FluxStore *store, XentNodeId node) {
 	  .payload        = {
 		.kind     = XTK_EVENT_PAYLOAD_SCROLL,
 		.u.scroll = {sd->scroll_x, sd->scroll_y, sd->max_x, sd->max_y},
-      },
+	  },
 	};
 	flux_host_route(host, &event);
+}
+
+void flux_scroll_report(FluxStore *store, XentNodeId node) {
+	FluxScrollState *sd   = reporting_scroll(store, node);
+	XtkHost         *host = flux_store_host(store);
+	if (!sd || !host) return;
+	XtkCtrl target = ( XtkCtrl ) scroll_report_target(store, node);
+	if (sd->report_scroll) {
+		sd->report_scroll = 0;
+		scroll_emit_event(host, target, XTK_EVENT_SCROLL, sd);
+	}
+	if (sd->settle_pending && !sd->wheel_active && !sd->interacting) {
+		sd->settle_pending = 0;
+		scroll_emit_event(host, target, XTK_EVENT_SCROLL_COMPLETED, sd);
+	}
 }

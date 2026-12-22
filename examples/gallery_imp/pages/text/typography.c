@@ -197,5 +197,44 @@ bool page_typography_build(PageBuild *b) {
 		.selectable = true,
 	  }
 	);
+	XtkNodeRef style_ex   = page_example(b, parent, "Font style and decorations.");
+	XtkLocalId style_card = xtk_card_create(
+	  b->txn, style_ex,
+	  &(XtkContainerProps) {
+		.set   = XTK_CONTAINER_DIR_MASK
+	           | XTK_CONTAINER_ITEMS_MASK
+	           | XTK_CONTAINER_GAP_MASK
+	           | XTK_CONTAINER_PL_MASK
+	           | XTK_CONTAINER_PT_MASK
+	           | XTK_CONTAINER_PR_MASK
+	           | XTK_CONTAINER_PB_MASK,
+		.dir   = XTK_STACK_COLUMN,
+		.items = XENT_FLEX_ALIGN_STRETCH,
+		.gap   = 8.0f,
+		.pl    = 16.0f,
+		.pt    = 16.0f,
+		.pr    = 16.0f,
+		.pb    = 16.0f,
+	  }
+	);
+	xtk_text_create(
+	  b->txn, xtk_ref_local(style_card),
+	  &(XtkTextProps) {
+		.set       = XTK_TEXT_TEXT_MASK | XTK_TEXT_FONTSIZE_MASK | XTK_TEXT_FONTSTYLE_MASK | XTK_TEXT_DECORATIONS_MASK,
+		.text      = "Italic underlined sample",
+		.fontsize  = 16.0f,
+		.fontstyle = XTK_FONT_STYLE_ITALIC,
+		.decorations = XTK_TEXT_DECO_UNDERLINE,
+	  }
+	);
+	xtk_text_create(
+	  b->txn, xtk_ref_local(style_card),
+	  &(XtkTextProps) {
+		.set         = XTK_TEXT_TEXT_MASK | XTK_TEXT_FONTSIZE_MASK | XTK_TEXT_DECORATIONS_MASK,
+		.text        = "Strikethrough sample",
+		.fontsize    = 16.0f,
+		.decorations = XTK_TEXT_DECO_STRIKE,
+	  }
+	);
 	return true;
 }

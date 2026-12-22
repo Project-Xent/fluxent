@@ -52,6 +52,7 @@ typedef struct FluxRenderCommand {
 	float            rotate_z;
 	bool             clip_subtree;
 	bool             has_layer;
+	float            clip_radius;
 } FluxRenderCommand;
 
 typedef void               (*FluxDegradedFn)(void *ctx);
@@ -62,7 +63,7 @@ void                       flux_engine_destroy(FluxEngine *eng);
 
 void                       flux_engine_ondegraded(FluxEngine *eng, FluxDegradedFn cb, void *ctx);
 
-void                       flux_engine_collect(FluxEngine *eng, XentCtx *ctx, XentNodeId root);
+void                       flux_engine_collect(FluxEngine *eng, XentCtx *ctx, XentNodeId root, bool window_active);
 
 void                       flux_engine_noteremoved(FluxEngine *eng, XentNodeId id);
 

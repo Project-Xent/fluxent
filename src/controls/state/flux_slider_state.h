@@ -34,6 +34,9 @@ typedef struct FluxSliderState {
 	FluxColor         track_color;
 	FluxColor         fill_color;
 	bool              vertical;
+	bool              reversed;
+	bool              no_thumb_tip;
+	uint8_t           vtip;
 	bool              color_picker;
 	bool              is_range;
 	float             range_value [2];

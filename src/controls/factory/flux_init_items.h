@@ -45,6 +45,9 @@ void       flux_list_setextent(
 void flux_list_setmode(FluxStore *store, XentNodeId list, XtkListSelMode mode);
 void flux_list_setcontentw(FluxStore *store, XentNodeId list, float content_w);
 void flux_list_setscroll(FluxStore *store, XentNodeId list, float x, float y);
+void flux_list_setmulticheck(FluxStore *store, XentNodeId list, bool enabled);
+void flux_list_setfollowfocus(FluxStore *store, XentNodeId list, bool enabled);
+void flux_list_setcachelen(FluxStore *store, XentNodeId list, float length);
 
 void flux_list_setselected(FluxStore *store, XentNodeId list, int selected);
 
@@ -66,6 +69,8 @@ bool flux_list_viewport(FluxStore *store, XentNodeId list, float *offset, float 
 bool flux_list_windowstale(XentCtx *ctx, struct FluxNodeRec *nd);
 
 void flux_list_notifystale(FluxStore *store, XentNodeId list);
+void flux_list_settle(FluxStore *store, XentNodeId list);
+bool flux_list_unsettled(struct FluxNodeRec const *nd);
 
 void flux_list_scrollto(FluxStore *store, XentNodeId list, int index);
 
@@ -92,10 +97,21 @@ typedef struct FluxTreeViewDesc {
 } FluxTreeViewDesc;
 
 XentNodeId flux_tree_init(FluxTreeViewDesc const *info);
+XentNodeId flux_treeitem_init(FluxListItemDesc const *info);
+XentNodeId flux_tree_contentnode(FluxStore *store, XentNodeId tree);
+void       flux_tree_applypending(FluxStore *store, XentNodeId tree);
+void       flux_tree_notifystale(FluxStore *store, XentNodeId tree);
+uint32_t   flux_tree_stick(XentCtx *ctx, FluxStore *store, XentNodeId node, struct FluxNodeRec *nd);
+void       flux_treeitem_bindowner(FluxStore *store, XentNodeId item);
+void       flux_tree_setrealizedfirst(FluxStore *store, XentNodeId tree, int first);
+void       flux_tree_setcontentw(FluxStore *store, XentNodeId tree, float content_w);
+void       flux_tree_setscroll(FluxStore *store, XentNodeId tree, float x, float y);
 int        flux_tree_addnode(FluxStore *store, XentNodeId tree, int parent, char const *text, char const *icon);
 bool       flux_tree_setmodel(FluxStore *store, XentNodeId tree, XtkTreeModelView const *model);
 void       flux_tree_setexpanded(FluxStore *store, XentNodeId tree, int node, bool expanded);
 void       flux_tree_setmode(FluxStore *store, XentNodeId tree, XtkTreeSelMode mode);
+void       flux_tree_setcells(FluxStore *store, XentNodeId tree, int cells);
+void       flux_tree_setglyph(FluxStore *store, XentNodeId tree, char const *glyph, bool expanded);
 void       flux_tree_setselected(FluxStore *store, XentNodeId tree, int node, bool selected);
 int        flux_tree_flatnode(FluxStore *store, XentNodeId tree, int flat_index);
 

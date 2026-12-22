@@ -153,13 +153,19 @@ uint32_t tb_grapheme_prev(FluxTextBoxInputState *tb, uint32_t pos) {
 	return flux_utf16_toutf8offset(q.layout.text, tb->buf_len, flux_text_prev(&q));
 }
 
+static void tb_set_length(FluxTextBoxInputState *tb, uint32_t len) {
+	if (tb->buf_len == 0) tb->base.typed_from_empty = true;
+	if (len == 0) tb->base.typed_from_empty = false;
+	tb->buf_len = len;
+}
+
 void tb_delete_range(FluxTextBoxInputState *tb, uint32_t from, uint32_t to) {
 	if (!tb) return;
 	if (from >= to || to > tb->buf_len) return;
 
 	tb_move_gap_to(tb, from);
 	tb->gap_end += (to - from);
-	tb->buf_len  = tb->gap_start + (tb->buf_cap - tb->gap_end);
+	tb_set_length(tb, tb->gap_start + (tb->buf_cap - tb->gap_end));
 	tb_mark_content_dirty(tb);
 }
 
@@ -172,7 +178,7 @@ void tb_insert_utf8(FluxTextBoxInputState *tb, uint32_t pos, char const *s, uint
 	tb_move_gap_to(tb, pos);
 	memcpy(tb->buffer + tb->gap_start, s, slen);
 	tb->gap_start += slen;
-	tb->buf_len    = tb->gap_start + (tb->buf_cap - tb->gap_end);
+	tb_set_length(tb, tb->gap_start + (tb->buf_cap - tb->gap_end));
 	tb_mark_content_dirty(tb);
 }
 
@@ -184,10 +190,10 @@ bool tb_replace_text(FluxTextBoxInputState *tb, char const *text) {
 	if (!tb_ensure_cap(tb, len + 1)) return false;
 
 	memcpy(tb->buffer, text, ( size_t ) len);
-	tb->gap_start            = len;
-	tb->gap_end              = tb->buf_cap;
-	tb->buffer [len]         = '\0';
-	tb->buf_len              = len;
+	tb->gap_start    = len;
+	tb->gap_end      = tb->buf_cap;
+	tb->buffer [len] = '\0';
+	tb_set_length(tb, len);
 	tb->base.cursor_position = len;
 	tb->base.selection_start = len;
 	tb->base.selection_end   = len;

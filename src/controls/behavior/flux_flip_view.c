@@ -244,28 +244,19 @@ static void flip_cancel(void *ctx) { (( FluxFlipViewState * ) ctx)->pressed_btn 
 
 static bool flip_key(void *ctx, FluxKey key, bool down) {
 	if (!down) return false;
-	FluxFlipViewState *fv   = ( FluxFlipViewState * ) ctx;
-	FluxKey            prev = fv->vertical ? FLUX_KEY_UP : FLUX_KEY_LEFT;
-	FluxKey            next = fv->vertical ? FLUX_KEY_DOWN : FLUX_KEY_RIGHT;
-	fv->pointer_activity    = flux_anim_now();
-
-	if (key == prev) {
-		flip_go(fv, fv->selected - 1, true);
-		return true;
+	FluxFlipViewState *fv = ( FluxFlipViewState * ) ctx;
+	fv->pointer_activity  = flux_anim_now();
+	switch (key) {
+	case FLUX_KEY_LEFT      :
+	case FLUX_KEY_UP        :
+	case FLUX_KEY_PAGE_UP   : flip_go(fv, fv->selected - 1, true); return true;
+	case FLUX_KEY_RIGHT     :
+	case FLUX_KEY_DOWN      :
+	case FLUX_KEY_PAGE_DOWN : flip_go(fv, fv->selected + 1, true); return true;
+	case FLUX_KEY_HOME      : flip_go(fv, 0, true); return true;
+	case FLUX_KEY_END       : flip_go(fv, flip_page_count(fv) - 1, true); return true;
+	default                 : return false;
 	}
-	if (key == next) {
-		flip_go(fv, fv->selected + 1, true);
-		return true;
-	}
-	if (key == FLUX_KEY_HOME) {
-		flip_go(fv, 0, true);
-		return true;
-	}
-	if (key == FLUX_KEY_END) {
-		flip_go(fv, flip_page_count(fv) - 1, true);
-		return true;
-	}
-	return false;
 }
 
 bool flux_flip_handlewheel(FluxStore *store, XentNodeId flip, float wheel_y) {

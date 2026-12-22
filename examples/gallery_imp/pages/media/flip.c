@@ -11,6 +11,10 @@ static void flip_page(GalleryApp *g, XtkTxn *txn, XtkNodeRef parent, int i) {
 static void flip_sync(GalleryApp *g) {
 	xtk_flip_setsel(&g->scene, g->live_control [MSG_FLIP_SELECT], g->model.flip_page, (XtkChangeStamp) {0});
 	xtk_pips_setsel(&g->scene, g->live_output [MSG_FLIP_SELECT], g->model.flip_page, (XtkChangeStamp) {0});
+	xtk_pips_setsel(&g->scene, g->live_control [MSG_PIPS_WRAP], g->model.pips_wrap_sel, (XtkChangeStamp) {0});
+	gallery_settext(g, g->live_output [MSG_PIPS_WRAP], gallery_fmt(g, "Page %d of 5", g->model.pips_wrap_sel + 1));
+	xtk_pips_setsel(&g->scene, g->live_control [MSG_PIPS_ENDLESS], g->model.pips_endless_sel, (XtkChangeStamp) {0});
+	gallery_settext(g, g->live_output [MSG_PIPS_ENDLESS], gallery_fmt(g, "Page %d", g->model.pips_endless_sel + 1));
 }
 
 bool page_flipview_build(PageBuild *b) {
@@ -44,5 +48,43 @@ bool page_flipview_build(PageBuild *b) {
 	xtk_pips_onselect(b->txn, xtk_ref_local(pips), page_post, page_bind(b, MSG_FLIP_SELECT));
 	page_keep(b, MSG_FLIP_SELECT, flip);
 	page_keepout(b, MSG_FLIP_SELECT, pips);
+	XtkNodeRef wex = page_example(b, parent, "PipsPager with WrapMode=Wrap, Prev=Visible, Next=OnHover.");
+	PageDemo   wd  = page_demo(b, wex);
+	XtkLocalId wp  = xtk_pips_create(
+	  b->txn, wd.items,
+	  &(XtkPipsProps) {
+		.set
+	    = XTK_PIPS_SEL_MASK | XTK_PIPS_NITEM_MASK | XTK_PIPS_WRAP_MASK | XTK_PIPS_PREVVIS_MASK | XTK_PIPS_NEXTVIS_MASK,
+		.sel     = b->app->model.pips_wrap_sel,
+		.nitem   = 5,
+		.wrap    = XTK_PIPS_WRAP_WRAP,
+		.prevvis = XTK_PIPS_NAV_VISIBLE,
+		.nextvis = XTK_PIPS_NAV_ON_HOVER,
+	  }
+	);
+	xtk_pips_onselect(b->txn, xtk_ref_local(wp), page_post, page_bind(b, MSG_PIPS_WRAP));
+	page_keep(b, MSG_PIPS_WRAP, wp);
+	page_keepout(
+	  b, MSG_PIPS_WRAP, page_output(b, wd.row, gallery_fmt(b->app, "Page %d of 5", b->app->model.pips_wrap_sel + 1))
+	);
+	PageDemo endless = page_demo(
+	  b, page_example(b, parent, "PipsPager without a known page count: a negative count keeps adding pages.")
+	);
+	XtkLocalId ep = xtk_pips_create(
+	  b->txn, endless.items,
+	  &(XtkPipsProps) {
+		.set     = XTK_PIPS_SEL_MASK | XTK_PIPS_NITEM_MASK | XTK_PIPS_PREVVIS_MASK | XTK_PIPS_NEXTVIS_MASK,
+		.sel     = b->app->model.pips_endless_sel,
+		.nitem   = -1,
+		.prevvis = XTK_PIPS_NAV_VISIBLE,
+		.nextvis = XTK_PIPS_NAV_VISIBLE,
+	  }
+	);
+	xtk_pips_onselect(b->txn, xtk_ref_local(ep), page_post, page_bind(b, MSG_PIPS_ENDLESS));
+	page_keep(b, MSG_PIPS_ENDLESS, ep);
+	page_keepout(
+	  b, MSG_PIPS_ENDLESS,
+	  page_output(b, endless.row, gallery_fmt(b->app, "Page %d", b->app->model.pips_endless_sel + 1))
+	);
 	return true;
 }

@@ -120,6 +120,7 @@ static void fly_dismissed(void *ctx) {
 	if (owner >= 0 && owner < d->count) {
 		d->items [owner].expanded = false;
 		flux_nav_homehost(d, &d->items [owner]);
+		flux_nav_emitexpand(d, owner, false);
 	}
 	if (d->overflow_host != XENT_NODE_INVALID) xent_setcollapsed(d->ctx, d->overflow_host, true);
 	bool bring                = owner == FLUX_NAV_FLY_OVERFLOW && d->move_overflow_on_close;
@@ -229,6 +230,7 @@ void flux_nav_flyopen(FluxNavViewState *d, int owner) {
 	fly_layout(d);
 	flux_popup_rebind(d->fly_popup, anchor_node);
 	flux_popup_show(d->fly_popup, anchor, placement);
+	if (owner >= 0 && owner < d->count) flux_nav_emitexpand(d, owner, true);
 	if (flux_input_focus(d->input) == anchor_node) {
 		FluxNodeRec *nd = flux_store_find(d->store, anchor_node);
 		flux_input_focuswithin(d->input, d->fly_root, !nd || !nd->state.focused || nd->state.suppress_focus);

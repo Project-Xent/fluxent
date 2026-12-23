@@ -1,4 +1,5 @@
 #include "a11y/flux_uia_ids.h"
+#include "bridge/flux_internal.h"
 #include "controls/flux_control_uia.h"
 #include "controls/flux_module.h"
 #include "controls/factory/flux_factory.h"
@@ -142,17 +143,7 @@ static void titlebar_pointer_down(void *ctx, float x, float y, int clicks) {
 }
 
 static void titlebar_route(FluxTitleBarState *d, XtkEventId id) {
-	XtkHost *host = flux_store_host(d->store);
-	if (!host) return;
-	XtkEvent event = {
-	  .id             = id,
-	  .target         = ( XtkCtrl ) d->node,
-	  .source         = ( XtkCtrl ) d->node,
-	  .current_target = ( XtkCtrl ) d->node,
-	  .phase          = XTK_EVENT_PHASE_TARGET,
-	  .cause          = XTK_EVENT_CAUSE_USER,
-	};
-	flux_host_route(host, &event);
+	flux_input_routeevent(flux_store_host(d->store), d->node, id, (XtkEventPayload) {0}, XTK_EVENT_CAUSE_USER);
 }
 
 static void titlebar_invoke(FluxTitleBarState *d, int region) {
@@ -307,12 +298,6 @@ static XentSize titlebar_slot_size(XentCtx *ctx, XentNodeId node, float height) 
 	return size;
 }
 
-static float titlebar_text_extent(FluxTitleBarState const *d) {
-	float title    = d->title_w > 0.0f ? d->title_w + FLUX_TB_TITLE_MARGIN : 0.0f;
-	float subtitle = d->subtitle_w > 0.0f ? d->subtitle_w + FLUX_TB_SUBTITLE_MARGIN : 0.0f;
-	return title + subtitle;
-}
-
 static bool titlebar_place_slot(FluxTitleBarState *d, unsigned slot, XentNodeId node, FluxRect box) {
 	if (d->slot_node [slot] == node && memcmp(&d->slot_rect [slot], &box, sizeof(box)) == 0) return false;
 	d->slot_node [slot] = node;
@@ -333,7 +318,9 @@ static bool titlebar_layout_slots(FluxTitleBarState *d, XentNodeId const slots [
 	d->frame.right_header_width = right.w;
 	FluxTitleBarLayout layout
 	  = flux_titlebar_layout(&bounds, d->show_back, d->show_pane_toggle, titlebar_has_icon(d), &d->frame);
-	float text_w          = titlebar_text_extent(d);
+	float title           = d->title_w > 0.0f ? d->title_w + FLUX_TB_TITLE_MARGIN : 0.0f;
+	float subtitle        = d->subtitle_w > 0.0f ? d->subtitle_w + FLUX_TB_SUBTITLE_MARGIN : 0.0f;
+	float text_w          = title + subtitle;
 	float free_w          = fmaxf(0.0f, layout.right_header_x - layout.title_x);
 	d->frame.compact_text = slots [1] && center.w + text_w >= free_w;
 	float content_x       = layout.title_x + (d->frame.compact_text ? 0.0f : text_w);

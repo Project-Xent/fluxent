@@ -15,17 +15,7 @@
 static bool     split_anim_start(FluxSplitViewState *d, bool open, XtkEventCause cause);
 
 static uint32_t split_route(FluxSplitViewState *d, XtkEventId id, XtkEventCause cause) {
-	XtkHost *host = flux_store_host(d->store);
-	if (!host) return 0u;
-	XtkEvent event = {
-	  .id             = id,
-	  .target         = ( XtkCtrl ) d->node,
-	  .source         = ( XtkCtrl ) d->node,
-	  .current_target = ( XtkCtrl ) d->node,
-	  .phase          = XTK_EVENT_PHASE_TARGET,
-	  .cause          = cause,
-	};
-	return flux_host_route(host, &event);
+	return flux_input_routeevent(flux_store_host(d->store), d->node, id, (XtkEventPayload) {0}, cause);
 }
 
 static void split_destroy(void *p) {
@@ -90,11 +80,10 @@ static void split_light_dismiss(FluxStore *store, XentNodeId node) {
 	d = split_data(store, node);
 	if (!d || d->pane_open) return;
 	split_clear_dismiss(d);
-	XtkHost *host = flux_store_host(store);
-	if (host)
-		flux_input_routeevent(
-		  host, node, XTK_EVENT_OPEN, (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_BOOL}, XTK_EVENT_CAUSE_USER
-		);
+	flux_input_routeevent(
+	  flux_store_host(store), node, XTK_EVENT_OPEN, (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_BOOL},
+	  XTK_EVENT_CAUSE_USER
+	);
 }
 
 static void split_sync_dismiss(FluxSplitViewState *d, XentNodeId pane, bool active) {

@@ -273,10 +273,6 @@ static void nav_sync_header_height(FluxNavViewState *d, FluxNavViewItem const *i
 	xent_setsize(d->ctx, it->node, (XentSize) {NAN, shown ? FLUX_NAV_HEADER_H : 0.0f});
 }
 
-static void nav_sync_header_heights(FluxNavViewState *d) {
-	for (int i = 0; i < d->count; i++) nav_sync_header_height(d, &d->items [i]);
-}
-
 static void nav_place_pane(FluxNavViewState *d, XentRect clip, float content_width) {
 	nav_set_abs(d, d->pane_clip, clip.x, clip.y, clip.w, clip.h);
 	nav_set_abs(d, d->pane, 0.0f, 0.0f, content_width, clip.h);
@@ -341,11 +337,6 @@ static bool nav_content_slot_layout(FluxNavViewState *d, float width) {
 	changed              |= d->content_overlay_h != size.h;
 	d->content_overlay_h  = size.h;
 	return changed;
-}
-
-static void nav_place_content_overlay(FluxNavViewState *d) {
-	float y = nav_titlebar_height(d) + (d->mode == FLUX_NAV_TOP ? FLUX_NAV_TOP_H : 0.0f);
-	nav_set_abs(d, d->content_overlay, 0.0f, y, d->width, d->content_overlay_h);
 }
 
 static void nav_apply_geometry_top(FluxNavViewState *d) {
@@ -459,7 +450,8 @@ static void nav_apply_geometry(FluxNavViewState *d) {
 	nav_content_slot_layout(d, d->width);
 	nav_layout_back_buttons(d);
 	nav_set_pane_padding(d);
-	nav_place_content_overlay(d);
+	float y = nav_titlebar_height(d) + (d->mode == FLUX_NAV_TOP ? FLUX_NAV_TOP_H : 0.0f);
+	nav_set_abs(d, d->content_overlay, 0.0f, y, d->width, d->content_overlay_h);
 	if (d->mode == FLUX_NAV_TOP) {
 		nav_apply_geometry_top(d);
 		return;
@@ -467,7 +459,7 @@ static void nav_apply_geometry(FluxNavViewState *d) {
 	bool labels_was   = d->labels_visible;
 	d->labels_visible = !flux_nav_closedcompact(d);
 	if (d->labels_visible != labels_was) {
-		nav_sync_header_heights(d);
+		for (int i = 0; i < d->count; i++) nav_sync_header_height(d, &d->items [i]);
 		nav_animate_header(d);
 		nav_indicator_reset(d);
 	}
@@ -899,9 +891,9 @@ static void nav_toggle_click(void *ctx) {
 static void nav_back_click(void *ctx) {
 	FluxNavViewState *d = ctx;
 	if (!nav_back_visible(d) || !xent_sem_enabled(d->ctx, d->back)) return;
-	XtkHost *host = flux_store_host(d->store);
-	if (host)
-		flux_input_routeevent(host, d->root, XTK_EVENT_BACK_REQUESTED, (XtkEventPayload) {0}, XTK_EVENT_CAUSE_USER);
+	flux_input_routeevent(
+	  flux_store_host(d->store), d->root, XTK_EVENT_BACK_REQUESTED, (XtkEventPayload) {0}, XTK_EVENT_CAUSE_USER
+	);
 }
 
 static void nav_close_click(void *ctx) {
@@ -949,17 +941,6 @@ static bool nav_item_key(void *ctx, FluxKey key, bool down) {
 	return nav_dismiss_key(it->nav, key, down);
 }
 
-static void nav_clear_selected(FluxNavViewState *d) {
-	FluxNavViewItem *it = nav_index_item(d, d->selected);
-	if (it) xent_sem_setselected(d->ctx, it->node, false);
-}
-
-static void nav_mark_selected(FluxNavViewState *d, int index) {
-	if (index == FLUX_NAV_SETTINGS && !d->settings_visible) return;
-	FluxNavViewItem *it = nav_index_item(d, index);
-	if (it) xent_sem_setselected(d->ctx, it->node, true);
-}
-
 static bool nav_item_in_overflow(FluxNavViewState const *d, int index) {
 	if (index < 0 || index >= d->count) return false;
 	while (d->items [index].parent >= 0) index = d->items [index].parent;
@@ -984,9 +965,13 @@ void flux_nav_applyselection(FluxNavViewState *d, int index, bool notify) {
 	bool settings = index == FLUX_NAV_SETTINGS;
 	if (!settings && (index < 0 || index >= d->count)) return;
 	if (d->selected == index) return;
-	nav_clear_selected(d);
+	FluxNavViewItem *it = nav_index_item(d, d->selected);
+	if (it) xent_sem_setselected(d->ctx, it->node, false);
 	d->selected = index;
-	nav_mark_selected(d, index);
+	if (!(index == FLUX_NAV_SETTINGS && !d->settings_visible)) {
+		FluxNavViewItem *it = nav_index_item(d, index);
+		if (it) xent_sem_setselected(d->ctx, it->node, true);
+	}
 	if (!settings) nav_handle_top_overflow_select(d, index);
 	else d->move_overflow_on_close = false;
 	flux_nav_animstart(d);
@@ -1091,10 +1076,6 @@ static void nav_dismiss_after_resize(FluxNavViewState *d, bool resized) {
 	nav_light_dismiss(d);
 }
 
-static void nav_clear_top_widths(FluxNavViewState *d) {
-	for (int i = 0; i < d->count; i++) d->items [i].top_w = 0.0f;
-}
-
 static void nav_apply_width(FluxNavViewState *d) {
 	FluxNavDisplayMode mode = d->adaptive ? nav_mode_for_width(d, d->width) : d->mode;
 	if (mode != d->mode) nav_set_mode(d, mode);
@@ -1115,7 +1096,7 @@ uint32_t flux_nav_frame(XentCtx *ctx, FluxStore *store, XentNodeId node, FluxNod
 	nav_dismiss_after_resize(d, resized);
 	if (rescale) {
 		d->layout_scale = scale;
-		nav_clear_top_widths(d);
+		for (int i = 0; i < d->count; i++) d->items [i].top_w = 0.0f;
 	}
 	bool widths        = flux_nav_chromesample(d);
 	bool content_slots = nav_content_slot_layout(d, rect.w);
@@ -1573,11 +1554,6 @@ static void nav_setup_item(FluxNavViewState *d, FluxNavViewItem *slot, char cons
 	nav_bind_item(d, slot, in);
 }
 
-static void nav_move_focus_off_settings(FluxNavViewState *d) {
-	if (!d->input || !input_within(d->ctx, flux_input_focus(d->input), d->settings)) return;
-	if (!flux_input_focuswithin(d->input, d->content, false)) flux_input_setfocus(d->input, XENT_NODE_INVALID, false);
-}
-
 void flux_nav_settingssetup(FluxNavViewState *d) {
 	d->settings_visible = true;
 	d->settings         = flux_factory_createnode(d->ctx, d->store, d->footer_host, FLUX_CONTROL_NAV_VIEW_ITEM);
@@ -1597,7 +1573,10 @@ void flux_nav_setsettingsvisible(FluxStore *store, XentNodeId nav, bool visible)
 	if (!d || d->settings == XENT_NODE_INVALID || d->settings_visible == visible) return;
 	d->settings_visible = visible;
 	xent_setcollapsed(d->ctx, d->settings, !visible);
-	if (!visible) nav_move_focus_off_settings(d);
+	if (!visible && d->input && input_within(d->ctx, flux_input_focus(d->input), d->settings)) {
+		if (!flux_input_focuswithin(d->input, d->content, false))
+			flux_input_setfocus(d->input, XENT_NODE_INVALID, false);
+	}
 	if (!visible && d->selected == FLUX_NAV_SETTINGS) xent_sem_setselected(d->ctx, d->settings, false);
 	if (visible && d->selected == FLUX_NAV_SETTINGS) xent_sem_setselected(d->ctx, d->settings, true);
 	flux_nav_animstart(d);
@@ -1622,11 +1601,6 @@ void flux_nav_onquery(FluxStore *store, XentNodeId origin, int chosen) {
 	}
 }
 
-static void nav_keep_settings_last(FluxNavViewState *d, XentNodeId host) {
-	if (host == d->footer_host && d->settings != XENT_NODE_INVALID)
-		flux_nav_place(d, d->footer_host, d->settings, XENT_NODE_INVALID);
-}
-
 static int nav_add(FluxNavViewState *d, XentNodeId host, char const *icon, char const *label, FluxNavItemKind kind) {
 	if (d->count >= d->capacity) return -1;
 	XentNodeId node = flux_factory_createnode(d->ctx, d->store, host, FLUX_CONTROL_NAV_VIEW_ITEM);
@@ -1644,7 +1618,8 @@ static int nav_add(FluxNavViewState *d, XentNodeId host, char const *icon, char 
 
 	int index = d->count++;
 	nav_refresh_item(d, slot);
-	nav_keep_settings_last(d, host);
+	if (host == d->footer_host && d->settings != XENT_NODE_INVALID)
+		flux_nav_place(d, d->footer_host, d->settings, XENT_NODE_INVALID);
 	if (d->selected == -1 && kind == FLUX_NAV_ITEM_MENU) flux_nav_applyselection(d, index, false);
 	if (d->mode == FLUX_NAV_TOP) flux_nav_animstart(d);
 	return index;
@@ -1803,17 +1778,13 @@ static void nav_count_settings(FluxNavViewState const *d, int *pos, int *size) {
 	*size = n + (d->settings_visible ? 1 : 0);
 }
 
-static bool nav_count_skip(FluxNavViewState const *d, FluxNavViewItem const *o, FluxNavViewItem const *it) {
-	return !nav_same_set(d, o, it) || o->kind == FLUX_NAV_ITEM_SEPARATOR;
-}
-
 static void nav_count_walk(FluxNavViewState const *d, FluxNavViewItem const *it, int *pos, int *size) {
 	int  n     = 0;
 	bool found = false;
 	*pos       = 0;
 	for (int i = 0; i < d->count; i++) {
 		FluxNavViewItem const *o = &d->items [i];
-		if (nav_count_skip(d, o, it)) continue;
+		if (!nav_same_set(d, o, it) || o->kind == FLUX_NAV_ITEM_SEPARATOR) continue;
 		if (o->kind == FLUX_NAV_ITEM_HEADER && found) break;
 		if (o->kind != FLUX_NAV_ITEM_HEADER) n++;
 		if (o == it) *pos = n;
@@ -1822,17 +1793,13 @@ static void nav_count_walk(FluxNavViewState const *d, FluxNavViewItem const *it,
 	*size = n;
 }
 
-static bool nav_is_footer_root(FluxNavViewState const *d, FluxNavViewItem const *it) {
-	return it->parent < 0 && nav_root_kind(d, it) == FLUX_NAV_ITEM_FOOTER;
-}
-
 static void nav_count_set(FluxNavViewState const *d, FluxNavViewItem const *it, int *pos, int *size) {
 	if (it->kind == FLUX_NAV_ITEM_SETTINGS) {
 		nav_count_settings(d, pos, size);
 		return;
 	}
 	nav_count_walk(d, it, pos, size);
-	if (d->settings_visible && nav_is_footer_root(d, it)) *size += 1;
+	if (d->settings_visible && it->parent < 0 && nav_root_kind(d, it) == FLUX_NAV_ITEM_FOOTER) *size += 1;
 }
 
 bool flux_navitem_uiasetinfo(FluxStore *store, XentNodeId node, int *pos, int *size, int *level) {

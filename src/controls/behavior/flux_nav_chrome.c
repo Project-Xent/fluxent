@@ -139,28 +139,20 @@ static void chrome_order_left(FluxNavViewState *d) {
 	chrome_put(d, d->pane, d->pane_separator, d->chrome_footer);
 }
 
-static void chrome_settings_tip(FluxNavViewState *d) {
-	FluxNodeRec *nd = flux_store_find(d->store, d->settings);
-	if (!nd) return;
-	flux_str_replace(&nd->tooltip_text, d->mode == FLUX_NAV_TOP || !d->labels_visible ? "Settings" : NULL);
-}
-
 void flux_nav_chromesync(FluxNavViewState *d) {
 	if (!d || d->chrome_column == XENT_NODE_INVALID) return;
 	chrome_visibility(d);
 	if (d->mode == FLUX_NAV_TOP) chrome_order_top(d);
 	else chrome_order_left(d);
-	chrome_settings_tip(d);
+	FluxNodeRec *nd = flux_store_find(d->store, d->settings);
+	if (!nd) return;
+	flux_str_replace(&nd->tooltip_text, d->mode == FLUX_NAV_TOP || !d->labels_visible ? "Settings" : NULL);
 }
 
 static float chrome_desired_width(FluxNavViewState const *d, XentNodeId node) {
 	XentSize size = {0};
 	xent_desired_size(d->ctx, node, (XentSize) {INFINITY, FLUX_NAV_TOP_H}, &size);
 	return size.w;
-}
-
-static bool chrome_widths_changed(FluxNavViewState const *d, float hw, float sw, float cw, float fw) {
-	return hw != d->chrome_header_w || sw != d->chrome_search_w || cw != d->chrome_custom_w || fw != d->chrome_footer_w;
 }
 
 static float chrome_desired_height(FluxNavViewState const *d, XentNodeId node, float width) {
@@ -209,11 +201,12 @@ bool flux_nav_chromesample(FluxNavViewState *d) {
 	flux_nav_chromesync(d);
 	if (!d) return false;
 	if (d->mode != FLUX_NAV_TOP) return chrome_layout_footer(d);
-	float hw           = chrome_desired_width(d, d->chrome_column);
-	float sw           = chrome_desired_width(d, d->chrome_search_area);
-	float cw           = fmaxf(chrome_desired_width(d, d->chrome_custom), FLUX_NAV_TOP_CUSTOM_MIN);
-	float fw           = chrome_desired_width(d, d->chrome_footer);
-	bool  changed      = chrome_widths_changed(d, hw, sw, cw, fw);
+	float hw = chrome_desired_width(d, d->chrome_column);
+	float sw = chrome_desired_width(d, d->chrome_search_area);
+	float cw = fmaxf(chrome_desired_width(d, d->chrome_custom), FLUX_NAV_TOP_CUSTOM_MIN);
+	float fw = chrome_desired_width(d, d->chrome_footer);
+	bool  changed
+	  = hw != d->chrome_header_w || sw != d->chrome_search_w || cw != d->chrome_custom_w || fw != d->chrome_footer_w;
 	d->chrome_header_w = hw;
 	d->chrome_search_w = sw;
 	d->chrome_custom_w = cw;
@@ -242,16 +235,6 @@ XentNodeId flux_nav_slot(FluxStore *store, XentNodeId nav, uint32_t slot) {
 	return d ? chrome_host_for(d, slot) : XENT_NODE_INVALID;
 }
 
-static bool chrome_is_child_host(FluxNavViewState const *d, XentNodeId host) {
-	return host == d->content
-	    || host == d->chrome_header
-	    || host == d->chrome_custom
-	    || host == d->chrome_footer
-	    || host == d->chrome_search
-	    || host == d->page_header
-	    || host == d->content_overlay;
-}
-
 void flux_nav_slotchanged(FluxStore *store, XentNodeId node) {
 	XentCtx     *ctx = flux_store_ctx(store);
 	FluxNodeRec *nd  = flux_store_find(store, node);
@@ -260,7 +243,14 @@ void flux_nav_slotchanged(FluxStore *store, XentNodeId node) {
 	for (XentNodeId p = parent; p != XENT_NODE_INVALID; p = xent_node_parent(ctx, p)) {
 		FluxNavViewState *d = flux_nav_data(store, p);
 		if (!d || p != d->root) continue;
-		if (!chrome_is_child_host(d, parent)) return;
+		if (parent != d->content
+		    && parent != d->chrome_header
+		    && parent != d->chrome_custom
+		    && parent != d->chrome_footer
+		    && parent != d->chrome_search
+		    && parent != d->page_header
+		    && parent != d->content_overlay)
+			return;
 		XentNodeId host = chrome_host_for(d, nd->nav_slot);
 		if (host != XENT_NODE_INVALID && parent != host) flux_nav_place(d, host, node, XENT_NODE_INVALID);
 		flux_nav_chromesync(d);

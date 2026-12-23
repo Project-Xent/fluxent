@@ -115,10 +115,6 @@ static bool          input_push_single_stop(FluxInput *input, XentNodeId node, I
 	return false;
 }
 
-static bool input_node_is_scoped(FluxNodeRec const *nd) {
-	return nd && (nd->tab_nav != XTK_TAB_NAV_LOCAL || nd->tab_cycle);
-}
-
 static bool input_push_scoped_chunk(FluxInput *input, XentNodeId node, InputTabChunkList *chunks) {
 	InputTabOrder sub = input_sorted_tab_order(input, node);
 	if (!sub.count) {
@@ -135,7 +131,8 @@ static bool input_collect_chunks(FluxInput *input, XentNodeId node, bool is_root
 	if (!input_available(input->ctx, node)) return true;
 	FluxNodeRec const *nd = flux_store_find(input->store, node);
 	if (nd && nd->tab_inert) return true;
-	if (!is_root && input_node_is_scoped(nd)) return input_push_scoped_chunk(input, node, chunks);
+	if (!is_root && (nd && (nd->tab_nav != XTK_TAB_NAV_LOCAL || nd->tab_cycle)))
+		return input_push_scoped_chunk(input, node, chunks);
 	if (!input_push_single_stop(input, node, chunks)) return false;
 	bool reverse = nd && nd->tab_reverse_children;
 	for (XentNodeId child = input_tab_child(input->ctx, node, XENT_NODE_INVALID, reverse); child != XENT_NODE_INVALID;

@@ -184,11 +184,6 @@ static bool input_scroll_drag_active(FluxInput const *input) {
 	return input->scroll_drag.axis != 0 && input->scroll_drag.node != XENT_NODE_INVALID;
 }
 
-static void input_scroll_drag_reset(FluxInput *input) {
-	input->scroll_drag.node = XENT_NODE_INVALID;
-	input->scroll_drag.axis = 0;
-}
-
 FluxScrollPhase flux_input_scrollphase(FluxInput const *input) {
 	if (input->touch.active) return FLUX_SCROLL_TOUCH_PAN;
 	if (input->touch.target != XENT_NODE_INVALID) return FLUX_SCROLL_TOUCH_PENDING;
@@ -283,11 +278,6 @@ input_scroll_limits(FluxInput *input, XentNodeId scroll, FluxScrollState const *
 	if (*max_y < 0.0f) *max_y = 0.0f;
 }
 
-static FluxRefreshCtrl *input_refresh_data(FluxInput *input, XentNodeId refresh) {
-	FluxNodeRec *nd = flux_store_find(input->store, refresh);
-	return nd ? ( FluxRefreshCtrl * ) nd->component_data : NULL;
-}
-
 static bool input_scroll_at_pull_edge(
   FluxInput *input, XentNodeId scroll, FluxScrollState const *sd, FluxRefreshCtrl const *refresh
 ) {
@@ -319,7 +309,8 @@ bool input_setup_refresh_pull(FluxInput *input, FluxHitResult const *hit, float 
 	if (scroll == XENT_NODE_INVALID || refresh == XENT_NODE_INVALID) return false;
 
 	FluxScrollState *sd = input_scroll_data(input, scroll);
-	FluxRefreshCtrl *rd = input_refresh_data(input, refresh);
+	FluxNodeRec     *nd = flux_store_find(input->store, refresh);
+	FluxRefreshCtrl *rd = nd ? ( FluxRefreshCtrl * ) nd->component_data : NULL;
 	if (!sd || !rd || !input_scroll_at_pull_edge(input, scroll, sd, rd)) return false;
 
 	input->refresh_pull = (FluxRefreshPull) {
@@ -500,14 +491,6 @@ bool input_press_scroll_overlay(FluxInput *input, FluxHitResult const *hit, floa
 	return input_press_scrollbar_axis(input, &scroll_hit, px, py, 2);
 }
 
-static bool input_touch_pan_blocked_by_control(FluxControlType ct) {
-	return ct == FLUX_CONTROL_SLIDER
-	    || ct == FLUX_CONTROL_SWITCH
-	    || ct == FLUX_CONTROL_TEXT_INPUT
-	    || ct == FLUX_CONTROL_PASSWORD_BOX
-	    || ct == FLUX_CONTROL_NUMBER_BOX;
-}
-
 static bool input_assign_touch_pan_target(FluxInput *input, XentNodeId node) {
 	FluxScrollState *sd = input_scroll_data(input, node);
 	if (!sd || (sd->h_locked && sd->v_locked)) return false;
@@ -531,7 +514,12 @@ bool input_setup_touch_pan(FluxInput *input, FluxHitResult const *hit, float px,
 		FluxControlType ct = flux_node_type(input->store, node);
 		if (ct == FLUX_CONTROL_TEXT_INPUT && input_scrollable_ancestor(input, node) == node)
 			return input_assign_touch_pan_target(input, node);
-		if (input_touch_pan_blocked_by_control(ct)) return false;
+		if (ct == FLUX_CONTROL_SLIDER
+		    || ct == FLUX_CONTROL_SWITCH
+		    || ct == FLUX_CONTROL_TEXT_INPUT
+		    || ct == FLUX_CONTROL_PASSWORD_BOX
+		    || ct == FLUX_CONTROL_NUMBER_BOX)
+			return false;
 		if (ct == FLUX_CONTROL_SCROLL && input_assign_touch_pan_target(input, node)) return true;
 		node = xent_node_parent(input->ctx, node);
 	}
@@ -548,7 +536,8 @@ bool input_finish_scroll_drag(FluxInput *input) {
 		sd->last_activity_time  = now_seconds();
 	}
 
-	input_scroll_drag_reset(input);
+	input->scroll_drag.node = XENT_NODE_INVALID;
+	input->scroll_drag.axis = 0;
 	return true;
 }
 
@@ -584,18 +573,15 @@ bool input_finish_touch_pan(FluxInput *input) {
 	return true;
 }
 
-static void input_dispatch_number_box_wheel(FluxNodeRec *nd, float delta_y) {
-	if (!nd->behavior.on_key) return;
-	if (delta_y > 0.0f) nd->behavior.on_key(nd->behavior.on_key_ctx, FLUX_KEY_UP, true);
-	if (delta_y < 0.0f) nd->behavior.on_key(nd->behavior.on_key_ctx, FLUX_KEY_DOWN, true);
-}
-
 bool input_handle_number_box_wheel(FluxInput *input, XentNodeId node, float delta_y) {
 	if (flux_node_type(input->store, node) != FLUX_CONTROL_NUMBER_BOX) return false;
 
 	FluxNodeRec *nd = flux_store_find(input->store, node);
 	if (!nd || !nd->state.focused) return false;
-	input_dispatch_number_box_wheel(nd, delta_y);
+	if (nd->behavior.on_key) {
+		if (delta_y > 0.0f) nd->behavior.on_key(nd->behavior.on_key_ctx, FLUX_KEY_UP, true);
+		if (delta_y < 0.0f) nd->behavior.on_key(nd->behavior.on_key_ctx, FLUX_KEY_DOWN, true);
+	}
 	return true;
 }
 

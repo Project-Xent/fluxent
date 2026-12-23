@@ -62,13 +62,9 @@ static bool xy_contains(XyRect const *c, XyRect const *x) {
 	return c->l <= x->l && c->t <= x->t && c->r >= x->r && c->b >= x->b;
 }
 
-static bool xy_equal(XyRect const *a, XyRect const *b) {
-	return a->l == b->l && a->t == b->t && a->r == b->r && a->b == b->b;
-}
-
 static double xy_primary(FluxKey dir, XyRect const *s, XyRect const *c) {
 	bool overlap = xy_intersect(s, c);
-	if (xy_equal(s, c)) return -1.0;
+	if (s->l == c->l && s->t == c->t && s->r == c->r && s->b == c->b) return -1.0;
 	if (dir == FLUX_KEY_LEFT && (c->r <= s->l || (overlap && c->l <= s->l))) return fabs(s->l - c->r);
 	if (dir == FLUX_KEY_RIGHT && (c->l >= s->r || (overlap && c->r >= s->r))) return fabs(c->l - s->r);
 	if (dir == FLUX_KEY_UP && (c->b <= s->t || (overlap && c->t <= s->t))) return fabs(s->t - c->b);

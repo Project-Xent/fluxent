@@ -167,10 +167,6 @@ static FluxHitResult input_hit_test_root(FluxInput *input, XentNodeId root, floa
 	return hit_test_recursive(&query);
 }
 
-static bool input_node_interactive(FluxInput *input, XentNodeId node, FluxNodeRec const *nd) {
-	return hit_node_interactive(input->ctx, node, nd);
-}
-
 bool input_hit_interactive(FluxInput *input, XentNodeId node) {
 	return hit_node_interactive(input->ctx, node, flux_store_find(input->store, node));
 }
@@ -207,7 +203,7 @@ static FluxHitResult input_resolve_interactive(FluxInput *input, FluxHitResult c
 
 	for (XentNodeId node = hit->node; node != XENT_NODE_INVALID; node = xent_node_parent(input->ctx, node)) {
 		FluxNodeRec *nd = flux_store_find(input->store, node);
-		if (!input_node_interactive(input, node, nd)) continue;
+		if (!hit_node_interactive(input->ctx, node, nd)) continue;
 		return node == hit->node ? *hit : input_rebase_hit(input, hit, node, nd);
 	}
 	return (FluxHitResult) {0};
@@ -296,16 +292,6 @@ static void input_update_click_count(FluxInput *input, FluxHitResult const *hit,
 	input->last_click_node = hit->node;
 }
 
-static void input_set_touch_press_hover(FluxInput *input, FluxHitResult const *hit) {
-	if (input->pointer_type != FLUX_POINTER_TOUCH) return;
-
-	if (input->hovered != hit->node) input_clear_hovered(input);
-	hit->data->state.hovered = 1;
-	hit->data->hover_local_x = hit->local.x;
-	hit->data->hover_local_y = hit->local.y;
-	input->hovered           = hit->node;
-}
-
 static void input_press_hit(FluxInput *input, FluxHitResult const *hit) {
 	if (hit->node == XENT_NODE_INVALID) return;
 	FluxNodeRec *nd = flux_store_find(input->store, hit->node);
@@ -320,7 +306,13 @@ static void input_press_hit(FluxInput *input, FluxHitResult const *hit) {
 
 	FluxHitResult current  = *hit;
 	current.data           = nd;
-	input_set_touch_press_hover(input, &current);
+	if (input->pointer_type == FLUX_POINTER_TOUCH) {
+		if (input->hovered != current.node) input_clear_hovered(input);
+		current.data->state.hovered = 1;
+		current.data->hover_local_x = current.local.x;
+		current.data->hover_local_y = current.local.y;
+		input->hovered              = current.node;
+	}
 
 	if (nd->behavior.on_pointer_move)
 		nd->behavior.on_pointer_move(nd->behavior.on_pointer_move_ctx, hit->local.x, hit->local.y);
@@ -395,13 +387,6 @@ static bool input_focus_passive(FluxInput const *input, XentNodeId node) {
 	return false;
 }
 
-static void input_update_focus_from_hit(FluxInput *input, XentNodeId node) {
-	if (node == input->focused || input_focus_passive(input, node)) return;
-
-	input_blur_focused(input);
-	input_focus_node(input, node);
-}
-
 static void input_cancel_pressed(FluxInput *input) {
 	if (input->pressed == XENT_NODE_INVALID) return;
 
@@ -449,21 +434,6 @@ input_release_pressed_node(FluxInput *input, XentNodeId node, FluxNodeRec *nd, X
 	}
 
 	if (nd->behavior.on_cancel) nd->behavior.on_cancel(nd->behavior.on_cancel_ctx);
-}
-
-static void input_release_pressed(FluxInput *input, XentNodeId root, float px, float py) {
-	if (input->pressed == XENT_NODE_INVALID) return;
-
-	XentNodeId   node      = input->pressed;
-	FluxNodeRec *nd        = flux_store_find(input->store, node);
-	input->pressed         = XENT_NODE_INVALID;
-	input->press_activated = false;
-	input_release_pressed_node(input, node, nd, root, px, py);
-}
-
-static void input_clear_touch_hover(FluxInput *input) {
-	if (input->pointer_type != FLUX_POINTER_TOUCH) return;
-	input_clear_hovered(input);
 }
 
 static FluxPoint input_context_local_point(FluxInput *input, FluxHitResult const *hit, XentNodeId node) {
@@ -573,21 +543,6 @@ static void fi_context_menu(FluxInput *input, XentNodeId root, float px, float p
 static void fi_touch_hold(FluxInput *input, XentNodeId root, float px, float py);
 static void fi_scroll(InputScrollEvent const *event);
 
-static void fi_pointer_leave(FluxInput *input) {
-	input->pointer_valid = false;
-	if (input->pressed == XENT_NODE_INVALID) input_clear_hovered(input);
-}
-
-static void fi_cancel(FluxInput *input) {
-	if (!input) return;
-	input->dismiss_touch = false;
-
-	input_finish_scroll_drag(input);
-	input_cancel_refresh_pull(input);
-	flux_input_clearpan(input);
-	input_cancel_pressed(input);
-}
-
 static void input_dispatch_middle_button(FluxInput *input, XentNodeId root, FluxPointerEvent const *ev) {
 	if (ev->kind != FLUX_POINTER_UP) return;
 	FluxHitResult raw = input_hit_test_root(input, root, ev->x, ev->y);
@@ -605,11 +560,6 @@ static void input_dispatch_button(FluxInput *input, XentNodeId root, FluxPointer
 	if (ev->changed_button != FLUX_POINTER_BUTTON_LEFT) return;
 	if (ev->kind == FLUX_POINTER_DOWN) fi_pointer_down(input, root, ev->x, ev->y);
 	if (ev->kind == FLUX_POINTER_UP) fi_pointer_up(input, root, ev->x, ev->y);
-}
-
-static void input_dispatch_wheel(FluxInput *input, XentNodeId root, FluxPointerEvent const *ev) {
-	InputScrollEvent scroll = input_scroll_event_from_pointer(input, root, ev);
-	fi_scroll(&scroll);
 }
 
 static bool hover_tracks_pointer(FluxNodeRec const *nd) {
@@ -679,10 +629,6 @@ static bool input_move_dirty(FluxInput *input, XentNodeId old_hover, XentNodeId 
 	return hover_tracks_pointer(nd);
 }
 
-static bool input_move_marks_uia(FluxInput const *input) {
-	return input->pressed != XENT_NODE_INVALID || input->scroll_drag.axis != 0 || input->touch.active;
-}
-
 bool flux_input_dispatchdirty(FluxInput *input, XentNodeId root, FluxPointerEvent const *ev) {
 	if (!input || !ev || root == XENT_NODE_INVALID) return false;
 
@@ -707,10 +653,13 @@ bool flux_input_dispatchdirty(FluxInput *input, XentNodeId root, FluxPointerEven
 		return true;
 	case FLUX_POINTER_MOVE :
 		fi_pointer_move(input, root, ev->x, ev->y);
-		if (input_move_marks_uia(input)) input_mark_uia_dirty(input, old_pressed);
+		if (input->pressed != XENT_NODE_INVALID || input->scroll_drag.axis != 0 || input->touch.active)
+			input_mark_uia_dirty(input, old_pressed);
 		return input_move_dirty(input, old_hover, old_scroll, was_strip_hot);
-	case FLUX_POINTER_WHEEL :
-		input_dispatch_wheel(input, root, ev);
+	case FLUX_POINTER_WHEEL : {
+		InputScrollEvent scroll = input_scroll_event_from_pointer(input, root, ev);
+		fi_scroll(&scroll);
+	}
 		input_mark_uia_dirty(input, old_pressed);
 		return true;
 	case FLUX_POINTER_HOLD :
@@ -722,11 +671,18 @@ bool flux_input_dispatchdirty(FluxInput *input, XentNodeId root, FluxPointerEven
 		input_mark_uia_dirty(input, old_pressed);
 		return true;
 	case FLUX_POINTER_CANCEL :
-		fi_cancel(input);
+		if (input) {
+			input->dismiss_touch = false;
+			input_finish_scroll_drag(input);
+			input_cancel_refresh_pull(input);
+			flux_input_clearpan(input);
+			input_cancel_pressed(input);
+		}
 		input_mark_uia_dirty(input, old_pressed);
 		return true;
 	case FLUX_POINTER_LEAVE :
-		fi_pointer_leave(input);
+		input->pointer_valid = false;
+		if (input->pressed == XENT_NODE_INVALID) input_clear_hovered(input);
 		return old_hover != XENT_NODE_INVALID || old_scroll != XENT_NODE_INVALID || old_pressed != XENT_NODE_INVALID;
 	case FLUX_POINTER_HITTEST : return false;
 	}
@@ -837,7 +793,10 @@ static void fi_pointer_down(FluxInput *input, XentNodeId root, float px, float p
 	if (input->pointer_type != FLUX_POINTER_TOUCH) input_update_hover_from_hit(input, &target);
 	input_update_click_count(input, &target, px, py);
 	input_press_hit(input, &target);
-	input_update_focus_from_hit(input, target.node);
+	if (target.node == input->focused || input_focus_passive(input, target.node)) return;
+
+	input_blur_focused(input);
+	input_focus_node(input, target.node);
 }
 
 static void fi_pointer_up(FluxInput *input, XentNodeId root, float px, float py) {
@@ -850,22 +809,15 @@ static void fi_pointer_up(FluxInput *input, XentNodeId root, float px, float py)
 	if (input_finish_touch_pan(input)) return;
 
 	input->touch.target = XENT_NODE_INVALID;
-	input_release_pressed(input, root, px, py);
-	input_clear_touch_hover(input);
-}
-
-static void input_drop_scroll_refs(FluxInput *input, XentNodeId node) {
-	if (input->scroll_drag.node == node) input->scroll_drag = (FluxScrollDrag) {.node = XENT_NODE_INVALID};
-	if (input->touch.target == node) flux_input_clearpan(input);
-	if (input->refresh_pull.refresh == node || input->refresh_pull.scroll == node) input_cancel_refresh_pull(input);
-}
-
-static void input_drop_dismiss_scope(FluxInput *input, XentNodeId node) {
-	input_remove_dismiss_layer(input, node);
-	if (input->modal_root != node) return;
-	input->modal_root       = XENT_NODE_INVALID;
-	input->modal_escape     = NULL;
-	input->modal_escape_ctx = NULL;
+	if (input->pressed != XENT_NODE_INVALID) {
+		XentNodeId   node      = input->pressed;
+		FluxNodeRec *nd        = flux_store_find(input->store, node);
+		input->pressed         = XENT_NODE_INVALID;
+		input->press_activated = false;
+		input_release_pressed_node(input, node, nd, root, px, py);
+	}
+	if (input->pointer_type != FLUX_POINTER_TOUCH) return;
+	input_clear_hovered(input);
 }
 
 void flux_input_dropnode(FluxInput *input, XentNodeId node) {
@@ -882,8 +834,14 @@ void flux_input_dropnode(FluxInput *input, XentNodeId node) {
 	}
 	if (input->last_click_node == node) input->last_click_node = XENT_NODE_INVALID;
 	if (input->scroll_hover_target == node) input->scroll_hover_target = XENT_NODE_INVALID;
-	input_drop_scroll_refs(input, node);
-	input_drop_dismiss_scope(input, node);
+	if (input->scroll_drag.node == node) input->scroll_drag = (FluxScrollDrag) {.node = XENT_NODE_INVALID};
+	if (input->touch.target == node) flux_input_clearpan(input);
+	if (input->refresh_pull.refresh == node || input->refresh_pull.scroll == node) input_cancel_refresh_pull(input);
+	input_remove_dismiss_layer(input, node);
+	if (input->modal_root != node) return;
+	input->modal_root       = XENT_NODE_INVALID;
+	input->modal_escape     = NULL;
+	input->modal_escape_ctx = NULL;
 }
 
 FluxPointerType flux_input_pointertype(FluxInput const *input) {
@@ -993,16 +951,12 @@ static bool context_menu_keyboard_dispatch(FluxInput *input, XentNodeId node) {
 	return false;
 }
 
-static void fi_context_menu_keyboard(FluxInput *input, XentNodeId root) {
-	XentNodeId start = input->focused != XENT_NODE_INVALID ? input->focused : root;
-	for (XentNodeId node = start; node != XENT_NODE_INVALID; node = xent_node_parent(input->ctx, node))
-		if (context_menu_keyboard_dispatch(input, node)) return;
-}
-
 static void fi_context_menu(FluxInput *input, XentNodeId root, float px, float py) {
 	if (!input || root == XENT_NODE_INVALID) return;
 	if (isnan(px) || isnan(py)) {
-		fi_context_menu_keyboard(input, root);
+		XentNodeId start = input->focused != XENT_NODE_INVALID ? input->focused : root;
+		for (XentNodeId node = start; node != XENT_NODE_INVALID; node = xent_node_parent(input->ctx, node))
+			if (context_menu_keyboard_dispatch(input, node)) return;
 		return;
 	}
 	FluxHitResult hit = input_hit_test_root(input, root, px, py);

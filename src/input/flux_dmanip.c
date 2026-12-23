@@ -116,12 +116,8 @@ static void viewport_set_status(struct FluxDManipViewport *vp, DIRECTMANIPULATIO
 	vp->status                = s;
 }
 
-static bool dmanip_is_ui_thread(FluxDManipViewport const *vp) {
-	return vp && vp->dm && GetCurrentThreadId() == vp->dm->ui_thread_id;
-}
-
 static void viewport_publish(struct FluxDManipViewport *vp, IDirectManipulationContent *content) {
-	if (!content || !dmanip_is_ui_thread(vp) || !vp->on_updated) return;
+	if (!content || !(vp && vp->dm && GetCurrentThreadId() == vp->dm->ui_thread_id) || !vp->on_updated) return;
 	float m [6] = {1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f};
 	if (FAILED(IDirectManipulationContent_GetContentTransform(content, m, 6))) return;
 	float inv = (vp->dpi_scale > 0.0f) ? (1.0f / vp->dpi_scale) : 1.0f;
@@ -227,18 +223,6 @@ static FluxDManipViewport *dmanip_viewport_alloc(FluxDManip *dm) {
 	return vp;
 }
 
-static HRESULT dmanip_viewport_create_native(FluxDManipViewport *vp) {
-	return IDirectManipulationManager_CreateViewport(
-	  vp->dm->manager, NULL, vp->dm->hwnd, &IID_IDirectManipulationViewport, ( void ** ) &vp->viewport
-	);
-}
-
-static HRESULT dmanip_viewport_get_primary(FluxDManipViewport *vp) {
-	return IDirectManipulationViewport_GetPrimaryContent(
-	  vp->viewport, &IID_IDirectManipulationContent, ( void ** ) &vp->primary
-	);
-}
-
 static HRESULT dmanip_viewport_configure(FluxDManipViewport *vp) {
 	HRESULT hr = IDirectManipulationViewport_AddConfiguration(vp->viewport, FLUX_DM_CONFIG_PAN);
 	if (SUCCEEDED(hr)) hr = IDirectManipulationViewport_ActivateConfiguration(vp->viewport, FLUX_DM_CONFIG_PAN);
@@ -264,8 +248,13 @@ static HRESULT dmanip_viewport_add_handler(FluxDManipViewport *vp) {
 }
 
 static HRESULT dmanip_viewport_init(FluxDManipViewport *vp) {
-	HRESULT hr = dmanip_viewport_create_native(vp);
-	if (SUCCEEDED(hr)) hr = dmanip_viewport_get_primary(vp);
+	HRESULT hr = IDirectManipulationManager_CreateViewport(
+	  vp->dm->manager, NULL, vp->dm->hwnd, &IID_IDirectManipulationViewport, ( void ** ) &vp->viewport
+	);
+	if (SUCCEEDED(hr))
+		hr = IDirectManipulationViewport_GetPrimaryContent(
+		  vp->viewport, &IID_IDirectManipulationContent, ( void ** ) &vp->primary
+		);
 	if (SUCCEEDED(hr)) hr = dmanip_viewport_configure(vp);
 	if (SUCCEEDED(hr)) hr = dmanip_viewport_add_handler(vp);
 	return hr;
@@ -289,29 +278,19 @@ HRESULT flux_dmanip_viewportcreate(FluxDManip *dm, FluxDManipViewport **out) {
 	return S_OK;
 }
 
-static void dmanip_viewport_shutdown_native(FluxDManipViewport *vp) {
-	if (!vp->viewport) return;
-	if (vp->enabled) IDirectManipulationViewport_Disable(vp->viewport);
-	if (vp->handler_cookie) IDirectManipulationViewport_RemoveEventHandler(vp->viewport, vp->handler_cookie);
-	IDirectManipulationViewport_Abandon(vp->viewport);
-}
-
-static void dmanip_viewport_release_handler(FluxDManipViewport *vp) {
-	if (!vp->handler) return;
-	vp->handler->owner = NULL;
-	IDirectManipulationViewportEventHandler_Release(( IDirectManipulationViewportEventHandler * ) vp->handler);
-}
-
-static void dmanip_viewport_release_native(FluxDManipViewport *vp) {
-	if (vp->primary) IDirectManipulationContent_Release(vp->primary);
-	if (vp->viewport) IDirectManipulationViewport_Release(vp->viewport);
-}
-
 void flux_dmanip_viewportdestroy(FluxDManipViewport *vp) {
 	if (!vp) return;
-	dmanip_viewport_shutdown_native(vp);
-	dmanip_viewport_release_handler(vp);
-	dmanip_viewport_release_native(vp);
+	if (vp->viewport) {
+		if (vp->enabled) IDirectManipulationViewport_Disable(vp->viewport);
+		if (vp->handler_cookie) IDirectManipulationViewport_RemoveEventHandler(vp->viewport, vp->handler_cookie);
+		IDirectManipulationViewport_Abandon(vp->viewport);
+	}
+	if (vp->handler) {
+		vp->handler->owner = NULL;
+		IDirectManipulationViewportEventHandler_Release(( IDirectManipulationViewportEventHandler * ) vp->handler);
+	}
+	if (vp->primary) IDirectManipulationContent_Release(vp->primary);
+	if (vp->viewport) IDirectManipulationViewport_Release(vp->viewport);
 	viewport_set_status(vp, DIRECTMANIPULATION_DISABLED);
 	free(vp);
 }

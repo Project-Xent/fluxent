@@ -86,28 +86,6 @@ static void resolve_presenter_colors(ResolvedColors *r, FluxMenu const *m, FluxT
 	else r->presenter_border = flux_color_rgba(0, 0, 0, 0x0f);
 }
 
-static void resolve_text_colors(ResolvedColors *r, FluxThemeColors const *t, bool dark) {
-	r->fg_primary
-	  = t ? t->text_primary : (dark ? flux_color_rgba(0xff, 0xff, 0xff, 0xff) : flux_color_rgba(0, 0, 0, 0xe4));
-	r->fg_secondary
-	  = t ? t->text_secondary : (dark ? flux_color_rgba(0xff, 0xff, 0xff, 0xc5) : flux_color_rgba(0, 0, 0, 0x9e));
-	r->fg_tertiary
-	  = t ? t->text_tertiary : (dark ? flux_color_rgba(0xff, 0xff, 0xff, 0x87) : flux_color_rgba(0, 0, 0, 0x72));
-	r->fg_disabled
-	  = t ? t->text_disabled : (dark ? flux_color_rgba(0xff, 0xff, 0xff, 0x5d) : flux_color_rgba(0, 0, 0, 0x5c));
-}
-
-static void resolve_state_colors(ResolvedColors *r, FluxThemeColors const *t, bool dark) {
-	r->bg_hover = t ? t->subtle_fill_secondary
-	                : (dark ? flux_color_rgba(0xff, 0xff, 0xff, 0x0f) : flux_color_rgba(0, 0, 0, 0x09));
-	r->bg_pressed
-	  = t ? t->subtle_fill_tertiary : (dark ? flux_color_rgba(0xff, 0xff, 0xff, 0x0a) : flux_color_rgba(0, 0, 0, 0x06));
-	r->focus_outer
-	  = t ? t->focus_stroke_outer : (dark ? flux_color_rgba(0xff, 0xff, 0xff, 0xff) : flux_color_rgba(0, 0, 0, 0xe4));
-	r->focus_inner
-	  = t ? t->focus_stroke_inner : (dark ? flux_color_rgba(0, 0, 0, 0xb3) : flux_color_rgba(0xff, 0xff, 0xff, 0xb3));
-}
-
 static ResolvedColors resolve_contrast_colors(FluxContrastColors p) {
 	return (ResolvedColors) {
 	  .contrast         = p,
@@ -137,8 +115,22 @@ static ResolvedColors resolve_colors(FluxMenu const *m, FluxRenderCtx const *rc)
 	resolve_presenter_colors(&r, m, t, dark);
 	r.separator = t ? t->divider_stroke_default
 	                : (dark ? flux_color_rgba(0xff, 0xff, 0xff, 0x15) : flux_color_rgba(0, 0, 0, 0x0f));
-	resolve_text_colors(&r, t, dark);
-	resolve_state_colors(&r, t, dark);
+	r.fg_primary
+	  = t ? t->text_primary : (dark ? flux_color_rgba(0xff, 0xff, 0xff, 0xff) : flux_color_rgba(0, 0, 0, 0xe4));
+	r.fg_secondary
+	  = t ? t->text_secondary : (dark ? flux_color_rgba(0xff, 0xff, 0xff, 0xc5) : flux_color_rgba(0, 0, 0, 0x9e));
+	r.fg_tertiary
+	  = t ? t->text_tertiary : (dark ? flux_color_rgba(0xff, 0xff, 0xff, 0x87) : flux_color_rgba(0, 0, 0, 0x72));
+	r.fg_disabled
+	  = t ? t->text_disabled : (dark ? flux_color_rgba(0xff, 0xff, 0xff, 0x5d) : flux_color_rgba(0, 0, 0, 0x5c));
+	r.bg_hover = t ? t->subtle_fill_secondary
+	               : (dark ? flux_color_rgba(0xff, 0xff, 0xff, 0x0f) : flux_color_rgba(0, 0, 0, 0x09));
+	r.bg_pressed
+	  = t ? t->subtle_fill_tertiary : (dark ? flux_color_rgba(0xff, 0xff, 0xff, 0x0a) : flux_color_rgba(0, 0, 0, 0x06));
+	r.focus_outer
+	  = t ? t->focus_stroke_outer : (dark ? flux_color_rgba(0xff, 0xff, 0xff, 0xff) : flux_color_rgba(0, 0, 0, 0xe4));
+	r.focus_inner
+	  = t ? t->focus_stroke_inner : (dark ? flux_color_rgba(0, 0, 0, 0xb3) : flux_color_rgba(0xff, 0xff, 0xff, 0xb3));
 	return r;
 }
 

@@ -51,13 +51,6 @@ FluxPopupTree *flux_popup_treecreate(FluxWindow *owner, XentCtx *ctx, FluxStore 
 	return tree;
 }
 
-static bool popup_tree_wheeling(FluxNodeRec const *nd) {
-	return nd
-	    && nd->component_type == FLUX_CONTROL_SCROLL
-	    && nd->component_data
-	    && (( FluxScrollState const * ) nd->component_data)->wheel_active;
-}
-
 static bool popup_node_under_root(XentCtx const *ctx, XentNodeId node, XentNodeId root) {
 	while (node != XENT_NODE_INVALID) {
 		if (node == root) return true;
@@ -73,7 +66,9 @@ static bool popup_sync_one(FluxPopupTree *tree, XentNodeId node) {
 	 && (nd->component_type == FLUX_CONTROL_LOOPING_SELECTOR || nd->component_type == FLUX_CONTROL_SCROLL || nd->component_type == FLUX_CONTROL_PROGRESS);
 	FluxControlModule const *m = synced ? flux_module_get(nd->component_type) : NULL;
 	uint32_t frame             = m && m->tree && m->tree->frame ? m->tree->frame(tree->ctx, tree->store, node, nd) : 0u;
-	return (frame & FLUX_FRAME_REDRAW) || popup_tree_wheeling(nd);
+	if (frame & FLUX_FRAME_REDRAW) return true;
+	if (!nd || nd->component_type != FLUX_CONTROL_SCROLL || !nd->component_data) return false;
+	return (( FluxScrollState const * ) nd->component_data)->wheel_active;
 }
 
 static bool popup_tree_sync(FluxPopupTree *tree, XentNodeId root) {

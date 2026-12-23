@@ -99,12 +99,6 @@ flyout_render_context(FluxFlyout *fly, ID2D1DeviceContext *d2d, FluxThemeColors 
 	return rc;
 }
 
-static FluxRect flyout_bounds(FluxFlyout const *fly) {
-	float outer_w = fly->content_w + FLUX_FLYOUT_PAD_LEFT + FLUX_FLYOUT_PAD_RIGHT + 2.0f * FLUX_FLYOUT_BORDER_WIDTH;
-	float outer_h = fly->content_h + FLUX_FLYOUT_PAD_TOP + FLUX_FLYOUT_PAD_BOTTOM + 2.0f * FLUX_FLYOUT_BORDER_WIDTH;
-	return (FluxRect) {0.0f, 0.0f, outer_w, outer_h};
-}
-
 static XentDl *flyout_record_chrome(FluxRect const *bounds, FluxColor bg, FluxColor border) {
 	XentDlBuilder *b = xent_dl_begin();
 	if (!b) return NULL;
@@ -113,15 +107,6 @@ static XentDl *flyout_record_chrome(FluxRect const *bounds, FluxColor bg, FluxCo
 	FluxRect inset = {bounds->x + half, bounds->y + half, bounds->w - half * 2.0f, bounds->h - half * 2.0f};
 	if (ok) ok = flux_rec_strokerounded(b, &inset, FLUX_FLYOUT_CORNER_RADIUS, border, FLUX_FLYOUT_BORDER_WIDTH);
 	return flux_rec_finish(b, ok);
-}
-
-static void flyout_paint_content(FluxFlyout *fly) {
-	if (!fly->paint_cb) return;
-
-	FluxRect content_rect = {
-	  FLUX_FLYOUT_BORDER_WIDTH + FLUX_FLYOUT_PAD_LEFT, FLUX_FLYOUT_BORDER_WIDTH + FLUX_FLYOUT_PAD_TOP, fly->content_w,
-	  fly->content_h};
-	fly->paint_cb(fly->paint_ctx, fly, &content_rect);
 }
 
 static void flyout_paint_thunk(void *ctx, FluxPopup *popup) {
@@ -141,7 +126,9 @@ static void flyout_paint_thunk(void *ctx, FluxPopup *popup) {
 	bool                   is_dark = false;
 	flyout_resolve_theme(fly, &theme, &is_dark);
 
-	FluxRect  bounds = flyout_bounds(fly);
+	float     outer_w = fly->content_w + FLUX_FLYOUT_PAD_LEFT + FLUX_FLYOUT_PAD_RIGHT + 2.0f * FLUX_FLYOUT_BORDER_WIDTH;
+	float     outer_h = fly->content_h + FLUX_FLYOUT_PAD_TOP + FLUX_FLYOUT_PAD_BOTTOM + 2.0f * FLUX_FLYOUT_BORDER_WIDTH;
+	FluxRect  bounds  = (FluxRect) {0.0f, 0.0f, outer_w, outer_h};
 	FluxColor bg, border;
 	resolve_card_colors(fly, is_dark, &bg, &border);
 	bg                 = flux_popup_acrylictint(popup, bg);
@@ -152,7 +139,12 @@ static void flyout_paint_thunk(void *ctx, FluxPopup *popup) {
 		flux_xtk_replayrc(&rc, list);
 		xent_dl_free(list);
 	}
-	flyout_paint_content(fly);
+	if (!fly->paint_cb) return;
+
+	FluxRect content_rect = {
+	  FLUX_FLYOUT_BORDER_WIDTH + FLUX_FLYOUT_PAD_LEFT, FLUX_FLYOUT_BORDER_WIDTH + FLUX_FLYOUT_PAD_TOP, fly->content_w,
+	  fly->content_h};
+	fly->paint_cb(fly->paint_ctx, fly, &content_rect);
 }
 
 FluxFlyout *flux_flyout_create(FluxWindow *owner) {

@@ -378,10 +378,6 @@ static void emit_one_path_cmd(XentDlBuilder *b, FluxPathCmd const *c, ShapeStret
 	}
 }
 
-static void emit_path_cmds(XentDlBuilder *b, FluxParsedPath const *p, ShapeStretchXform const *xf) {
-	for (uint32_t i = 0u; i < p->ncmd; i++) emit_one_path_cmd(b, &p->cmds [i], xf);
-}
-
 static void emit_poly_cmds(XentDlBuilder *b, FluxShapeState const *d, ShapeStretchXform const *xf) {
 	XentPoint p0 = xform_pt(xf, d->points [0].x, d->points [0].y);
 	xent_dl_pathmove(b, p0.x, p0.y);
@@ -407,7 +403,8 @@ static void record_vector_shape(XentDlBuilder *b, FluxShapeState const *d, float
 		xent_dl_pathline(b, p1.x, p1.y);
 	}
 	else if (d->type == FLUX_CONTROL_POLYLINE || d->type == FLUX_CONTROL_POLYGON) emit_poly_cmds(b, d, &xf);
-	else if (d->type == FLUX_CONTROL_PATH) emit_path_cmds(b, &d->parsed, &xf);
+	else if (d->type == FLUX_CONTROL_PATH)
+		for (uint32_t i = 0u; i < d->parsed.ncmd; i++) emit_one_path_cmd(b, &d->parsed.cmds [i], &xf);
 	XentFillRule rule
 	  = (d->type == FLUX_CONTROL_PATH && d->parsed.has_fill_rule) ? d->parsed.fill_rule : ( XentFillRule ) d->fill_rule;
 	record_path_paint(b, pi, d, rule, grad_box, sw);

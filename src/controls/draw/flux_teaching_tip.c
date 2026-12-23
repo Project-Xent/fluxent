@@ -16,12 +16,6 @@
 #define TT_TEXT_FONT    14.0f
 #define TT_ICON_SIZE    16.0f
 
-static FluxColor tt_border_color(void) { return flux_color_rgba(0x75, 0x75, 0x75, 0x66); }
-
-static FluxColor tt_highlight_color(bool is_dark) {
-	return is_dark ? flux_color_rgba(255, 255, 255, 0x0d) : flux_color_rgba(255, 255, 255, 0x99);
-}
-
 static FluxTextStyle tt_text_style(bool title, FluxColor color) {
 	FluxTextStyle ts;
 	memset(&ts, 0, sizeof(ts));
@@ -86,7 +80,7 @@ static bool tt_rec_tail(XentDlBuilder *b, FluxTeachTipPaint const *info, FluxCol
 }
 
 static bool tt_rec_highlight(XentDlBuilder *b, FluxTeachTipPaint const *info, FluxRect const *card, bool dark) {
-	FluxColor hl = tt_highlight_color(dark);
+	FluxColor hl = dark ? flux_color_rgba(255, 255, 255, 0x0d) : flux_color_rgba(255, 255, 255, 0x99);
 	float     x0 = card->x + TT_HIGHLIGHT_IN;
 	float     x1 = card->x + card->w - TT_HIGHLIGHT_IN;
 	float     y  = card->y + TT_BORDER;
@@ -121,7 +115,7 @@ static XentDl *tt_record(FluxRenderCtx const *rc, FluxTeachTipPaint const *info)
 	XentDlBuilder *b = xent_dl_begin();
 	if (!b) return NULL;
 	FluxContrastColors const *p      = &flux_rec_theme(rc)->contrast;
-	FluxColor                 border = p->active ? p->window_text : tt_border_color();
+	FluxColor                 border = p->active ? p->window_text : flux_color_rgba(0x75, 0x75, 0x75, 0x66);
 	FluxRect card = {TT_TAIL_BAND, TT_TAIL_BAND, info->tip_w - 2.0f * TT_TAIL_BAND, info->tip_h - 2.0f * TT_TAIL_BAND};
 	bool     ok   = flux_rec_fillrounded(b, &card, TT_CORNER, info->background)
 	             && flux_rec_strokerounded(b, &card, TT_CORNER - 0.5f, border, TT_BORDER)

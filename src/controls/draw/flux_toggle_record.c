@@ -116,10 +116,6 @@ static void  check_trim(FluxRenderCtx const *rc, FluxRenderSnap const *snap, boo
 	*to   = on ? v : 1.0f;
 }
 
-static FluxRect checkbox_focus_bounds(FluxRect const *bounds) {
-	return (FluxRect) {bounds->x - 4.0f, bounds->y, bounds->w + 8.0f, bounds->h};
-}
-
 bool flux_rec_checkboxbox(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *box,
   FluxControlState const *state, FluxCheckState cs
@@ -153,7 +149,7 @@ bool flux_rec_buildcheckbox(
 	bool                   ok  = (!t->contrast.active || flux_rec_fillrect(b, bounds, t->contrast.window))
 	                          && flux_rec_checkboxbox(b, rc, snap, &box, state, cs);
 	if (ok && state->focused && state->enabled) {
-		FluxRect fr = checkbox_focus_bounds(bounds);
+		FluxRect fr = (FluxRect) {bounds->x - 4.0f, bounds->y, bounds->w + 8.0f, bounds->h};
 		ok          = flux_rec_focusrect(b, t, &fr, FLUX_CHECKBOX_CORNER);
 	}
 	FluxColor text = t->text_primary;

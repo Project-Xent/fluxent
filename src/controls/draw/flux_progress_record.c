@@ -148,13 +148,6 @@ static float progress_track_opacity(ProgressCtx const *c) {
 	return a.from + (a.to - a.from) * flux_themeanim_progress(&a, c->age);
 }
 
-static FluxColor progress_fade(FluxColor c, float opacity) {
-	return flux_color_rgba(
-	  (c.rgba >> 24) & 0xff, (c.rgba >> 16) & 0xff, (c.rgba >> 8) & 0xff,
-	  ( uint8_t ) (flux_color_af(c) * opacity * 255.0f + 0.5f)
-	);
-}
-
 static bool progress_determinate(ProgressCtx const *c, FluxRenderSnap const *snap, uint32_t state, FluxColor fill_c) {
 	FluxProgressSnap const *p       = &snap->u.progress;
 	float                   range   = p->max_value - p->min_value;
@@ -165,7 +158,10 @@ static bool progress_determinate(ProgressCtx const *c, FluxRenderSnap const *sna
 	float                   track_h = fminf(c->bounds->h, 1.0f);
 	FluxRect                track   = {c->bounds->x, cy - track_h * 0.5f, c->bounds->w, track_h};
 	FluxColor track_color           = c->t->contrast.active ? c->t->contrast.window : c->t->ctrl_strong_stroke_default;
-	FluxColor tc                    = progress_fade(track_color, progress_track_opacity(c));
+	FluxColor tc                    = flux_color_rgba(
+	  (track_color.rgba >> 24) & 0xff, (track_color.rgba >> 16) & 0xff, (track_color.rgba >> 8) & 0xff,
+	  ( uint8_t ) (flux_color_af(track_color) * progress_track_opacity(c) * 255.0f + 0.5f)
+	);
 	if (!flux_rec_fillrounded(c->b, &track, 0.5f, tc)) return false;
 	if (width <= 0.0f) return true;
 	FluxRect fill = progress_bar(c, shift, width);

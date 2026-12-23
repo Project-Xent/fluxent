@@ -107,14 +107,6 @@ static ButtonColors picker_flyout_button_contrast(FluxControlState const *state,
 	return (ButtonColors) {p->window, p->button_text, p->button_text};
 }
 
-static ButtonColors text_control_colors(FluxControlState const *state, FluxThemeColors const *t) {
-	if (t->contrast.active) return button_colors_contrast(state, &t->contrast, false);
-	if (!state->enabled) return (ButtonColors) {.text = t->text_disabled};
-	if (state->pressed) return (ButtonColors) {.fill = t->subtle_fill_tertiary, .text = t->text_tertiary};
-	return (ButtonColors) {
-	  .fill = state->hovered ? t->subtle_fill_secondary : (FluxColor) {0}, .text = t->text_secondary};
-}
-
 static ButtonColors teaching_tip_close_colors(FluxControlState const *state, FluxThemeColors const *t) {
 	FluxContrastColors const *p = &t->contrast;
 	if (!p->active) {
@@ -129,20 +121,22 @@ static ButtonColors teaching_tip_close_colors(FluxControlState const *state, Flu
 	return (ButtonColors) {p->button_face, p->button_face, p->button_text};
 }
 
-static ButtonColors resolve_button_contrast(
-  FluxButtonSnap const *s, FluxControlState const *state, FluxContrastColors const *p, bool is_accent
-) {
-	if (s->picker_flyout_button) return picker_flyout_button_contrast(state, p);
-	return button_colors_contrast(state, p, is_accent);
-}
-
 static ButtonColors resolve_button_colors(
   FluxRenderSnap const *snap, FluxControlState const *state, bool force_accent, FluxThemeColors const *t
 ) {
 	if (snap->u.button.teaching_tip_close) return teaching_tip_close_colors(state, t);
-	if (snap->u.button.text_control_button) return text_control_colors(state, t);
+	if (snap->u.button.text_control_button) {
+		if (t->contrast.active) return button_colors_contrast(state, &t->contrast, false);
+		if (!state->enabled) return (ButtonColors) {.text = t->text_disabled};
+		if (state->pressed) return (ButtonColors) {.fill = t->subtle_fill_tertiary, .text = t->text_tertiary};
+		return (ButtonColors) {
+		  .fill = state->hovered ? t->subtle_fill_secondary : (FluxColor) {0}, .text = t->text_secondary};
+	}
 	bool is_accent = force_accent || snap->u.button.button_style == FLUX_BUTTON_ACCENT;
-	if (t->contrast.active) return resolve_button_contrast(&snap->u.button, state, &t->contrast, is_accent);
+	if (t->contrast.active) {
+		if (snap->u.button.picker_flyout_button) return picker_flyout_button_contrast(state, &t->contrast);
+		return button_colors_contrast(state, &t->contrast, is_accent);
+	}
 	bool is_subtle
 	  = snap->u.button.button_style == FLUX_BUTTON_SUBTLE || snap->u.button.button_style == FLUX_BUTTON_TEXT;
 	if (!state->enabled) return button_colors_disabled(is_accent, is_subtle, t);

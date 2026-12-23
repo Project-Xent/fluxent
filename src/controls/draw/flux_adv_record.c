@@ -307,37 +307,29 @@ static bool item_focus(XentDlBuilder *b, FluxThemeColors const *t, FluxRect cons
 	return collection_focus(b, outline, FLUX_CORNER_RADIUS, outer, inner);
 }
 
-static bool grid_focus(XentDlBuilder *b, FluxThemeColors const *t, FluxRect const *bounds) {
-	FluxRect cell    = {bounds->x, bounds->y, bounds->w - 4.0f, bounds->h - 4.0f};
-	FluxRect outline = rec_inset(&cell, -3.0f, -3.0f);
-	return item_focus(b, t, &outline);
-}
-
-static bool box_focus(XentDlBuilder *b, FluxThemeColors const *t, FluxRect const *bounds) {
-	FluxContrastColors const *p     = &t->contrast;
-	FluxColor                 outer = p->active ? p->button_text : t->focus_stroke_outer;
-	FluxColor                 inner = p->active ? p->button_face : t->focus_stroke_inner;
-	return collection_focus(b, bounds, 0.0f, outer, inner);
-}
-
 bool flux_rec_listitemfocus(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds
 ) {
 	FluxThemeColors const *t = flux_rec_theme(rc);
 	switch (snap->u.list_item.kind) {
-	case XTK_LIST_KIND_GRID     : return grid_focus(b, t, bounds);
-	case XTK_LIST_KIND_LIST_BOX : return box_focus(b, t, bounds);
-	case XTK_LIST_KIND_ITEMS    : return item_focus(b, t, bounds);
-	case XTK_LIST_KIND_LIST     : {
+	case XTK_LIST_KIND_GRID : {
+		FluxRect cell    = {bounds->x, bounds->y, bounds->w - 4.0f, bounds->h - 4.0f};
+		FluxRect outline = rec_inset(&cell, -3.0f, -3.0f);
+		return item_focus(b, t, &outline);
+	}
+	case XTK_LIST_KIND_LIST_BOX : {
+		FluxContrastColors const *p     = &t->contrast;
+		FluxColor                 outer = p->active ? p->button_text : t->focus_stroke_outer;
+		FluxColor                 inner = p->active ? p->button_face : t->focus_stroke_inner;
+		return collection_focus(b, bounds, 0.0f, outer, inner);
+	}
+	case XTK_LIST_KIND_ITEMS : return item_focus(b, t, bounds);
+	case XTK_LIST_KIND_LIST  : {
 		FluxRect outline = rec_inset(bounds, 1.0f, 1.0f);
 		return item_focus(b, t, &outline);
 	}
 	default : return true;
 	}
-}
-
-static FluxColor tree_row_fill(FluxThemeColors const *t, FluxControlState const *state, bool selected) {
-	return list_item_fill(t, state, selected);
 }
 
 static FluxColor tree_contrast_ink(FluxContrastColors const *p, FluxControlState const *state, bool selected) {
@@ -358,13 +350,6 @@ static FluxColor tree_contrast_border(FluxContrastColors const *p, FluxControlSt
 	return list_state_pick(state, p->gray_text, p->button_face, p->button_text, p->highlight);
 }
 
-static bool tree_rec_multi_border(XentDlBuilder *b, FluxRect const *row, FluxContrastColors const *p) {
-	FluxRect inner = rec_inset(row, 1.0f, 1.0f);
-	if (inner.w <= 1.0f || inner.h <= 1.0f) return true;
-	return flux_rec_fillrounded(b, &inner, FLUX_CORNER_RADIUS, p->window)
-	    && flux_rec_strokerounded(b, &inner, FLUX_CORNER_RADIUS, p->button_text, 1.0f);
-}
-
 static bool tree_rec_contrast_row(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRect const *row, FluxControlState const *state, bool multi,
   bool selected
@@ -376,16 +361,15 @@ static bool tree_rec_contrast_row(
 	if (!flux_rec_fillrounded(b, row, FLUX_CORNER_RADIUS, fill)) return false;
 	if (!flux_rec_strokerounded(b, row, FLUX_CORNER_RADIUS, border, 1.0f)) return false;
 	if (!selected) return true;
-	if (multi) return tree_rec_multi_border(b, row, p);
+	if (multi) {
+		FluxRect inner = rec_inset(row, 1.0f, 1.0f);
+		if (inner.w <= 1.0f || inner.h <= 1.0f) return true;
+		return flux_rec_fillrounded(b, &inner, FLUX_CORNER_RADIUS, p->window)
+		    && flux_rec_strokerounded(b, &inner, FLUX_CORNER_RADIUS, p->button_text, 1.0f);
+	}
 	FluxRect pill
 	  = {flux_rec_snapx(rc, row->x), row->y + (row->h - FLUX_TREE_PILL_H) * 0.5f, FLUX_TREE_PILL_W, FLUX_TREE_PILL_H};
 	return flux_rec_fillrounded(b, &pill, 2.0f, tree_contrast_ink(p, state, true));
-}
-
-static FluxCheckState tree_check_state(uint8_t sel_state) {
-	return sel_state == FLUX_TREE_SEL_SELECTED ? FLUX_CHECK_CHECKED
-	     : sel_state == FLUX_TREE_SEL_PARTIAL  ? FLUX_CHECK_INDETERMINATE
-	                                           : FLUX_CHECK_UNCHECKED;
 }
 
 static bool tree_rec_checkbox(
@@ -399,7 +383,12 @@ static bool tree_rec_checkbox(
 	cs.hovered             = st->hovered && over;
 	cs.pressed             = st->pressed && over;
 	FluxRect box = {col_x, bounds->y + (bounds->h - FLUX_CHECKBOX_SIZE) * 0.5f, FLUX_CHECKBOX_SIZE, FLUX_CHECKBOX_SIZE};
-	return flux_rec_checkboxbox(b, rc, snap, &box, &cs, tree_check_state(sel_state));
+	return flux_rec_checkboxbox(
+	  b, rc, snap, &box, &cs,
+	  sel_state == FLUX_TREE_SEL_SELECTED  ? FLUX_CHECK_CHECKED
+	  : sel_state == FLUX_TREE_SEL_PARTIAL ? FLUX_CHECK_INDETERMINATE
+	                                       : FLUX_CHECK_UNCHECKED
+	);
 }
 
 static bool tree_rec_background(
@@ -407,7 +396,7 @@ static bool tree_rec_background(
 ) {
 	FluxThemeColors const *t = flux_rec_theme(rc);
 	if (t->contrast.active) return tree_rec_contrast_row(b, rc, ib, st, multi, selected);
-	FluxColor fill = tree_row_fill(t, st, selected && !multi);
+	FluxColor fill = list_item_fill(t, st, selected && !multi);
 	bool      ok   = true;
 	if (flux_color_af(fill) > 0.0f) ok = flux_rec_fillrounded(b, ib, FLUX_CORNER_RADIUS, fill);
 	if (!ok || !selected) return ok;
@@ -548,10 +537,6 @@ bool flux_rec_nav(XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap cons
 	return flux_rec_strokev(
 	  b, pb.x + pb.w - FLUX_STROKE_WIDTH * 0.5f, pb.y, pb.y + pb.h, FLUX_STROKE_WIDTH, t->divider_stroke_default
 	);
-}
-
-static FluxColor nav_indicator_color(FluxThemeColors const *t) {
-	return t->contrast.active ? t->contrast.highlight_text : t->accent_default;
 }
 
 static bool
@@ -721,7 +706,8 @@ nav_rec_item_indicator(XentDlBuilder *b, FluxRect const *row, FluxNavSnap const 
 	if (scale <= 0.0f || nav->nav_ind_opacity <= 0.0f) return true;
 	FluxRect  pill   = flux_nav_indicatorrect(*row, nav->nav_place, nav->nav_depth);
 	float     radius = nav->nav_place == FLUX_NAV_PLACE_OVERFLOW ? 0.0f : FLUX_NAV_INDICATOR_R;
-	FluxColor fill   = rec_scale_alpha(nav_indicator_color(t), nav->nav_ind_opacity);
+	FluxColor fill
+	  = rec_scale_alpha(t->contrast.active ? t->contrast.highlight_text : t->accent_default, nav->nav_ind_opacity);
 	if (scale == 1.0f && nav->nav_ind_offset == 0.0f) return flux_rec_fillrounded(b, &pill, radius, fill);
 	if (!xent_dl_pushtransform(b, nav_ind_scale_transform(nav, &pill))) return false;
 	bool ok = flux_rec_fillrounded(b, &pill, radius, fill);

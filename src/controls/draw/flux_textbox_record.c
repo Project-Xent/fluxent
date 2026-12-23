@@ -109,8 +109,6 @@ static void tb_prepare_content(TextboxComposedContent *out, FluxRenderSnap const
 	out->has_text = out->content && out->content [0];
 }
 
-static void  tb_free_content(TextboxComposedContent *content) { free(content->heap); }
-
 static float snap_layout_w(FluxRenderSnap const *snap, FluxRect const *text_area) {
 	return text_area->w + snap->u.textbox.edit.scroll_offset_x;
 }
@@ -190,19 +188,6 @@ static FluxColor tb_contrast_border(FluxContrastColors const *p, FluxControlStat
 	return state->focused || state->hovered ? p->highlight : p->button_text;
 }
 
-static bool tb_draw_frame(
-  XentDlBuilder *b, FluxRenderCtx const *rc, FluxRect const *bounds, FluxControlState const *state, float radius
-) {
-	FluxThemeColors const *t = flux_rec_theme(rc);
-	if (t->contrast.active) {
-		float width = state->enabled && state->focused ? 2.0f : 1.0f;
-		return flux_rec_strokerounded(b, bounds, radius, tb_contrast_border(&t->contrast, state), width);
-	}
-	if (!state->enabled) return flux_rec_strokerounded(b, bounds, radius, t->ctrl_stroke_default, 1.0f);
-	if (state->focused) return tb_focus_ring(b, t, bounds, radius);
-	return tb_elevation_border(b, rc, bounds, radius);
-}
-
 static void
 tb_selection_range(FluxTextSelectionQuery *q, FluxRenderSnap const *snap, TextboxComposedContent const *content) {
 	uint32_t    a         = snap->u.textbox.edit.selection_start;
@@ -243,10 +228,6 @@ static int tb_compare_selection_rects(void const *a, void const *b) {
 	return (left->x > right->x) - (left->x < right->x);
 }
 
-static bool tb_selection_rects_touch(FluxRect const *a, FluxRect const *b) {
-	return a->y == b->y && a->h == b->h && b->x <= a->x + a->w + 0.001f;
-}
-
 static uint32_t tb_merge_selection_rects(FluxRect *rects, uint32_t count) {
 	if (count < 2) return count;
 	qsort(rects, count, sizeof(*rects), tb_compare_selection_rects);
@@ -254,7 +235,7 @@ static uint32_t tb_merge_selection_rects(FluxRect *rects, uint32_t count) {
 	for (uint32_t i = 1; i < count; i++) {
 		FluxRect *previous = &rects [merged];
 		FluxRect  next     = rects [i];
-		if (tb_selection_rects_touch(previous, &next))
+		if (previous->y == next.y && previous->h == next.h && next.x <= previous->x + previous->w + 0.001f)
 			previous->w = flux_maxf(previous->w, next.x + next.w - previous->x);
 		else rects [++merged] = next;
 	}
@@ -397,12 +378,6 @@ static bool tb_caret_visible(FluxRenderCtx const *rc, FluxRenderSnap const *snap
 	return (phase % 2) == 0;
 }
 
-static void tb_reset_caret_blink(FluxRenderCtx const *rc, FluxRenderSnap const *snap) {
-	if (!rc || !rc->cache) return;
-	FluxCacheEntry *ce = flux_rcache_get(rc->cache, snap->id);
-	if (ce) ce->caret_blink_initialized = false;
-}
-
 static int tb_caret_index(FluxRenderSnap const *snap, TextboxComposedContent const *content) {
 	if (content->has_composition)
 		return content->composition_start_u16 + ( int ) snap->u.textbox.edit.composition_cursor;
@@ -454,14 +429,11 @@ static bool tb_draw_caret(
 	return flux_rec_fillrect(b, &caret_r, t->text_primary);
 }
 
-static FluxColor tb_content_disabled(FluxRenderCtx const *rc) {
-	return rc && rc->is_dark ? flux_color_rgba(0xfe, 0xfe, 0xfe, 0x5d) : flux_color_rgba(0x01, 0x01, 0x01, 0x5c);
-}
-
 static FluxColor
 tb_text_foreground(FluxRenderCtx const *rc, FluxThemeColors const *t, FluxRenderSnap const *snap, bool enabled) {
 	if (t->contrast.active) return enabled ? t->contrast.window_text : t->contrast.gray_text;
-	if (!enabled) return tb_content_disabled(rc);
+	if (!enabled)
+		return rc && rc->is_dark ? flux_color_rgba(0xfe, 0xfe, 0xfe, 0x5d) : flux_color_rgba(0x01, 0x01, 0x01, 0x5c);
 	if (flux_color_af(snap->u.textbox.text_color) > 0.0f) return snap->u.textbox.text_color;
 	return t->text_primary;
 }
@@ -507,10 +479,27 @@ static bool tb_draw_content(
 	};
 	bool ok = tb_draw_text_or_placeholder(b, rc, snap, &draw, state);
 	if (ok) ok = tb_draw_caret(b, rc, snap, text_area, state, &content);
-	if (!state->focused) tb_reset_caret_blink(rc, snap);
+	if (!state->focused)
+		if (rc && rc->cache) {
+			FluxCacheEntry *ce = flux_rcache_get(rc->cache, snap->id);
+			if (ce) ce->caret_blink_initialized = false;
+		}
 
-	tb_free_content(&content);
+	free(content.heap);
 	return xent_dl_popclip(b) && ok;
+}
+
+static bool tb_draw_frame(
+  XentDlBuilder *b, FluxRenderCtx const *rc, FluxRect const *bounds, FluxControlState const *state, float radius
+) {
+	FluxThemeColors const *t = flux_rec_theme(rc);
+	if (t->contrast.active) {
+		float width = state->enabled && state->focused ? 2.0f : 1.0f;
+		return flux_rec_strokerounded(b, bounds, radius, tb_contrast_border(&t->contrast, state), width);
+	}
+	if (!state->enabled) return flux_rec_strokerounded(b, bounds, radius, t->ctrl_stroke_default, 1.0f);
+	if (state->focused) return tb_focus_ring(b, t, bounds, radius);
+	return tb_elevation_border(b, rc, bounds, radius);
 }
 
 static bool tb_draw_chrome(

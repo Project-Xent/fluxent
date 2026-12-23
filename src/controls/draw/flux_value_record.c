@@ -265,10 +265,6 @@ static FluxColor rating_fill_color(FluxThemeColors const *t, FluxControlState co
 	return t->text_primary;
 }
 
-static FluxColor rating_unselected_color(FluxThemeColors const *theme) {
-	return theme->contrast.active ? theme->contrast.button_text : theme->text_secondary;
-}
-
 static FluxRatingIcon rating_state_icon(FluxRenderSnap const *snap, bool enabled, bool hovering) {
 	bool set = snap->u.rating.value >= 0.0;
 	if (!enabled) return FLUX_RATING_DISABLED;
@@ -276,23 +272,21 @@ static FluxRatingIcon rating_state_icon(FluxRenderSnap const *snap, bool enabled
 	return set ? FLUX_RATING_SET : FLUX_RATING_PLACEHOLDER;
 }
 
-static double rating_display_value(FluxRenderSnap const *snap) {
-	return snap->u.rating.value >= 0.0 ? snap->u.rating.value : fmax(0.0, snap->u.rating.placeholder_value);
-}
-
 static bool rating_draw_stars(
   XentDlBuilder *b, FluxRect const *bounds, FluxRenderSnap const *snap, FluxThemeColors const *t,
   FluxControlState const *state
 ) {
-	int       max       = snap->u.rating.max_rating;
-	float     size      = snap->u.rating.star_size;
-	float     gap       = snap->u.rating.item_spacing;
-	float     y         = bounds->y + (bounds->h - size) * 0.5f;
-	bool      has_value = snap->u.rating.value >= 0.0;
-	float     strip_w   = ( float ) max * size + ( float ) (max - 1) * gap;
-	double    hover_v   = rating_preview_value(snap, state, strip_w);
-	bool      hovering  = hover_v >= 0.0;
-	double    fill_v    = hovering ? hover_v : rating_display_value(snap);
+	int    max       = snap->u.rating.max_rating;
+	float  size      = snap->u.rating.star_size;
+	float  gap       = snap->u.rating.item_spacing;
+	float  y         = bounds->y + (bounds->h - size) * 0.5f;
+	bool   has_value = snap->u.rating.value >= 0.0;
+	float  strip_w   = ( float ) max * size + ( float ) (max - 1) * gap;
+	double hover_v   = rating_preview_value(snap, state, strip_w);
+	bool   hovering  = hover_v >= 0.0;
+	double fill_v
+	  = hovering ? hover_v
+	             : (snap->u.rating.value >= 0.0 ? snap->u.rating.value : fmax(0.0, snap->u.rating.placeholder_value));
 	FluxColor fill      = rating_fill_color(t, state, hovering, has_value);
 	int       icon      = rating_state_icon(snap, state->enabled, hovering);
 	wchar_t   unset [2] = {( wchar_t ) snap->u.rating.glyph [FLUX_RATING_UNSET], 0};
@@ -301,7 +295,8 @@ static bool rating_draw_stars(
 	for (int i = 0; i < max; i++) {
 		FluxRect box = {bounds->x + ( float ) i * (size + gap), y, size, size};
 		if (!rating_draw_item(
-			  b, &box, snap->u.rating.image [FLUX_RATING_UNSET], unset, size, rating_unselected_color(t)
+			  b, &box, snap->u.rating.image [FLUX_RATING_UNSET], unset, size,
+			  t->contrast.active ? t->contrast.button_text : t->text_secondary
 			))
 			return false;
 		if (!rating_star_fill(b, &box, fill_v, i, snap->u.rating.image [icon], set, size, fill)) return false;

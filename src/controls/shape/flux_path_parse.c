@@ -22,17 +22,9 @@ static void skip_ws(PathParser *pp) {
 	while (*pp->p && (isspace(( unsigned char ) *pp->p) || *pp->p == ',')) pp->p++;
 }
 
-static void skip_spaces(PathParser *pp) {
-	while (*pp->p && isspace(( unsigned char ) *pp->p)) pp->p++;
-}
-
-static bool has_number_start(char const *p) {
-	return *p == '+' || *p == '-' || *p == '.' || isdigit(( unsigned char ) *p);
-}
-
 static bool read_float(PathParser *pp, float *out) {
 	skip_ws(pp);
-	if (!has_number_start(pp->p)) return false;
+	if (*pp->p != '+' && *pp->p != '-' && *pp->p != '.' && !(isdigit(( unsigned char ) *pp->p))) return false;
 	char *end = NULL;
 	float v   = strtof(pp->p, &end);
 	if (end == pp->p || !isfinite(v)) return false;
@@ -190,7 +182,7 @@ static bool parse_segment(PathParser *pp, char *cmd) {
 }
 
 static void parse_fill_prefix(PathParser *pp) {
-	skip_spaces(pp);
+	while (*pp->p && isspace(( unsigned char ) *pp->p)) pp->p++;
 	if (pp->p [0] != 'F' && pp->p [0] != 'f') return;
 	if (pp->p [1] != '0' && pp->p [1] != '1') return;
 	pp->out.has_fill_rule  = true;

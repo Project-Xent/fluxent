@@ -61,13 +61,6 @@ static AbbColors abb_item_colors(FluxThemeColors const *t, FluxControlState cons
 	return abb_contrast_button(&t->contrast, s);
 }
 
-static FluxRect abb_inner(FluxRect const *r, uint8_t view) {
-	float bottom = view == FLUX_APPBAR_VIEW_COMPACT ? FLUX_ABB_BORDER_COMPACT_BOT : FLUX_ABB_BORDER_V;
-	return (FluxRect) {
-	  r->x + FLUX_ABB_BORDER_H, r->y + FLUX_ABB_BORDER_V, r->w - 2.0f * FLUX_ABB_BORDER_H,
-	  r->h - FLUX_ABB_BORDER_V - bottom};
-}
-
 static bool abb_icon(XentDlBuilder *b, FluxAppBarSnap const *a, FluxRect const *r, FluxColor c) {
 	if (!a->icon) return true;
 	bool           right = a->view == FLUX_APPBAR_VIEW_RIGHT;
@@ -129,12 +122,15 @@ static bool abb_chevron(
 static bool abb_button(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *r, FluxControlState const *s
 ) {
-	FluxAppBarSnap const  *a     = &snap->u.app_bar;
-	FluxThemeColors const *t     = flux_rec_theme(rc);
-	AbbColors              c     = abb_item_colors(t, s, a);
-	FluxRect               inner = abb_inner(r, a->view);
-	FluxColor              fill  = flux_rec_tweenfill(rc, snap, c.fill);
-	bool                   ok    = !(fill.rgba & 0xffu) || flux_rec_fillrounded(b, &inner, FLUX_ABB_CORNER, fill);
+	FluxAppBarSnap const  *a = &snap->u.app_bar;
+	FluxThemeColors const *t = flux_rec_theme(rc);
+	AbbColors              c = abb_item_colors(t, s, a);
+	float    bottom          = a->view == FLUX_APPBAR_VIEW_COMPACT ? FLUX_ABB_BORDER_COMPACT_BOT : FLUX_ABB_BORDER_V;
+	FluxRect inner           = (FluxRect) {
+	  r->x + FLUX_ABB_BORDER_H, r->y + FLUX_ABB_BORDER_V, r->w - 2.0f * FLUX_ABB_BORDER_H,
+	  r->h - FLUX_ABB_BORDER_V - bottom};
+	FluxColor fill = flux_rec_tweenfill(rc, snap, c.fill);
+	bool      ok   = !(fill.rgba & 0xffu) || flux_rec_fillrounded(b, &inner, FLUX_ABB_CORNER, fill);
 	if (ok && c.elevation) ok = flux_rec_elevationborder(b, rc, &inner, FLUX_ABB_CORNER, true);
 	ok                    = ok && flux_rec_strokerounded(b, &inner, FLUX_ABB_CORNER - 0.5f, c.stroke, 1.0f);
 	FluxRect const *focus = t->contrast.active ? &inner : r;

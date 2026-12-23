@@ -120,12 +120,6 @@ static void reown_parts(XentCtx *ctx, FluxStore *store, XentNodeId node, XentNod
 	}
 }
 
-static void transfer_popup(FluxStore *store, XentNodeId dst, XentNodeId popup) {
-	if (popup == XENT_NODE_INVALID) return;
-	FluxNodeRec *root = flux_store_find(store, popup);
-	if (root && root->popup) flux_popup_rebind(root->popup, dst);
-}
-
 static void transfer(XentCtx *ctx, FluxStore *store, XentNodeId dst, XentNodeId src) {
 	if (src == XENT_NODE_INVALID) return;
 	FluxNodeRec *d = flux_store_find(store, dst);
@@ -160,7 +154,10 @@ static void transfer(XentCtx *ctx, FluxStore *store, XentNodeId dst, XentNodeId 
 	d->a11y = s->a11y;
 	s->a11y = NULL;
 	flux_uia_retargetnotes(store, src, dst);
-	transfer_popup(store, dst, s->uia_popup);
+	if (s->uia_popup != XENT_NODE_INVALID) {
+		FluxNodeRec *root = flux_store_find(store, s->uia_popup);
+		if (root && root->popup) flux_popup_rebind(root->popup, dst);
+	}
 	flux_tree_drop(store, src);
 }
 

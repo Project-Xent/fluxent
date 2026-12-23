@@ -382,10 +382,6 @@ void flux_toggle_applymetrics(XentCtx *ctx, XentNodeId node, FluxControlType typ
     });
 }
 
-static void toggle_default_metrics(FluxToggleDesc const *info, XentNodeId node, FluxControlType type) {
-	flux_toggle_applymetrics(info->ctx, node, type, info->label);
-}
-
 static float constexpr SWITCH_TAP_MOUSE = 4.0f;
 static float constexpr SWITCH_TAP_TOUCH = 10.0f;
 
@@ -441,7 +437,7 @@ static XentNodeId create_toggle_node(FluxToggleDesc const *info, FluxControlType
 	if (node == XENT_NODE_INVALID) return XENT_NODE_INVALID;
 
 	xent_sem_setchecked(info->ctx, node, info->checked ? 1 : 0);
-	toggle_default_metrics(info, node, type);
+	flux_toggle_applymetrics(info->ctx, node, type, info->label);
 
 	FluxNodeRec       *nd = flux_store_find(info->store, node);
 	FluxCheckboxState *cd = nd ? ( FluxCheckboxState * ) calloc(1, sizeof(FluxCheckboxState)) : NULL;

@@ -26,11 +26,7 @@ static FluxColor col_alpha(FluxColor c, float k) {
 	return c;
 }
 
-static FluxRect col_button(FluxRect const *cell) { return *cell; }
-
-static FluxRect col_splitter(FluxRect const *cell) {
-	return (FluxRect) {cell->x + cell->w - FLUX_COL_SPLITTER_W, cell->y, FLUX_COL_SPLITTER_W, cell->h};
-}
+static FluxRect  col_button(FluxRect const *cell) { return *cell; }
 
 static FluxColor col_fill(ColDraw const *c) {
 	if (!c->col->sortable) return c->t->ctrl_fill_disabled;
@@ -104,7 +100,9 @@ static bool col_divider(XentDlBuilder *b, FluxRenderCtx const *rc, ColDraw const
 
 static bool col_focus(XentDlBuilder *b, ColDraw const *c, FluxControlState const *state) {
 	if (!state->focused || !c->col->focus_part) return true;
-	FluxRect r = c->col->focus_part == FLUX_COL_PART_SPLITTER ? col_splitter(&c->cell) : col_button(&c->cell);
+	FluxRect r = c->col->focus_part == FLUX_COL_PART_SPLITTER
+	             ? ((FluxRect) {c->cell.x + c->cell.w - FLUX_COL_SPLITTER_W, c->cell.y, FLUX_COL_SPLITTER_W, c->cell.h})
+	             : col_button(&c->cell);
 	return flux_rec_focusrect(b, c->t, &r, 0.0f);
 }
 

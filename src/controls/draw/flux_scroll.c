@@ -7,14 +7,6 @@
 
 #define SCROLL_TRACK_RADIUS 6.0f
 
-static bool scroll_is_active(FluxRenderSnap const *snap) {
-	return snap->u.scroll.drag_axis != 0
-	    || snap->u.scroll.v_up_pressed
-	    || snap->u.scroll.v_dn_pressed
-	    || snap->u.scroll.h_lf_pressed
-	    || snap->u.scroll.h_rg_pressed;
-}
-
 static float scroll_activity_expansion(FluxRenderSnap const *snap, double now) {
 	double const HOLD = 0.6, FADE = 0.4;
 	if (snap->u.scroll.last_activity_time <= 0.0) return 0.0f;
@@ -38,7 +30,12 @@ static float scroll_hover_expansion(FluxRenderSnap const *snap, FluxRect const *
 }
 
 static float scroll_target_expansion(FluxRenderSnap const *snap, FluxRect const *bounds, double now) {
-	if (scroll_is_active(snap)) return 1.0f;
+	if (snap->u.scroll.drag_axis != 0
+	    || snap->u.scroll.v_up_pressed
+	    || snap->u.scroll.v_dn_pressed
+	    || snap->u.scroll.h_lf_pressed
+	    || snap->u.scroll.h_rg_pressed)
+		return 1.0f;
 	float act   = scroll_activity_expansion(snap, now);
 	float hover = scroll_hover_expansion(snap, bounds);
 	return act > hover ? act : hover;
@@ -298,10 +295,6 @@ static FluxRect scroll_bar_thumb_box(FluxRect const *bar, FluxRect const *span, 
 	return box;
 }
 
-static FluxRect scroll_bar_inset(FluxRect const *r, float inset) {
-	return (FluxRect) {r->x + inset, r->y + inset, r->w - 2.0f * inset, r->h - 2.0f * inset};
-}
-
 static bool scroll_bar_rec_touch(
   XentDlBuilder *b, FluxRect const *bar, FluxScrollBarParts const *p, bool vertical, FluxColor thumb
 ) {
@@ -349,7 +342,9 @@ static bool scroll_bar_rec_button(ScrollBarRec const *dc, FluxRect const *r, wch
 static bool scroll_bar_rec_thumb(ScrollBarRec const *dc) {
 	if (!dc->parts->thumb_visible) return true;
 	FluxRect box    = scroll_bar_thumb_box(&dc->bar, &dc->parts->thumb, dc->vertical, dc->expanded);
-	FluxRect visual = scroll_bar_inset(&box, FLUX_SCROLLBAR_THUMB_STROKE * 0.5f);
+	FluxRect visual = (FluxRect) {
+	  box.x + (FLUX_SCROLLBAR_THUMB_STROKE * 0.5f), box.y + (FLUX_SCROLLBAR_THUMB_STROKE * 0.5f),
+	  box.w - 2.0f * (FLUX_SCROLLBAR_THUMB_STROKE * 0.5f), box.h - 2.0f * (FLUX_SCROLLBAR_THUMB_STROKE * 0.5f)};
 	if (visual.w <= 0.0f || visual.h <= 0.0f) return true;
 	return flux_rec_fillrounded(dc->b, &visual, FLUX_SCROLLBAR_CORNER, dc->palette.thumb);
 }

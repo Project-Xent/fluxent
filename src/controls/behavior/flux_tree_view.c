@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include "bridge/flux_internal.h"
 #include "controls/flux_module.h"
 #include "a11y/flux_uia_ids.h"
 #include "controls/flux_control_uia.h"
@@ -99,12 +100,6 @@ static void tree_flatten_chain(FluxTreeViewState *d, int first) {
 		if (!tree_flat_push(d, c)) return;
 		if (d->nodes [c].expanded && d->nodes [c].first_child >= 0) tree_flatten_chain(d, d->nodes [c].first_child);
 	}
-}
-
-static void tree_rebuild_flat(FluxTreeViewState *d) {
-	d->flat_count = 0;
-	tree_flatten_chain(d, d->first_root);
-	if (d->focused_flat > d->flat_count - 1) d->focused_flat = d->flat_count - 1;
 }
 
 static int tree_flat_of(FluxTreeViewState const *d, int h) {
@@ -303,18 +298,13 @@ static void tree_bind_row(FluxTreeViewState *d, XentNodeId row, int flat, float 
 }
 
 static void tree_emit_realize(FluxTreeViewState *d, int first, int last) {
-	XtkHost *host = flux_store_host(d->store);
-	if (!host) return;
-	XtkEvent event = {
-	  .id             = XTK_EVENT_REALIZE,
-	  .target         = ( XtkCtrl ) d->root,
-	  .source         = ( XtkCtrl ) d->root,
-	  .current_target = ( XtkCtrl ) d->root,
-	  .phase          = XTK_EVENT_PHASE_TARGET,
-	  .cause          = XTK_EVENT_CAUSE_PROGRAM,
-	  .payload        = {.kind = XTK_EVENT_PAYLOAD_WINDOW, .u.window = {first, last, 1}},
-	};
-	flux_host_route(host, &event);
+	flux_input_routeevent(
+	  flux_store_host(d->store), d->root, XTK_EVENT_REALIZE,
+	  (XtkEventPayload) {
+		.kind = XTK_EVENT_PAYLOAD_WINDOW, .u.window = {first, last, 1}
+    },
+	  XTK_EVENT_CAUSE_PROGRAM
+	);
 }
 
 static void tree_realize(FluxTreeViewState *d) {
@@ -343,7 +333,9 @@ static XentNodeId tree_row_for_flat(FluxTreeViewState const *d, int flat) {
 }
 
 static void tree_sync_flat(FluxTreeViewState *d) {
-	tree_rebuild_flat(d);
+	d->flat_count = 0;
+	tree_flatten_chain(d, d->first_root);
+	if (d->focused_flat > d->flat_count - 1) d->focused_flat = d->flat_count - 1;
 	flux_list_setextent(d->store, d->list, d->flat_count, tree_pitch(d), 0.0f, 1);
 	if (d->custom_items) {
 		tree_bind_custom_rows(d);
@@ -395,18 +387,7 @@ static void tree_on_stale(void *ctx) {
 }
 
 static void tree_route(FluxTreeViewState *d, XtkEventId id, XtkEventPayload payload) {
-	XtkHost *host = flux_store_host(d->store);
-	if (!host) return;
-	XtkEvent event = {
-	  .id             = id,
-	  .target         = ( XtkCtrl ) d->root,
-	  .source         = ( XtkCtrl ) d->root,
-	  .current_target = ( XtkCtrl ) d->root,
-	  .phase          = XTK_EVENT_PHASE_TARGET,
-	  .cause          = XTK_EVENT_CAUSE_USER,
-	  .payload        = payload,
-	};
-	flux_host_route(host, &event);
+	flux_input_routeevent(flux_store_host(d->store), d->root, id, payload, XTK_EVENT_CAUSE_USER);
 }
 
 static XtkEventPayload tree_state_payload(int flat, bool value) {
@@ -559,11 +540,6 @@ static bool tree_key_left(FluxTreeViewState *d, FluxTreeNode const *n, int flat)
 	return true;
 }
 
-static bool tree_key_check(FluxTreeViewState *d, FluxTreeNode const *n, int flat) {
-	if (!n->disabled) tree_toggle_check(d, flat);
-	return true;
-}
-
 static bool tree_key_invoke(FluxTreeViewState *d, FluxTreeNode const *n, int flat) {
 	if (!n->disabled) {
 		FluxStore *store = d->store;
@@ -577,36 +553,6 @@ static bool tree_key_invoke(FluxTreeViewState *d, FluxTreeNode const *n, int fla
 	return true;
 }
 
-static bool tree_key_space(FluxTreeViewState *d, FluxTreeNode const *n, int flat) {
-	if (tree_multi(d)) return tree_key_check(d, n, flat);
-	return tree_key_invoke(d, n, flat);
-}
-
-static bool tree_key_is_nav(FluxKey key) {
-	return key == FLUX_KEY_UP
-	    || key == FLUX_KEY_DOWN
-	    || key == FLUX_KEY_HOME
-	    || key == FLUX_KEY_END
-	    || key == FLUX_KEY_PAGE_UP
-	    || key == FLUX_KEY_PAGE_DOWN;
-}
-
-static bool tree_key_cell(FluxTreeViewState *d, FluxKey key) {
-	int step   = key == FLUX_KEY_RIGHT ? 1 : -1;
-	int target = d->focus_cell + step;
-	if (target >= 0 && target < d->cells && target != d->focus_cell) {
-		d->focus_cell = target;
-		tree_repaint(d);
-	}
-	return true;
-}
-
-static bool tree_key_enter_cells(FluxTreeViewState *d, FluxTreeNode const *n, int flat) {
-	if (!tree_has_children(n)) return tree_key_invoke(d, n, flat);
-	tree_toggle_expand(d, flat);
-	return true;
-}
-
 static bool tree_item_key(void *ctx, FluxKey key, bool down) {
 	if (!down) return false;
 	FluxTreeItemState *it   = ( FluxTreeItemState * ) ctx;
@@ -615,11 +561,35 @@ static bool tree_item_key(void *ctx, FluxKey key, bool down) {
 	if (!d || flat < 0 || flat >= d->flat_count) return false;
 	FluxTreeNode const *n = &d->nodes [d->flat [flat]];
 
-	if (tree_key_is_nav(key)) return tree_key_nav(d, flat, key);
-	if (key == FLUX_KEY_SPACE) return tree_key_space(d, n, flat);
+	if (key == FLUX_KEY_UP
+	    || key == FLUX_KEY_DOWN
+	    || key == FLUX_KEY_HOME
+	    || key == FLUX_KEY_END
+	    || key == FLUX_KEY_PAGE_UP
+	    || key == FLUX_KEY_PAGE_DOWN)
+		return tree_key_nav(d, flat, key);
+	if (key == FLUX_KEY_SPACE) {
+		if (tree_multi(d)) {
+			if (!n->disabled) tree_toggle_check(d, flat);
+			return true;
+		}
+		return tree_key_invoke(d, n, flat);
+	}
 	bool plain = !key_down(FLUX_KEY_CONTROL) && !key_down(FLUX_KEY_SHIFT) && !key_down(FLUX_KEY_ALT);
-	if (d->cells > 0 && key == FLUX_KEY_ENTER) return tree_key_enter_cells(d, n, flat);
-	if (d->cells > 0 && plain && (key == FLUX_KEY_LEFT || key == FLUX_KEY_RIGHT)) return tree_key_cell(d, key);
+	if (d->cells > 0 && key == FLUX_KEY_ENTER) {
+		if (!tree_has_children(n)) return tree_key_invoke(d, n, flat);
+		tree_toggle_expand(d, flat);
+		return true;
+	}
+	if (d->cells > 0 && plain && (key == FLUX_KEY_LEFT || key == FLUX_KEY_RIGHT)) {
+		int step   = key == FLUX_KEY_RIGHT ? 1 : -1;
+		int target = d->focus_cell + step;
+		if (target >= 0 && target < d->cells && target != d->focus_cell) {
+			d->focus_cell = target;
+			tree_repaint(d);
+		}
+		return true;
+	}
 	if (key == FLUX_KEY_ENTER) return tree_key_invoke(d, n, flat);
 	if (key == FLUX_KEY_RIGHT) return plain && tree_key_right(d, n, flat);
 	if (key == FLUX_KEY_LEFT) return plain && tree_key_left(d, n, flat);

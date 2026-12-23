@@ -1,4 +1,5 @@
 #include "a11y/flux_uia_ids.h"
+#include "bridge/flux_internal.h"
 #include "controls/behavior/flux_colheader.h"
 #include "controls/flux_module.h"
 #include "controls/factory/flux_factory.h"
@@ -46,18 +47,7 @@ static void repaint(FluxColHeaderState const *h) {
 }
 
 static void route(FluxColItemState const *d, XtkEventId id, XtkEventPayload payload) {
-	XtkHost *host = flux_store_host(d->store);
-	if (!host) return;
-	XtkEvent event = {
-	  .id             = id,
-	  .target         = ( XtkCtrl ) d->node,
-	  .source         = ( XtkCtrl ) d->node,
-	  .current_target = ( XtkCtrl ) d->node,
-	  .phase          = XTK_EVENT_PHASE_TARGET,
-	  .cause          = XTK_EVENT_CAUSE_USER,
-	  .payload        = payload,
-	};
-	flux_host_route(host, &event);
+	flux_input_routeevent(flux_store_host(d->store), d->node, id, payload, XTK_EVENT_CAUSE_USER);
 }
 
 static FluxColPart part_at(FluxColItemState const *d, float x) {
@@ -538,21 +528,13 @@ void flux_colheader_report(FluxStore *store, XentNodeId node) {
 	FluxColHeaderState *h    = header_data(store, node);
 	XtkHost            *host = flux_store_host(store);
 	if (!h || !host) return;
-	h->reported_x     = h->scroll_x;
-	h->reported_max_x = h->max_scroll_x;
-	XtkEvent event    = {
-	   .id             = XTK_EVENT_SCROLL,
-	   .target         = ( XtkCtrl ) node,
-	   .source         = ( XtkCtrl ) node,
-	   .current_target = ( XtkCtrl ) node,
-	   .phase          = XTK_EVENT_PHASE_TARGET,
-	   .cause          = XTK_EVENT_CAUSE_USER,
-	   .payload        = {
-		 .kind     = XTK_EVENT_PAYLOAD_SCROLL,
-		 .u.scroll = {h->scroll_x, 0.0f, h->max_scroll_x, 0.0f},
-      },
+	h->reported_x           = h->scroll_x;
+	h->reported_max_x       = h->max_scroll_x;
+	XtkEventPayload payload = {
+	  .kind     = XTK_EVENT_PAYLOAD_SCROLL,
+	  .u.scroll = {h->scroll_x, 0.0f, h->max_scroll_x, 0.0f},
 	};
-	flux_host_route(host, &event);
+	flux_input_routeevent(host, node, XTK_EVENT_SCROLL, payload, XTK_EVENT_CAUSE_USER);
 }
 
 void flux_colheader_reportmoved(FluxStore *store, XentNodeId node) {

@@ -41,18 +41,10 @@ static void   scroll_bar_coerce(FluxScrollBarInputState *sb) {
 	d->value = value;
 	if (d->on_value_change) d->on_value_change(d->on_value_change_ctx, value);
 
-	XtkHost *host = flux_store_host(sb->store);
-	if (!host) return;
-	XtkEvent event = {
-	  .id             = XTK_EVENT_CHANGE_F64,
-	  .target         = ( XtkCtrl ) sb->node,
-	  .source         = ( XtkCtrl ) sb->node,
-	  .current_target = ( XtkCtrl ) sb->node,
-	  .phase          = XTK_EVENT_PHASE_TARGET,
-	  .cause          = XTK_EVENT_CAUSE_USER,
-	  .payload        = {.kind = XTK_EVENT_PAYLOAD_F64, .u.f64 = value},
-	};
-	flux_host_route(host, &event);
+	flux_input_routeevent(
+	  flux_store_host(sb->store), sb->node, XTK_EVENT_CHANGE_F64,
+	  (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_F64, .u.f64 = value}, XTK_EVENT_CAUSE_USER
+	);
 }
 
 static void scroll_bar_put_value(FluxScrollBarInputState *sb, double value) {

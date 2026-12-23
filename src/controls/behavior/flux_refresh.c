@@ -1,3 +1,4 @@
+#include "bridge/flux_internal.h"
 #include "controls/factory/flux_factory.h"
 #include "store/flux_node_rec.h"
 #include "controls/draw/flux_control_draw.h"
@@ -104,19 +105,10 @@ static void refresh_enter_state(FluxRefreshCtrl *d, int state) {
 }
 
 static void refresh_report(FluxRefreshCtrl *d, XtkEventCause cause) {
-	XtkHost *host = flux_store_host(d->store);
-	if (host) {
-		XtkEvent event = {
-		  .id             = XTK_EVENT_REFRESH,
-		  .target         = ( XtkCtrl ) d->root,
-		  .source         = ( XtkCtrl ) d->root,
-		  .current_target = ( XtkCtrl ) d->root,
-		  .phase          = XTK_EVENT_PHASE_TARGET,
-		  .cause          = cause,
-		  .payload        = {.kind = XTK_EVENT_PAYLOAD_I32, .u.i32 = ( int32_t ) d->direction},
-		};
-		flux_host_route(host, &event);
-	}
+	flux_input_routeevent(
+	  flux_store_host(d->store), d->root, XTK_EVENT_REFRESH,
+	  (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_I32, .u.i32 = ( int32_t ) d->direction}, cause
+	);
 	if (d->on_refresh) d->on_refresh(d->userdata, ( int ) d->direction);
 }
 

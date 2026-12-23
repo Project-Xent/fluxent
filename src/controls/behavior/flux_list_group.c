@@ -171,12 +171,6 @@ static void stick_apply(FluxListViewState const *ld, XentNodeId stuck, float tra
 	}
 }
 
-static void stick_table_header(FluxListViewState const *ld, FluxScrollState const *sd) {
-	if (ld->header == XENT_NODE_INVALID) return;
-	FluxNodeRec *hnd = flux_store_find(ld->store, ld->header);
-	if (hnd) hnd->render_translate_y = sd->scroll_y;
-}
-
 uint32_t flux_list_stick(XentCtx *ctx, FluxStore *store, XentNodeId node, FluxNodeRec *nd) {
 	( void ) ctx;
 	( void ) store;
@@ -184,7 +178,10 @@ uint32_t flux_list_stick(XentCtx *ctx, FluxStore *store, XentNodeId node, FluxNo
 	FluxListViewState *ld = ( FluxListViewState * ) nd->component_data;
 	FluxScrollState   *sd = ld ? flux_list_scroll(ld) : NULL;
 	if (!sd) return 0u;
-	stick_table_header(ld, sd);
+	if (ld->header != XENT_NODE_INVALID) {
+		FluxNodeRec *hnd = flux_store_find(ld->store, ld->header);
+		if (hnd) hnd->render_translate_y = sd->scroll_y;
+	}
 	float header_h  = ld->header != XENT_NODE_INVALID ? ld->header_h : 0.0f;
 	float base_line = header_h > 0.0f ? sd->scroll_y + header_h : -INFINITY;
 	if (!flux_list_grouped(ld)) {

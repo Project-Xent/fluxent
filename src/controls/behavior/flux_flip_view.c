@@ -1,3 +1,4 @@
+#include "bridge/flux_internal.h"
 #include "controls/behavior/flux_flip_internal.h"
 #include "a11y/flux_uia_ids.h"
 #include "controls/behavior/flux_uia_part.h"
@@ -32,11 +33,6 @@ static int flip_page_count(FluxFlipViewState const *fv) {
 	return n;
 }
 
-static void flip_repaint(FluxFlipViewState *fv) {
-	HWND h = fv->window ? flux_window_hwnd(fv->window) : NULL;
-	if (h) InvalidateRect(h, NULL, FALSE);
-}
-
 static bool flip_step(void *ctx, unsigned long now) {
 	FluxFlipViewState *fv = ( FluxFlipViewState * ) ctx;
 	if (!fv->anim) return false;
@@ -49,24 +45,16 @@ static bool flip_step(void *ctx, unsigned long now) {
 		float e    = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
 		fv->offset = fv->anim_from + (fv->anim_to - fv->anim_from) * e;
 	}
-	flip_repaint(fv);
+	HWND h = fv->window ? flux_window_hwnd(fv->window) : NULL;
+	if (h) InvalidateRect(h, NULL, FALSE);
 	return fv->anim;
 }
 
 static void flip_report(FluxFlipViewState *fv, int index) {
-	XtkHost *host = flux_store_host(fv->store);
-	if (host) {
-		XtkEvent event = {
-		  .id             = XTK_EVENT_SELECT,
-		  .target         = ( XtkCtrl ) fv->root,
-		  .source         = ( XtkCtrl ) fv->root,
-		  .current_target = ( XtkCtrl ) fv->root,
-		  .phase          = XTK_EVENT_PHASE_TARGET,
-		  .cause          = XTK_EVENT_CAUSE_USER,
-		  .payload        = {.kind = XTK_EVENT_PAYLOAD_I32, .u.i32 = index},
-		};
-		flux_host_route(host, &event);
-	}
+	flux_input_routeevent(
+	  flux_store_host(fv->store), fv->root, XTK_EVENT_SELECT,
+	  (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_I32, .u.i32 = index}, XTK_EVENT_CAUSE_USER
+	);
 	if (fv->on_select) fv->on_select(fv->on_select_ctx, index);
 }
 
@@ -277,14 +265,6 @@ bool flux_flip_handlewheel(FluxStore *store, XentNodeId flip, float wheel_y) {
 	return true;
 }
 
-static void flip_resize(FluxFlipViewState *fv, float extent, float cross) {
-	if (extent == fv->extent && cross == fv->cross) return;
-	fv->extent = extent;
-	fv->cross  = cross;
-	if (!fv->anim) fv->offset = ( float ) fv->selected * extent;
-	else fv->anim_to = ( float ) fv->selected * extent;
-}
-
 static int flip_layout_pages(FluxFlipViewState *fv, XentRect const *root) {
 	int i = 0;
 	for (XentNodeId page = xent_node_first(fv->ctx, fv->host); page != XENT_NODE_INVALID;
@@ -306,7 +286,12 @@ void flux_flip_sync(XentCtx *ctx, XentNodeId flip, struct FluxNodeRec *nd) {
 
 	float extent = fv->vertical ? root.h : root.w;
 	float cross  = fv->vertical ? root.w : root.h;
-	flip_resize(fv, extent, cross);
+	if (!(extent == fv->extent && cross == fv->cross)) {
+		fv->extent = extent;
+		fv->cross  = cross;
+		if (!fv->anim) fv->offset = ( float ) fv->selected * extent;
+		else fv->anim_to = ( float ) fv->selected * extent;
+	}
 	int i = flip_layout_pages(fv, &root);
 	flip_parts_sync(fv, &root);
 	xent_setpos(ctx, fv->host, fv->vertical ? (XentPoint) {0.0f, -fv->offset} : (XentPoint) {-fv->offset, 0.0f});

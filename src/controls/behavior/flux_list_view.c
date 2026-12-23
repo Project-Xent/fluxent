@@ -1,4 +1,5 @@
 #include "a11y/flux_uia_ids.h"
+#include "bridge/flux_internal.h"
 #include "controls/flux_control_uia.h"
 #include "controls/flux_module.h"
 #include "controls/behavior/flux_list_internal.h"
@@ -87,16 +88,10 @@ void flux_list_report(FluxListViewState *ld, int lead) {
 	void    *notify_ctx             = ld->on_select_ctx;
 	XtkHost *host                   = flux_store_host(ld->store);
 	if (host) {
-		XtkEvent event = {
-		  .id             = XTK_EVENT_SELECT,
-		  .target         = ( XtkCtrl ) ld->root,
-		  .source         = ( XtkCtrl ) ld->root,
-		  .current_target = ( XtkCtrl ) ld->root,
-		  .phase          = XTK_EVENT_PHASE_TARGET,
-		  .cause          = XTK_EVENT_CAUSE_USER,
-		  .payload        = {.kind = XTK_EVENT_PAYLOAD_I32, .u.i32 = lead},
-		};
-		flux_host_route(host, &event);
+		flux_input_routeevent(
+		  host, ld->root, XTK_EVENT_SELECT, (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_I32, .u.i32 = lead},
+		  XTK_EVENT_CAUSE_USER
+		);
 		list_report_ranges(ld, host, lead);
 	}
 	if (notify) notify(notify_ctx, lead);
@@ -104,21 +99,12 @@ void flux_list_report(FluxListViewState *ld, int lead) {
 
 static void list_invoke(FluxListViewState *ld, int index) {
 	if (!(ld->item_invoked_enabled && ld->sel_mode == XTK_LIST_SELECT_NONE)) return;
-	void     (*notify)(void *, int) = ld->on_invoke;
-	void    *notify_ctx             = ld->on_invoke_ctx;
-	XtkHost *host                   = flux_store_host(ld->store);
-	if (host) {
-		XtkEvent event = {
-		  .id             = XTK_EVENT_INVOKE,
-		  .target         = ( XtkCtrl ) ld->root,
-		  .source         = ( XtkCtrl ) ld->root,
-		  .current_target = ( XtkCtrl ) ld->root,
-		  .phase          = XTK_EVENT_PHASE_TARGET,
-		  .cause          = XTK_EVENT_CAUSE_USER,
-		  .payload        = {.kind = XTK_EVENT_PAYLOAD_I32, .u.i32 = index},
-		};
-		flux_host_route(host, &event);
-	}
+	void  (*notify)(void *, int) = ld->on_invoke;
+	void *notify_ctx             = ld->on_invoke_ctx;
+	flux_input_routeevent(
+	  flux_store_host(ld->store), ld->root, XTK_EVENT_INVOKE,
+	  (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_I32, .u.i32 = index}, XTK_EVENT_CAUSE_USER
+	);
 	if (notify) notify(notify_ctx, index);
 }
 
@@ -433,12 +419,6 @@ static bool list_item_activate(FluxListViewState *ld, FluxListItemState const *i
 	return true;
 }
 
-static bool list_item_select_all(FluxListViewState *ld) {
-	if (!key_down(FLUX_KEY_CONTROL) || key_down(FLUX_KEY_SHIFT) || !multi_mode(ld)) return false;
-	sel_all_toggle(ld);
-	return true;
-}
-
 static bool list_item_on_key(void *ctx, FluxKey key, bool down) {
 	if (!down || ( unsigned ) key >= FLUX_KEY_COUNT) return false;
 	FluxListItemState *it = ( FluxListItemState * ) ctx;
@@ -449,8 +429,11 @@ static bool list_item_on_key(void *ctx, FluxKey key, bool down) {
 	switch (key) {
 	case FLUX_KEY_SPACE : return list_item_activate(ld, it, key_down(FLUX_KEY_CONTROL));
 	case FLUX_KEY_ENTER : return list_item_activate(ld, it, false);
-	case FLUX_KEY_A     : return list_item_select_all(ld);
-	default             : return false;
+	case FLUX_KEY_A :
+		if (!key_down(FLUX_KEY_CONTROL) || key_down(FLUX_KEY_SHIFT) || !multi_mode(ld)) return false;
+		sel_all_toggle(ld);
+		return true;
+	default : return false;
 	}
 }
 
@@ -674,11 +657,6 @@ static void list_apply_host_extent(FluxListViewState *ld) {
 	sd->content_h      = flux_list_extent(ld);
 }
 
-static void list_place_header(FluxListViewState const *ld, FluxScrollState const *sd) {
-	if (ld->header == XENT_NODE_INVALID) return;
-	xent_setpos(ld->ctx, ld->header, (XentPoint) {-(sd ? sd->origin_x : 0.0f), -(sd ? sd->origin_y : 0.0f)});
-}
-
 void flux_list_setextent(
   FluxStore *store, XentNodeId list, int count, float item_height, float item_width, int columns
 ) {
@@ -840,13 +818,6 @@ static XentNodeId list_place_detached(FluxListViewState *ld) {
 	return flux_list_nextrow(ld, child);
 }
 
-static float list_row_y(FluxListViewState const *ld, FluxFlowCursor *at, XentNodeId child, int row) {
-	int   line = flux_list_lineof(ld, row);
-	float size = flux_list_sizefor(ld, item_data(ld->store, child), row);
-	flux_flow_advance(at, line, size);
-	return flux_list_measured(ld) ? at->y : ld->header_h + ( float ) line * flux_list_pitch(ld);
-}
-
 static float list_place_children(FluxListViewState *ld) {
 	bool           multi = ld->sel_mode == XTK_LIST_SELECT_MULTIPLE && !ld->no_check;
 	FluxFlowCursor at    = {-1, ld->block_top, 0.0f, ld->gap};
@@ -856,7 +827,10 @@ static float list_place_children(FluxListViewState *ld) {
 	{
 		int   index = flux_list_itemofrow(ld, row);
 		float x = ld->cols > 1 && index >= 0 ? ( float ) flux_list_colof(ld, row) * (ld->item_width + ld->gap) : 0.0f;
-		float y = list_row_y(ld, &at, child, row);
+		int   line = flux_list_lineof(ld, row);
+		float size = flux_list_sizefor(ld, item_data(ld->store, child), row);
+		flux_flow_advance(&at, line, size);
+		float y = flux_list_measured(ld) ? at.y : ld->header_h + ( float ) line * flux_list_pitch(ld);
 		fluxlistitem_set_place(ld->store, child, row, index, x, y);
 		fluxlistitem_set_state(ld->store, child, index >= 0 && list_row_selected(ld, index), multi);
 	}
@@ -875,7 +849,8 @@ void flux_list_layoutblock(FluxListViewState *ld) {
 	bool             filled = ld->realized_last >= ld->realized_first;
 	float            origin = flux_list_lineof(ld, ld->realized_first) > 0 ? ld->block_top : 0.0f;
 	if (sd) sd->origin_y = origin;
-	list_place_header(ld, sd);
+	if (ld->header != XENT_NODE_INVALID)
+		xent_setpos(ld->ctx, ld->header, (XentPoint) {-(sd ? sd->origin_x : 0.0f), -(sd ? sd->origin_y : 0.0f)});
 	float end = list_place_children(ld);
 	if (flux_list_measured(ld)) ld->block_bottom = filled ? end : ld->block_top;
 	xent_seth(ld->ctx, ld->host, (filled ? ld->block_bottom : ld->header_h) - origin);
@@ -1009,16 +984,7 @@ void flux_list_notifystale(FluxStore *store, XentNodeId list) {
 	}
 	if (!host || !ld->realize_events) return;
 	ld->stale_fired = true;
-	XtkEvent event  = {
-	  .id             = XTK_EVENT_REALIZE,
-	  .target         = ( XtkCtrl ) list,
-	  .source         = ( XtkCtrl ) list,
-	  .current_target = ( XtkCtrl ) list,
-	  .phase          = XTK_EVENT_PHASE_TARGET,
-	  .cause          = XTK_EVENT_CAUSE_PROGRAM,
-	  .payload        = list_window(ld),
-	};
-	flux_host_route(host, &event);
+	flux_input_routeevent(host, list, XTK_EVENT_REALIZE, list_window(ld), XTK_EVENT_CAUSE_PROGRAM);
 }
 
 void fluxlistitem_bind_owner(FluxStore *store, XentNodeId item) {
@@ -1183,13 +1149,6 @@ bool flux_list_uiaselected(FluxStore *store, XentNodeId node) {
 	return it && it->owner && !it->header && it->index >= 0 && list_row_selected(it->owner, it->index);
 }
 
-static void list_uia_add(FluxListViewState *ld, int index, bool add) {
-	if (add == flux_ranges_contains(ld, index)) return;
-	if (add) flux_ranges_add(ld, index, index);
-	else flux_ranges_remove(ld, index);
-	flux_list_report(ld, index);
-}
-
 static bool list_uia_select_at(FluxListViewState *ld, int index, int op) {
 	if (index < 0 || index >= ld->count || ld->sel_mode == XTK_LIST_SELECT_NONE) return false;
 	bool       add   = op != FLUX_UIA_SEL_REMOVE;
@@ -1197,7 +1156,12 @@ static bool list_uia_select_at(FluxListViewState *ld, int index, int op) {
 	FluxStore *store = ld->store;
 	XentNodeId root  = ld->root;
 	int        old   = multi_mode(ld) ? (ld->range_count > 0 ? ld->ranges [0].first : -1) : ld->selected;
-	if (range) list_uia_add(ld, index, add);
+	if (range)
+		if (add != flux_ranges_contains(ld, index)) {
+			if (add) flux_ranges_add(ld, index, index);
+			else flux_ranges_remove(ld, index);
+			flux_list_report(ld, index);
+		}
 	if (!range && add) sel_single(ld, index);
 	if (!range && !add && ld->selected == index) list_select_one(ld, -1);
 	ld = add ? list_data(store, root) : NULL;

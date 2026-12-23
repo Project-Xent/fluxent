@@ -1,3 +1,4 @@
+#include "bridge/flux_internal.h"
 #include "controls/factory/flux_init_container.h"
 #include "fluxent/flux_host.h"
 
@@ -164,18 +165,15 @@ scroll_apply_anchor(XentCtx *ctx, XentNodeId node, FluxScrollState *sd, XentRect
 	sd->scroll_y = scroll_anchored(sd->scroll_y, sd->v_anchor, sd->max_y, max_y, dy);
 }
 
-static void scroll_sync_dmanip_flag(FluxScrollState *sd) {
-	if (!sd->dmanip_viewport) return;
-	if (flux_dmanip_vpactive(( FluxDManipViewport const * ) sd->dmanip_viewport))
-		sd->interacting |= FLUX_SCROLL_INT_DMANIP;
-	else sd->interacting &= ( uint8_t ) ~FLUX_SCROLL_INT_DMANIP;
-}
-
 bool flux_scroll_sync(XentCtx *ctx, FluxStore *store, XentNodeId node, FluxNodeRec *nd) {
 	FluxScrollState *sd   = ( FluxScrollState * ) nd->component_data;
 	XentRect         rect = {0};
 	if (!sd || !xent_layout_rect(ctx, node, &rect)) return false;
-	scroll_sync_dmanip_flag(sd);
+	if (sd->dmanip_viewport) {
+		if (flux_dmanip_vpactive(( FluxDManipViewport const * ) sd->dmanip_viewport))
+			sd->interacting |= FLUX_SCROLL_INT_DMANIP;
+		else sd->interacting &= ( uint8_t ) ~FLUX_SCROLL_INT_DMANIP;
+	}
 	flux_scroll_measure(ctx, node, sd);
 	float max_x = scroll_max(sd->content_w, rect.w);
 	float max_y = scroll_max(sd->content_h, rect.h);
@@ -217,20 +215,12 @@ static XentNodeId scroll_report_target(FluxStore *store, XentNodeId node) {
 	return node;
 }
 
-static void scroll_emit_event(XtkHost *host, XtkCtrl target, XtkEventId id, FluxScrollState const *sd) {
-	XtkEvent event = {
-	  .id             = id,
-	  .target         = target,
-	  .source         = target,
-	  .current_target = target,
-	  .phase          = XTK_EVENT_PHASE_TARGET,
-	  .cause          = XTK_EVENT_CAUSE_USER,
-	  .payload        = {
-		.kind     = XTK_EVENT_PAYLOAD_SCROLL,
-		.u.scroll = {sd->scroll_x, sd->scroll_y, sd->max_x, sd->max_y},
-	  },
+static void scroll_emit_event(XtkHost *host, XentNodeId node, XtkEventId id, FluxScrollState const *sd) {
+	XtkEventPayload payload = {
+	  .kind     = XTK_EVENT_PAYLOAD_SCROLL,
+	  .u.scroll = {sd->scroll_x, sd->scroll_y, sd->max_x, sd->max_y},
 	};
-	flux_host_route(host, &event);
+	flux_input_routeevent(host, node, id, payload, XTK_EVENT_CAUSE_USER);
 }
 
 void flux_scroll_reportmoved(FluxStore *store, XentNodeId node) {
@@ -244,7 +234,7 @@ void flux_scroll_reportmoved(FluxStore *store, XentNodeId node) {
 	sd->scroll_y   = fminf(fmaxf(sd->scroll_y, 0.0f), sd->max_y);
 	sd->reported_x = sd->scroll_x;
 	sd->reported_y = sd->scroll_y;
-	scroll_emit_event(host, ( XtkCtrl ) scroll_report_target(store, node), XTK_EVENT_SCROLL, sd);
+	scroll_emit_event(host, scroll_report_target(store, node), XTK_EVENT_SCROLL, sd);
 }
 
 void flux_scroll_report(FluxStore *store, XentNodeId node) {

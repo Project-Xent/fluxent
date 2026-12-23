@@ -1,4 +1,5 @@
 #include "a11y/flux_uia_ids.h"
+#include "bridge/flux_internal.h"
 #include "controls/flux_control_uia.h"
 #include "controls/behavior/flux_slider.h"
 
@@ -48,18 +49,7 @@ static void slider_set_live(FluxSliderState *sd, float value) {
 }
 
 static void slider_route(FluxSliderInputState *sid, XtkEventId id, XtkEventPayload payload) {
-	XtkHost *host = flux_store_host(sid->store);
-	if (!host) return;
-	XtkEvent event = {
-	  .id             = id,
-	  .target         = ( XtkCtrl ) sid->node,
-	  .source         = ( XtkCtrl ) sid->node,
-	  .current_target = ( XtkCtrl ) sid->node,
-	  .phase          = XTK_EVENT_PHASE_TARGET,
-	  .cause          = XTK_EVENT_CAUSE_USER,
-	  .payload        = payload,
-	};
-	flux_host_route(host, &event);
+	flux_input_routeevent(flux_store_host(sid->store), sid->node, id, payload, XTK_EVENT_CAUSE_USER);
 }
 
 static void slider_put_value(FluxSliderInputState *sid, float value) {

@@ -42,13 +42,6 @@ static void pp_append_initial(char *out, int *len, int cap, char const *word) {
 	}
 }
 
-static void pp_copy_initials(FluxPersonPictureState *d) {
-	size_t n = strlen(d->initials);
-	if (n >= sizeof(d->resolved)) n = sizeof(d->resolved) - 1;
-	memcpy(d->resolved, d->initials, n);
-	d->resolved [n] = '\0';
-}
-
 static char const *pp_last_word(char const *first) {
 	char const *last = first;
 	char const *p    = first;
@@ -64,7 +57,10 @@ static char const *pp_last_word(char const *first) {
 static void pp_resolve_initials(FluxPersonPictureState *d) {
 	d->resolved [0] = '\0';
 	if (d->initials && d->initials [0]) {
-		pp_copy_initials(d);
+		size_t n = strlen(d->initials);
+		if (n >= sizeof(d->resolved)) n = sizeof(d->resolved) - 1;
+		memcpy(d->resolved, d->initials, n);
+		d->resolved [n] = '\0';
 		return;
 	}
 	if (!d->display_name || !d->display_name [0]) return;

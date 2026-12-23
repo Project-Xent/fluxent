@@ -111,14 +111,17 @@ static bool seg_gesture(FluxSegmentedState *d, int index, bool ctrl, bool shift)
 	return seg_only(d, index, index);
 }
 
+static void seg_changed(FluxSegmentedState *d, int index) {
+	seg_repaint(d);
+	seg_report(d, seg_multi(d) ? index : seg_first(d));
+}
+
 static void seg_click(void *ctx) {
 	FluxSegmentedItemState *it = ( FluxSegmentedItemState * ) ctx;
 	FluxSegmentedState     *d  = it->owner;
 	if (it->disabled || d->disabled) return;
 	d->focused = it->index;
-	if (!seg_gesture(d, it->index, seg_key(VK_CONTROL), seg_key(VK_SHIFT))) return;
-	seg_repaint(d);
-	seg_report(d, seg_multi(d) ? it->index : seg_first(d));
+	if (seg_gesture(d, it->index, seg_key(VK_CONTROL), seg_key(VK_SHIFT))) seg_changed(d, it->index);
 }
 
 static void seg_focused(void *ctx) {
@@ -386,9 +389,7 @@ bool flux_segmented_uiaselect(FluxStore *store, XentNodeId node, int op) {
 	if (op == FLUX_UIA_SEL_REMOVE) changed = seg_set(d, it->index, false);
 	else if (op == FLUX_UIA_SEL_ADD && seg_multi(d)) changed = seg_set(d, it->index, true);
 	else changed = seg_only(d, it->index, it->index);
-	if (!changed) return true;
-	seg_repaint(d);
-	seg_report(d, seg_multi(d) ? it->index : seg_first(d));
+	if (changed) seg_changed(d, it->index);
 	return true;
 }
 

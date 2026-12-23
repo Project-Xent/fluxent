@@ -2,6 +2,7 @@
   #define COBJMACROS
 #endif
 
+#include "bridge/flux_internal.h"
 #include "controls/factory/flux_factory.h"
 #include "store/flux_node_rec.h"
 #include "render/flux_fluent.h"
@@ -112,18 +113,7 @@ static FluxTipRuntime *tip_runtime(FluxStore *store, XentNodeId id) {
 }
 
 static uint32_t tip_route(FluxTipRuntime *rt, XtkEventId id, XtkEventPayload payload, XtkEventCause cause) {
-	XtkHost *host = flux_store_host(rt->store);
-	if (!host) return 0u;
-	XtkEvent event = {
-	  .id             = id,
-	  .target         = ( XtkCtrl ) rt->node,
-	  .source         = ( XtkCtrl ) rt->node,
-	  .current_target = ( XtkCtrl ) rt->node,
-	  .phase          = XTK_EVENT_PHASE_TARGET,
-	  .cause          = cause,
-	  .payload        = payload,
-	};
-	return flux_host_route(host, &event);
+	return flux_input_routeevent(flux_store_host(rt->store), rt->node, id, payload, cause);
 }
 
 static uint32_t tip_route_closing(FluxTipRuntime *rt, FluxTeachingTipCloseReason reason) {
@@ -155,11 +145,6 @@ static void tip_resolve_theme(FluxTipRuntime *rt, FluxThemeColors const **theme,
 	}
 	*theme   = flux_theme_defaults();
 	*is_dark = false;
-}
-
-static float tip_owner_scale(FluxTipRuntime const *rt) {
-	FluxDpi dpi = flux_window_dpi(rt->window);
-	return dpi.dpi_x > 0.0f ? dpi.dpi_x / FLUX_DPI_BASE : 1.0f;
 }
 
 static bool tip_has_action(FluxTeachingTipState const *m) { return m->action_text && m->action_text [0]; }
@@ -286,22 +271,13 @@ static FluxTeachingTipPlacement const kTipOrderRight [13] = {
   FLUX_TIP_PLACE_RIGHT_BOTTOM, FLUX_TIP_PLACE_LEFT_TOP, FLUX_TIP_PLACE_LEFT_BOTTOM, FLUX_TIP_PLACE_TOP_LEFT,
   FLUX_TIP_PLACE_TOP_RIGHT, FLUX_TIP_PLACE_BOTTOM_LEFT, FLUX_TIP_PLACE_BOTTOM_RIGHT, FLUX_TIP_PLACE_CENTER};
 
-static bool tip_bottom_family(FluxTeachingTipPlacement p) {
-	return p == FLUX_TIP_PLACE_BOTTOM || p == FLUX_TIP_PLACE_BOTTOM_LEFT || p == FLUX_TIP_PLACE_BOTTOM_RIGHT;
-}
-
-static bool tip_left_family(FluxTeachingTipPlacement p) {
-	return p == FLUX_TIP_PLACE_LEFT || p == FLUX_TIP_PLACE_LEFT_TOP || p == FLUX_TIP_PLACE_LEFT_BOTTOM;
-}
-
-static bool tip_right_family(FluxTeachingTipPlacement p) {
-	return p == FLUX_TIP_PLACE_RIGHT || p == FLUX_TIP_PLACE_RIGHT_TOP || p == FLUX_TIP_PLACE_RIGHT_BOTTOM;
-}
-
 static FluxTeachingTipPlacement const *tip_family_order(FluxTeachingTipPlacement pref) {
-	if (tip_bottom_family(pref)) return kTipOrderBottom;
-	if (tip_left_family(pref)) return kTipOrderLeft;
-	if (tip_right_family(pref)) return kTipOrderRight;
+	if (pref == FLUX_TIP_PLACE_BOTTOM || pref == FLUX_TIP_PLACE_BOTTOM_LEFT || pref == FLUX_TIP_PLACE_BOTTOM_RIGHT)
+		return kTipOrderBottom;
+	if (pref == FLUX_TIP_PLACE_LEFT || pref == FLUX_TIP_PLACE_LEFT_TOP || pref == FLUX_TIP_PLACE_LEFT_BOTTOM)
+		return kTipOrderLeft;
+	if (pref == FLUX_TIP_PLACE_RIGHT || pref == FLUX_TIP_PLACE_RIGHT_TOP || pref == FLUX_TIP_PLACE_RIGHT_BOTTOM)
+		return kTipOrderRight;
 	return kTipOrderBase;
 }
 
@@ -641,7 +617,8 @@ tip_effective_placement(FluxTipRuntime const *rt, TipGeom const *g, FluxTeaching
 }
 
 static bool tip_position(FluxTipRuntime *rt) {
-	float    scale    = tip_owner_scale(rt);
+	FluxDpi  dpi      = flux_window_dpi(rt->window);
+	float    scale    = dpi.dpi_x > 0.0f ? dpi.dpi_x / FLUX_DPI_BASE : 1.0f;
 	FluxRect wpx      = tip_window_rect_px(rt);
 	bool     targeted = !rt->model.untargeted && rt->target != XENT_NODE_INVALID;
 	TipGeom  g        = {
@@ -689,10 +666,6 @@ static void tip_uia_opened(FluxTipRuntime *rt) {
 	if (rt->model.light_dismiss) flux_uia_note(rt->store, rt->surface, -1, FLUX_UIA_EVT_WINDOW_OPENED);
 }
 
-static void tip_uia_closed(FluxTipRuntime const *rt) {
-	if (rt->model.light_dismiss) flux_uia_note(rt->store, rt->surface, -1, FLUX_UIA_EVT_WINDOW_CLOSED);
-}
-
 static bool tip_owns_focus(FluxTipRuntime const *rt) {
 	return rt->input && input_within(rt->ctx, flux_input_focus(rt->input), rt->surface);
 }
@@ -727,7 +700,7 @@ static bool tip_anim_finish(FluxTipRuntime *rt) {
 		rt->hiding                                                               = true;
 		flux_popup_dismiss(rt->popup);
 		rt->hiding = false;
-		tip_uia_closed(rt);
+		if (rt->model.light_dismiss) flux_uia_note(rt->store, rt->surface, -1, FLUX_UIA_EVT_WINDOW_CLOSED);
 		tip_restore_focus(rt);
 		rt = tip_runtime(store, node);
 		if (!rt) return false;

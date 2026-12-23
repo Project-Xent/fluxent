@@ -1,3 +1,4 @@
+#include "bridge/flux_internal.h"
 #include "controls/factory/flux_factory.h"
 #include "store/flux_node_rec.h"
 #include "render/flux_icon.h"
@@ -138,16 +139,10 @@ static void bc_select(FluxBreadcrumbBarState *d, int index) {
 	if (d->on_item_clicked) d->on_item_clicked(d->on_item_clicked_ctx, index);
 	XtkHost *host = flux_store_host(store);
 	if (!host || bc_data(store, root) != d) return;
-	XtkEvent event = {
-	  .id             = XTK_EVENT_SELECT,
-	  .target         = ( XtkCtrl ) root,
-	  .source         = ( XtkCtrl ) root,
-	  .current_target = ( XtkCtrl ) root,
-	  .phase          = XTK_EVENT_PHASE_TARGET,
-	  .cause          = XTK_EVENT_CAUSE_USER,
-	  .payload        = {.kind = XTK_EVENT_PAYLOAD_I32, .u.i32 = index},
-	};
-	flux_host_route(host, &event);
+	flux_input_routeevent(
+	  host, root, XTK_EVENT_SELECT, (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_I32, .u.i32 = index},
+	  XTK_EVENT_CAUSE_USER
+	);
 }
 
 static void bc_flyout_click(void *ctx) {

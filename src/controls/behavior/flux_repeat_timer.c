@@ -8,13 +8,6 @@ static FluxRepeatTimer *repeat_timer_find(UINT_PTR id) {
 	return NULL;
 }
 
-static void repeat_timer_untrack(FluxRepeatTimer *timer) {
-	FluxRepeatTimer **link = &g_repeat_timers;
-	while (*link && *link != timer) link = &(*link)->next;
-	if (*link) *link = timer->next;
-	timer->next = NULL;
-}
-
 static void CALLBACK repeat_timer_proc(HWND hwnd, UINT msg, UINT_PTR id, DWORD elapsed);
 
 static void          repeat_timer_arm(FluxRepeatTimer *timer, uint32_t delay_ms) {
@@ -51,7 +44,10 @@ void flux_repeat_timerstart(
 
 void flux_repeat_timerstop(FluxRepeatTimer *timer) {
 	if (!timer || !timer->id) return;
-	repeat_timer_untrack(timer);
+	FluxRepeatTimer **link = &g_repeat_timers;
+	while (*link && *link != timer) link = &(*link)->next;
+	if (*link) *link = timer->next;
+	timer->next = NULL;
 	KillTimer(NULL, timer->id);
 	timer->id = 0;
 }

@@ -1,3 +1,4 @@
+#include "bridge/flux_internal.h"
 #include "controls/flux_control_uia.h"
 #include "controls/behavior/flux_expander_internal.h"
 #include "store/flux_node_rec.h"
@@ -48,9 +49,7 @@ static void expander_repaint(FluxExpanderState *d) {
 	if (d->window) flux_window_redraw(d->window);
 }
 
-static float expander_clamp01(float v) { return v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v; }
-
-static void  expander_set_translate(FluxExpanderState *d, float dy) {
+static void expander_set_translate(FluxExpanderState *d, float dy) {
 	FluxNodeRec *nd = flux_store_find(d->store, d->content);
 	if (nd) nd->render_translate_y = dy;
 }
@@ -68,17 +67,7 @@ static float expander_slide_dy(FluxExpanderState const *d) {
 }
 
 static void expander_route_event(FluxExpanderState *d, XtkEventId id, XtkEventCause cause) {
-	XtkHost *host = flux_store_host(d->store);
-	if (!host) return;
-	XtkEvent event = {
-	  .id             = id,
-	  .target         = ( XtkCtrl ) d->root,
-	  .source         = ( XtkCtrl ) d->root,
-	  .current_target = ( XtkCtrl ) d->root,
-	  .phase          = XTK_EVENT_PHASE_TARGET,
-	  .cause          = cause,
-	};
-	flux_host_route(host, &event);
+	flux_input_routeevent(flux_store_host(d->store), d->root, id, (XtkEventPayload) {0}, cause);
 }
 
 static void expander_anim_remove(FluxExpanderState *d) { flux_anim_unregister(d); }
@@ -100,7 +89,7 @@ static bool expander_step(void *ctx, unsigned long now) {
 	}
 	float duration = d->anim_expanding ? EXP_EXPAND_MS : EXP_COLLAPSE_MS;
 	float elapsed  = ( float ) (( unsigned long ) now - d->anim_start);
-	float t        = expander_clamp01(elapsed / duration);
+	float t        = fminf(fmaxf(elapsed / duration, 0.0f), 1.0f);
 	float eased
 	  = d->anim_expanding ? flux_cubic_bezier(t, 0.0f, 0.0f, 0.0f, 1.0f) : flux_cubic_bezier(t, 1.0f, 1.0f, 0.0f, 1.0f);
 	d->shown = d->anim_from + (d->anim_to - d->anim_from) * eased;
@@ -137,19 +126,10 @@ static void expander_anim_start(FluxExpanderState *d, bool expanding) {
 }
 
 static void expander_report(FluxExpanderState *d, bool expanded) {
-	XtkHost *host = flux_store_host(d->store);
-	if (host) {
-		XtkEvent event = {
-		  .id             = XTK_EVENT_TOGGLE,
-		  .target         = ( XtkCtrl ) d->root,
-		  .source         = ( XtkCtrl ) d->root,
-		  .current_target = ( XtkCtrl ) d->root,
-		  .phase          = XTK_EVENT_PHASE_TARGET,
-		  .cause          = XTK_EVENT_CAUSE_USER,
-		  .payload        = {.kind = XTK_EVENT_PAYLOAD_BOOL, .u.b = expanded},
-		};
-		flux_host_route(host, &event);
-	}
+	flux_input_routeevent(
+	  flux_store_host(d->store), d->root, XTK_EVENT_TOGGLE,
+	  (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_BOOL, .u.b = expanded}, XTK_EVENT_CAUSE_USER
+	);
 	if (d->on_toggle) d->on_toggle(d->on_toggle_ctx, expanded);
 }
 

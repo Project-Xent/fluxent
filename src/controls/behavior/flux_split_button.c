@@ -1,3 +1,4 @@
+#include "bridge/flux_internal.h"
 #include "controls/flux_control_uia.h"
 #include "a11y/flux_uia_ids.h"
 #include "controls/factory/flux_factory.h"
@@ -40,18 +41,7 @@ static bool split_secondary_zone(FluxSplitButtonBinding const *b, float local_x)
 }
 
 static void split_route(FluxSplitButtonBinding const *b, XtkEventId id, XtkEventPayload payload) {
-	XtkHost *host = flux_store_host(b->store);
-	if (!host) return;
-	XtkEvent event = {
-	  .id             = id,
-	  .target         = ( XtkCtrl ) b->node,
-	  .source         = ( XtkCtrl ) b->node,
-	  .current_target = ( XtkCtrl ) b->node,
-	  .phase          = XTK_EVENT_PHASE_TARGET,
-	  .cause          = XTK_EVENT_CAUSE_USER,
-	  .payload        = payload,
-	};
-	flux_host_route(host, &event);
+	flux_input_routeevent(flux_store_host(b->store), b->node, id, payload, XTK_EVENT_CAUSE_USER);
 }
 
 static void split_invoke_toggle(FluxSplitButtonBinding const *b, FluxButtonState *bd) {

@@ -1,3 +1,4 @@
+#include "bridge/flux_internal.h"
 #include "controls/state/flux_image_state.h"
 #include "controls/flux_module.h"
 #include "render/flux_image.h"
@@ -50,15 +51,10 @@ static void image_report(FluxStore *store, XentNodeId node, FluxImageState *im, 
 	if (im->reported || !(failed || flux_image_ready(image))) return;
 	im->reported = failed ? 2u : 1u;
 	if (!host) return;
-	XtkEvent event = {
-	  .id             = failed ? XTK_EVENT_IMAGE_FAILED : XTK_EVENT_IMAGE_OPENED,
-	  .target         = ( XtkCtrl ) node,
-	  .source         = ( XtkCtrl ) node,
-	  .current_target = ( XtkCtrl ) node,
-	  .phase          = XTK_EVENT_PHASE_TARGET,
-	  .cause          = XTK_EVENT_CAUSE_PROGRAM,
-	};
-	flux_host_route(host, &event);
+	flux_input_routeevent(
+	  host, node, failed ? XTK_EVENT_IMAGE_FAILED : XTK_EVENT_IMAGE_OPENED, (XtkEventPayload) {0},
+	  XTK_EVENT_CAUSE_PROGRAM
+	);
 }
 
 uint32_t flux_image_sync(XentCtx *ctx, FluxStore *store, XentNodeId node, FluxNodeRec *nd) {

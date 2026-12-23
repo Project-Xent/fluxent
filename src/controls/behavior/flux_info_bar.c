@@ -1,5 +1,6 @@
 #include "a11y/flux_uia_app.h"
 #include "a11y/flux_uia_ids.h"
+#include "bridge/flux_internal.h"
 #include "controls/flux_module.h"
 #include "render/flux_icon.h"
 #include "controls/factory/flux_factory.h"
@@ -47,17 +48,7 @@ static FluxInfoBarState *info_bar_data(FluxStore *store, XentNodeId id) {
 }
 
 static uint32_t ib_route(FluxStore *store, XentNodeId node, XtkEventId id, XtkEventCause cause) {
-	XtkHost *host = flux_store_host(store);
-	if (!host) return 0u;
-	XtkEvent event = {
-	  .id             = id,
-	  .target         = ( XtkCtrl ) node,
-	  .source         = ( XtkCtrl ) node,
-	  .current_target = ( XtkCtrl ) node,
-	  .phase          = XTK_EVENT_PHASE_TARGET,
-	  .cause          = cause,
-	};
-	return flux_host_route(host, &event);
+	return flux_input_routeevent(flux_store_host(store), node, id, (XtkEventPayload) {0}, cause);
 }
 
 static float ib_pad_left(FluxInfoBarState const *d) { return d->icon_visible ? IB_PAD_LEFT_TOTAL : 16.0f; }

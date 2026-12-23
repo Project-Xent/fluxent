@@ -1,3 +1,4 @@
+#include "bridge/flux_internal.h"
 #include "controls/flux_control_uia.h"
 #include "a11y/flux_uia_ids.h"
 #include "controls/flux_module.h"
@@ -66,18 +67,10 @@ static void sb_select(FluxSelectorBarState *b, int idx, bool notify) {
 	}
 	if (!notify || idx < 0) return;
 	if (b->on_select) b->on_select(b->on_select_ctx, idx);
-	XtkHost *host = flux_store_host(b->store);
-	if (!host) return;
-	XtkEvent event = {
-	  .id             = XTK_EVENT_SELECT,
-	  .target         = ( XtkCtrl ) b->root,
-	  .source         = ( XtkCtrl ) b->root,
-	  .current_target = ( XtkCtrl ) b->root,
-	  .phase          = XTK_EVENT_PHASE_TARGET,
-	  .cause          = XTK_EVENT_CAUSE_USER,
-	  .payload        = {.kind = XTK_EVENT_PAYLOAD_I32, .u.i32 = idx},
-	};
-	flux_host_route(host, &event);
+	flux_input_routeevent(
+	  flux_store_host(b->store), b->root, XTK_EVENT_SELECT,
+	  (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_I32, .u.i32 = idx}, XTK_EVENT_CAUSE_USER
+	);
 }
 
 static void sb_item_click(void *ctx) {

@@ -1,3 +1,4 @@
+#include "bridge/flux_internal.h"
 #include "controls/flux_module.h"
 #include "a11y/flux_uia_ids.h"
 #include "controls/factory/flux_factory.h"
@@ -135,18 +136,7 @@ static void dialog_anim_start(FluxDialogRuntime *rt) {
 }
 
 static uint32_t dialog_route(FluxDialogRuntime *rt, XtkEventId id, XtkEventPayload payload, XtkEventCause cause) {
-	XtkHost *host = flux_store_host(rt->store);
-	if (!host) return 0u;
-	XtkEvent event = {
-	  .id             = id,
-	  .target         = ( XtkCtrl ) rt->root,
-	  .source         = ( XtkCtrl ) rt->root,
-	  .current_target = ( XtkCtrl ) rt->root,
-	  .phase          = XTK_EVENT_PHASE_TARGET,
-	  .cause          = cause,
-	  .payload        = payload,
-	};
-	return flux_host_route(host, &event);
+	return flux_input_routeevent(flux_store_host(rt->store), rt->root, id, payload, cause);
 }
 
 static void dialog_close(FluxDialogRuntime *rt, FluxDialogResult result, XtkEventCause cause) {

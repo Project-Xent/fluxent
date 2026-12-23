@@ -1,3 +1,4 @@
+#include "bridge/flux_internal.h"
 #include "controls/factory/flux_factory.h"
 #include "store/flux_node_rec.h"
 #include "controls/factory/flux_init_basic.h"
@@ -28,21 +29,12 @@ static void rb_select(FluxRadioButtonsState *g, int idx, bool notify) {
 	rb_apply_checks(g, idx);
 	g->selected = idx;
 	if (!notify || idx < 0) return;
-	void     (*on_select)(void *, int) = g->on_select;
-	void    *on_select_ctx             = g->on_select_ctx;
-	XtkHost *host                      = flux_store_host(g->store);
-	if (host) {
-		XtkEvent event = {
-		  .id             = XTK_EVENT_SELECT,
-		  .target         = ( XtkCtrl ) g->root,
-		  .source         = ( XtkCtrl ) g->root,
-		  .current_target = ( XtkCtrl ) g->root,
-		  .phase          = XTK_EVENT_PHASE_TARGET,
-		  .cause          = XTK_EVENT_CAUSE_USER,
-		  .payload        = {.kind = XTK_EVENT_PAYLOAD_I32, .u.i32 = idx},
-		};
-		flux_host_route(host, &event);
-	}
+	void  (*on_select)(void *, int) = g->on_select;
+	void *on_select_ctx             = g->on_select_ctx;
+	flux_input_routeevent(
+	  flux_store_host(g->store), g->root, XTK_EVENT_SELECT,
+	  (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_I32, .u.i32 = idx}, XTK_EVENT_CAUSE_USER
+	);
 	if (on_select) on_select(on_select_ctx, idx);
 }
 

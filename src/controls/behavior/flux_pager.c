@@ -1,3 +1,4 @@
+#include "bridge/flux_internal.h"
 #include "controls/factory/flux_factory.h"
 #include "a11y/flux_uia_ids.h"
 #include "controls/behavior/flux_uia_part.h"
@@ -86,19 +87,10 @@ static void pager_select(FluxPagerState *d, int index) {
 	pager_apply_size(d);
 	pager_parts_sync(d);
 	pager_box_select(d);
-	XtkHost *host = flux_store_host(d->store);
-	if (host) {
-		XtkEvent event = {
-		  .id             = XTK_EVENT_SELECT,
-		  .target         = ( XtkCtrl ) d->node,
-		  .source         = ( XtkCtrl ) d->node,
-		  .current_target = ( XtkCtrl ) d->node,
-		  .phase          = XTK_EVENT_PHASE_TARGET,
-		  .cause          = XTK_EVENT_CAUSE_USER,
-		  .payload        = {.kind = XTK_EVENT_PAYLOAD_I32, .u.i32 = index},
-		};
-		flux_host_route(host, &event);
-	}
+	flux_input_routeevent(
+	  flux_store_host(d->store), d->node, XTK_EVENT_SELECT,
+	  (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_I32, .u.i32 = index}, XTK_EVENT_CAUSE_USER
+	);
 	if (d->on_select) d->on_select(d->on_select_ctx, index);
 }
 
@@ -144,11 +136,6 @@ static void pager_pointer_down(void *ctx, float x, float y, int clicks) {
 	d->pressed_elem   = pager_hit(d, x, y);
 }
 
-static void pager_pointer_focus(FluxPagerState *d, XentNodeId part) {
-	FluxInput *input = flux_store_input(d->store);
-	if (input && part != XENT_NODE_INVALID && xent_focusable(d->ctx, part)) flux_input_setfocus(input, part, true);
-}
-
 static bool pager_chrome_hit(void *ctx, float x, float y) {
 	FluxPagerState *d = ( FluxPagerState * ) ctx;
 	XentRect        r = {0}, p = {0};
@@ -174,7 +161,8 @@ static void pager_click(void *ctx) {
 	XentNodeId part = pager_elem_part(d, &elems [hit], slot);
 	if (part != XENT_NODE_INVALID) {
 		flux_uia_note(d->store, part, -1, FLUX_UIA_EVT_INVOKED);
-		pager_pointer_focus(d, part);
+		FluxInput *input = flux_store_input(d->store);
+		if (input && part != XENT_NODE_INVALID && xent_focusable(d->ctx, part)) flux_input_setfocus(input, part, true);
 	}
 	pager_activate(d, &elems [hit]);
 }
@@ -377,11 +365,7 @@ static void pager_parts_sync(FluxPagerState *d) {
 		if (elems [i].kind == FLUX_PAGER_EL_BOX) xent_setpos(d->ctx, d->box, (XentPoint) {elems [i].x, 0.0f});
 }
 
-static char const *pager_prefix(FluxPagerState const *d) { return d->prefix && d->prefix [0] ? d->prefix : "Page"; }
-
-static char const *pager_suffix(FluxPagerState const *d) { return d->suffix && d->suffix [0] ? d->suffix : "of"; }
-
-static void        pager_box_select(FluxPagerState *d) {
+static void pager_box_select(FluxPagerState *d) {
 	int entries = d->count < 0 ? FLUX_PAGER_INFINITE_ENTRIES : d->count;
 	if (d->combo && d->selected < entries) flux_prop_comboselected(d->store, d->combo, d->selected);
 	if (d->number) flux_prop_numberboxvalue(d->store, d->number, ( double ) d->selected + 1.0);
@@ -414,8 +398,8 @@ static void pager_box_sync(FluxPagerState *d) {
 	xent_setcollapsed(d->ctx, d->suffix_label, d->count < 0);
 	xent_setcollapsed(d->ctx, d->total_label, d->count < 0);
 	snprintf(total, sizeof(total), "%d", d->count);
-	flux_prop_textcontent(d->store, d->prefix_label, pager_prefix(d));
-	flux_prop_textcontent(d->store, d->suffix_label, pager_suffix(d));
+	flux_prop_textcontent(d->store, d->prefix_label, d->prefix && d->prefix [0] ? d->prefix : "Page");
+	flux_prop_textcontent(d->store, d->suffix_label, d->suffix && d->suffix [0] ? d->suffix : "of");
 	flux_prop_textcontent(d->store, d->total_label, total);
 	if (combo) pager_combo_fill(d);
 	else flux_prop_comboitems(d->store, d->combo, NULL, 0);

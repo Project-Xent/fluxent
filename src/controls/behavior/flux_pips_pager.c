@@ -1,3 +1,4 @@
+#include "bridge/flux_internal.h"
 #include "controls/behavior/flux_flip_internal.h"
 #include "a11y/flux_uia_ids.h"
 #include "controls/behavior/flux_uia_part.h"
@@ -132,19 +133,10 @@ static void pips_select(FluxPipsPagerState *pd, int index) {
 	pips_grow(pd);
 	pips_center_window(pd);
 	pips_sync_focused(pd);
-	XtkHost *host = flux_store_host(pd->store);
-	if (host) {
-		XtkEvent event = {
-		  .id             = XTK_EVENT_SELECT,
-		  .target         = ( XtkCtrl ) pd->node,
-		  .source         = ( XtkCtrl ) pd->node,
-		  .current_target = ( XtkCtrl ) pd->node,
-		  .phase          = XTK_EVENT_PHASE_TARGET,
-		  .cause          = XTK_EVENT_CAUSE_USER,
-		  .payload        = {.kind = XTK_EVENT_PAYLOAD_I32, .u.i32 = index},
-		};
-		flux_host_route(host, &event);
-	}
+	flux_input_routeevent(
+	  flux_store_host(pd->store), pd->node, XTK_EVENT_SELECT,
+	  (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_I32, .u.i32 = index}, XTK_EVENT_CAUSE_USER
+	);
 	if (pd->on_select) pd->on_select(pd->on_select_ctx, index);
 }
 

@@ -295,13 +295,6 @@ static XtkBatchError pf_create(PreflightCtx *ctx, XtkBatchCreate const *op) {
 	return XTK_BATCH_OK;
 }
 
-static XtkBatchError pf_standard_patch(XtkCtrlId type, XtkPropPatch const *patch) {
-	if (!xtk_catalog_ctrlprop(type, patch->id)) return XTK_BATCH_ERR_INVALID_PROPERTY;
-	if (!xtk_catalog_standard(type)) return XTK_BATCH_OK;
-	if (!standard_property_ok(type, patch)) return XTK_BATCH_ERR_INVALID_PROPERTY;
-	return flux_host_canproject(type, patch) ? XTK_BATCH_OK : XTK_BATCH_ERR_BACKEND;
-}
-
 static XtkBatchError pf_set_prop(PreflightCtx *ctx, XtkBatchSetProp const *op) {
 	XtkBatchError err = pf_ref(ctx, op->target, false);
 	if (err != XTK_BATCH_OK) return err;
@@ -313,7 +306,10 @@ static XtkBatchError pf_set_prop(PreflightCtx *ctx, XtkBatchSetProp const *op) {
 		if (!ctype) return XTK_BATCH_ERR_VALIDATION;
 		return pf_component_patch(ctype, &op->patch);
 	}
-	return pf_standard_patch(type, &op->patch);
+	if (!xtk_catalog_ctrlprop(type, op->patch.id)) return XTK_BATCH_ERR_INVALID_PROPERTY;
+	if (!xtk_catalog_standard(type)) return XTK_BATCH_OK;
+	if (!standard_property_ok(type, &op->patch)) return XTK_BATCH_ERR_INVALID_PROPERTY;
+	return flux_host_canproject(type, &op->patch) ? XTK_BATCH_OK : XTK_BATCH_ERR_BACKEND;
 }
 
 static XtkBatchError pf_destroy(PreflightCtx *ctx, XtkNodeRef target) {
@@ -336,12 +332,6 @@ static XtkBatchError pf_subscribe(PreflightCtx *ctx, XtkBatchSubscribe const *op
 	return XTK_BATCH_OK;
 }
 
-static XtkBatchError pf_unsubscribe(PreflightCtx *ctx, XtkSubId id) {
-	for (uint32_t i = 0; i < ctx->R->sub_count; i++)
-		if (ctx->R->subs [i].live && ctx->R->subs [i].id == id) return XTK_BATCH_OK;
-	return XTK_BATCH_ERR_INVALID_HANDLE;
-}
-
 static XtkBatchError pf_op(PreflightCtx *ctx, XtkBatchOp const *op) {
 	if (op->kind == XTK_BATCH_OP_CREATE) return pf_create(ctx, &op->u.create);
 	if (op->kind == XTK_BATCH_OP_DESTROY) return pf_destroy(ctx, op->u.destroy.target);
@@ -352,7 +342,11 @@ static XtkBatchError pf_op(PreflightCtx *ctx, XtkBatchOp const *op) {
 	if (op->kind == XTK_BATCH_OP_REPARENT)
 		return pf_refs(ctx, op->u.reparent.new_parent, op->u.reparent.child, op->u.reparent.before);
 	if (op->kind == XTK_BATCH_OP_SUBSCRIBE) return pf_subscribe(ctx, &op->u.subscribe);
-	if (op->kind == XTK_BATCH_OP_UNSUBSCRIBE) return pf_unsubscribe(ctx, op->u.unsubscribe.id);
+	if (op->kind == XTK_BATCH_OP_UNSUBSCRIBE) {
+		for (uint32_t i = 0; i < ctx->R->sub_count; i++)
+			if (ctx->R->subs [i].live && ctx->R->subs [i].id == op->u.unsubscribe.id) return XTK_BATCH_OK;
+		return XTK_BATCH_ERR_INVALID_HANDLE;
+	}
 	return XTK_BATCH_ERR_VALIDATION;
 }
 
@@ -742,15 +736,6 @@ static void sync_touched_owners(Prepare *P) {
 	}
 }
 
-static void count_result_slots(XtkBatch const *batch, uint32_t *creates, uint32_t *subs) {
-	*creates = 0u;
-	*subs    = 0u;
-	for (uint32_t i = 0; i < batch->count; i++) {
-		*creates += batch->ops [i].kind == XTK_BATCH_OP_CREATE;
-		*subs    += batch->ops [i].kind == XTK_BATCH_OP_SUBSCRIBE;
-	}
-}
-
 static XtkCtrl mapped_created_control(Prepare const *P, XtkBatchCreate const *create) {
 	XtkCtrl mapped = P->locals [create->local];
 	return pending_destroy_subtree(P, mapped) ? XTK_CTRL_INVALID : mapped;
@@ -773,7 +758,10 @@ static void fill_mappings(Prepare const *P, XtkBatchResult *result) {
 
 static XtkBatchResult *fill_result(Prepare *P) {
 	uint32_t creates = 0u, subs = 0u;
-	count_result_slots(P->batch, &creates, &subs);
+	for (uint32_t i = 0; i < P->batch->count; i++) {
+		creates += P->batch->ops [i].kind == XTK_BATCH_OP_CREATE;
+		subs    += P->batch->ops [i].kind == XTK_BATCH_OP_SUBSCRIBE;
+	}
 	XtkBatchResult *result = xtk_batchresult_create(creates, subs);
 	if (!result) return NULL;
 	fill_mappings(P, result);
@@ -783,15 +771,6 @@ static XtkBatchResult *fill_result(Prepare *P) {
 static void project_patch(Prepare *P, XtkCtrl control, XtkPropPatch const *patch) {
 	if (!flux_host_nodelive(P->R, control) || pending_destroy_subtree(P, control)) return;
 	( void ) flux_host_applynative(P->R, control, patch);
-}
-
-static void project_create_props(Prepare *P, XtkBatchCreate const *create) {
-	XtkCtrl control = P->locals [create->local];
-	for (uint32_t i = 0; i < create->prop_count; i++) {
-		XtkPropPatch const *patch = &create->props [i];
-		if (flux_module_consumes(( FluxControlType ) create->type, patch->id)) continue;
-		project_patch(P, control, patch);
-	}
 }
 
 static void project_set_prop(Prepare *P, XtkBatchSetProp const *set) {
@@ -805,7 +784,14 @@ static void project_set_prop(Prepare *P, XtkBatchSetProp const *set) {
 static void project_native_props(Prepare *P) {
 	for (uint32_t i = 0; i < P->batch->count; i++) {
 		XtkBatchOp const *op = &P->batch->ops [i];
-		if (op->kind == XTK_BATCH_OP_CREATE) project_create_props(P, &op->u.create);
+		if (op->kind == XTK_BATCH_OP_CREATE) {
+			XtkCtrl control = P->locals [op->u.create.local];
+			for (uint32_t k = 0; k < op->u.create.prop_count; k++) {
+				XtkPropPatch const *patch = &op->u.create.props [k];
+				if (flux_module_consumes(( FluxControlType ) op->u.create.type, patch->id)) continue;
+				project_patch(P, control, patch);
+			}
+		}
 		if (op->kind == XTK_BATCH_OP_SET_PROP) project_set_prop(P, &op->u.set_prop);
 	}
 }

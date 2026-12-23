@@ -76,10 +76,6 @@ static bool sub_matches(SubEntry const *s, XtkEvent const *event) {
 	return (s->phases & phase_mask_bit(event->phase)) != 0u;
 }
 
-static uint32_t invoke_sub(SubEntry const *s, XtkEvent const *event) {
-	return s->fn ? s->fn(s->userdata, event) : XTK_EVENT_CONTINUE;
-}
-
 uint32_t flux_host_dispatchat(FluxHostState *R, XtkEvent *event) {
 	uint32_t flags = XTK_EVENT_CONTINUE;
 	if (R->comp) {
@@ -88,7 +84,7 @@ uint32_t flux_host_dispatchat(FluxHostState *R, XtkEvent *event) {
 	}
 	for (uint32_t i = 0; i < R->sub_count; i++) {
 		if (!sub_matches(&R->subs [i], event)) continue;
-		uint32_t d  = invoke_sub(&R->subs [i], event);
+		uint32_t d  = R->subs [i].fn ? R->subs [i].fn(R->subs [i].userdata, event) : XTK_EVENT_CONTINUE;
 		flags      |= d;
 		if (d & XTK_EVENT_STOP_IMMEDIATE) break;
 	}
@@ -135,12 +131,6 @@ static uint32_t route_bubble(FluxHostState *R, XtkEvent *event, XtkCtrl const *c
 	return flags;
 }
 
-static void route_begin(FluxHostState *R, XtkEvent *event, uint32_t depth) {
-	event->scene_revision = R->revision;
-	if (event->source == XTK_CTRL_INVALID) event->source = event->target;
-	flux_host_markuser(R, event);
-}
-
 static uint32_t route_target(FluxHostState *R, XtkEvent *event) {
 	event->phase          = XTK_EVENT_PHASE_TARGET;
 	event->current_target = event->target;
@@ -155,7 +145,9 @@ uint32_t flux_host_route(XtkHost *host, XtkEvent *event) {
 	XtkCtrl             chain [64];
 	uint32_t            depth = ancestor_chain(R, event->target, chain, 64u);
 	uint32_t            flags = XTK_EVENT_CONTINUE;
-	route_begin(R, event, depth);
+	event->scene_revision     = R->revision;
+	if (event->source == XTK_CTRL_INVALID) event->source = event->target;
+	flux_host_markuser(R, event);
 	if (routing == XTK_EVENT_ROUTE_CAPTURE_BUBBLE) {
 		flags |= route_capture(R, event, chain, depth);
 		if (flags & (XTK_EVENT_STOP_PROPAGATION | XTK_EVENT_STOP_IMMEDIATE)) return flags;

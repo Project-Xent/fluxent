@@ -172,10 +172,6 @@ bool flux_host_staleecho(FluxHostState const *R, XtkCtrl control, XtkPropPatch c
 	return e && e->user_revision > patch->change.revision;
 }
 
-static PropEntry *prop_entry(FluxHostState *R, XtkCtrl control, XtkPropertyId id) {
-	return flux_host_propput(R, control, id);
-}
-
 static bool target_subscribed(FluxHostState const *R, XtkEvent const *event) {
 	for (uint32_t i = 0; i < R->sub_count; i++) {
 		SubEntry const *s = &R->subs [i];
@@ -191,7 +187,7 @@ void flux_host_markuser(FluxHostState *R, XtkEvent *event) {
 	XtkPropertyId ids [XTK_MIRROR_MAX];
 	uint32_t      n = xtk_catalog_mirrors(flux_host_typesget(R, flux_host_asnode(event->target)), event->id, ids);
 	for (uint32_t i = 0; i < n; i++) {
-		PropEntry *e = prop_entry(R, event->target, ids [i]);
+		PropEntry *e = flux_host_propput(R, event->target, ids [i]);
 		if (e) e->user_revision = event->change.revision;
 	}
 }

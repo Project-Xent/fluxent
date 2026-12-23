@@ -57,14 +57,6 @@ static uint32_t ns_hash(XentNodeId id, uint32_t cap) {
 	return ( uint32_t ) h & (cap - 1);
 }
 
-static bool ns_needs_grow(FluxStore const *store) {
-	return (store->count + store->tombstones) * 4 >= store->capacity * 3;
-}
-
-static bool ns_needs_rehash(FluxStore const *store) {
-	return store->tombstones > store->count && store->tombstones > 16;
-}
-
 static void ns_probe_next(uint32_t *idx, uint32_t *step, uint32_t cap) {
 	(*step)++;
 	*idx = (*idx + *step) & (cap - 1);
@@ -94,11 +86,9 @@ static bool ns_rehash(FluxStore *store, uint32_t new_cap) {
 	return true;
 }
 
-static bool ns_grow(FluxStore *store) { return ns_rehash(store, store->capacity * 2); }
-
 static bool ns_prepare_insert(FluxStore *store) {
-	if (ns_needs_grow(store)) return ns_grow(store);
-	if (ns_needs_rehash(store)) return ns_rehash(store, store->capacity);
+	if ((store->count + store->tombstones) * 4 >= store->capacity * 3) return ns_rehash(store, store->capacity * 2);
+	if (store->tombstones > store->count && store->tombstones > 16) return ns_rehash(store, store->capacity);
 	return true;
 }
 
@@ -139,11 +129,6 @@ static void node_data_destroy_component(FluxNodeRec *d) {
 	d->component_data         = NULL;
 	d->destroy_component_data = NULL;
 	d->component_type         = FLUX_CONTROL_CONTAINER;
-}
-
-static void node_rec_free(FluxNodeRec *rec) {
-	node_data_destroy_component(rec);
-	free(rec);
 }
 
 static FluxNodeSlot *ns_find(FluxStore *store, XentNodeId id) {
@@ -285,7 +270,8 @@ void flux_store_del(FluxStore *store, XentNodeId id) {
 	flux_node_lift(store, id, false);
 	( void ) id_list_set(&store->frame_nodes, &store->nframe, &store->frame_cap, id, false);
 	( void ) id_list_set(&store->field_nodes, &store->nfield, &store->field_cap, id, false);
-	node_rec_free(s->rec);
+	node_data_destroy_component(s->rec);
+	free(s->rec);
 	/* Component destructors can insert or remove other nodes, which may rehash the table. */
 	s  = ns_find(store, id);
 	*s = (FluxNodeSlot) {.tag = FLUX_NS_DELETED};
@@ -361,18 +347,15 @@ static void              ns_on_node_lifecycle(XentCtx *ctx, XentNodeEvent const 
 	}
 }
 
-static void node_store_unbind_context(FluxStore *store) {
-	if (!store->ctx) return;
-	if (store->observer != XENT_NODE_OBSERVER_INVALID) xent_node_delobs(store->ctx, store->observer);
-	store->ctx      = NULL;
-	store->observer = XENT_NODE_OBSERVER_INVALID;
-}
-
 bool flux_store_bind(FluxStore *store, XentCtx *ctx) {
 	if (!store) return false;
 	if (store->ctx == ctx) return !ctx || store->observer != XENT_NODE_OBSERVER_INVALID;
 
-	node_store_unbind_context(store);
+	if (store->ctx) {
+		if (store->observer != XENT_NODE_OBSERVER_INVALID) xent_node_delobs(store->ctx, store->observer);
+		store->ctx      = NULL;
+		store->observer = XENT_NODE_OBSERVER_INVALID;
+	}
 	if (!ctx) return true;
 
 	XentNodeObs observer = {.notify = ns_on_node_lifecycle, .userdata = store};

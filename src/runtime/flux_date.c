@@ -10,12 +10,10 @@
 #include <cwinrt/hstring.h>
 #include <cwinrt/Windows.Globalization.DateTimeFormatting.h>
 
-static int date_leap(int year) { return (year % 4 == 0 && year % 100 != 0) || year % 400 == 0; }
-
-int        flux_date_daysin(int year, int month) {
+int flux_date_daysin(int year, int month) {
 	static int const days [12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
 	if (month < 1 || month > 12) return 0;
-	return days [month - 1] + (month == 2 && date_leap(year) ? 1 : 0);
+	return days [month - 1] + (month == 2 && ((year % 4 == 0 && year % 100 != 0) || year % 400 == 0) ? 1 : 0);
 }
 
 bool flux_date_valid(int date) {

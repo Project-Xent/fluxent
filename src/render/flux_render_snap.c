@@ -756,18 +756,27 @@ void flux_snapshot_build(FluxRenderSnap *snap, XentCtx const *ctx, XentNodeId no
 	if (nd && nd->motion) flux_motion_patchsnap(nd, snap);
 }
 
-static uint64_t snap_fnv(uint64_t h, void const *data, size_t len) {
-	uint8_t const *p = ( uint8_t const * ) data;
-	for (size_t i = 0; i < len; i++) {
-		h ^= p [i];
-		h *= UINT64_C(0x100000001b3);
+static uint64_t snap_mix(uint64_t h, uint64_t word) {
+	h = (h ^ word) * UINT64_C(0x9e3779b97f4a7c15);
+	return h ^ (h >> 32);
+}
+
+static uint64_t snap_hash_bytes(uint64_t h, void const *data, size_t len) {
+	uint8_t const *p    = ( uint8_t const * ) data;
+	uint64_t       word = 0u;
+	for (; len >= sizeof(word); p += sizeof(word), len -= sizeof(word)) {
+		memcpy(&word, p, sizeof(word));
+		h = snap_mix(h, word);
 	}
-	return h;
+	if (!len) return h;
+	word = 0u;
+	memcpy(&word, p, len);
+	return snap_mix(h, word);
 }
 
 static uint64_t snap_hash_str(uint64_t h, char const *s) {
-	if (!s) return snap_fnv(h, "", 1u);
-	return snap_fnv(h, s, strlen(s) + 1u);
+	if (!s) return snap_hash_bytes(h, "", 1u);
+	return snap_hash_bytes(h, s, strlen(s) + 1u);
 }
 
 enum
@@ -837,7 +846,7 @@ static uint64_t snap_hash_strings_at(uint64_t h, FluxRenderSnap const *snap) {
 		h = snap_hash_str(h, s);
 		if (!(off1 & SNAP_IMAGE_STR)) continue;
 		uint64_t stamp = flux_image_stamp(s);
-		h              = snap_fnv(h, &stamp, sizeof(stamp));
+		h              = snap_hash_bytes(h, &stamp, sizeof(stamp));
 	}
 	return h;
 }
@@ -869,17 +878,17 @@ uint64_t flux_snap_hash(
 ) {
 	if (out_dynamic) *out_dynamic = snap_type_is_dynamic(snap);
 	uint64_t hash = UINT64_C(0xcbf29ce484222325);
-	hash          = snap_fnv(hash, snap, sizeof(*snap));
-	hash          = snap_fnv(hash, state, sizeof(*state));
-	hash          = snap_fnv(hash, &w, sizeof(w));
-	hash          = snap_fnv(hash, &h, sizeof(h));
+	hash          = snap_hash_bytes(hash, snap, sizeof(*snap));
+	hash          = snap_hash_bytes(hash, state, sizeof(*state));
+	hash          = snap_hash_bytes(hash, &w, sizeof(w));
+	hash          = snap_hash_bytes(hash, &h, sizeof(h));
 	if (rc) {
 		uint8_t dark     = rc->is_dark ? 1u : 0u;
 		uint8_t contrast = (rc->theme && rc->theme->contrast.active) ? 1u : 0u;
-		hash             = snap_fnv(hash, &dark, sizeof(dark));
-		hash             = snap_fnv(hash, &contrast, sizeof(contrast));
-		hash             = snap_fnv(hash, &rc->dpi.dpi_x, sizeof(rc->dpi.dpi_x));
-		hash             = snap_fnv(hash, &rc->theme, sizeof(rc->theme));
+		hash             = snap_hash_bytes(hash, &dark, sizeof(dark));
+		hash             = snap_hash_bytes(hash, &contrast, sizeof(contrast));
+		hash             = snap_hash_bytes(hash, &rc->dpi.dpi_x, sizeof(rc->dpi.dpi_x));
+		hash             = snap_hash_bytes(hash, &rc->theme, sizeof(rc->theme));
 	}
 	hash = snap_hash_str(hash, snap->locale);
 	hash = snap_hash_str(hash, snap->field.header);

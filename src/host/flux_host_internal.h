@@ -32,8 +32,14 @@ typedef struct SubEntry {
 	uint32_t   phases;
 	XtkEventFn fn;
 	void      *userdata;
+	uint32_t   next;
 	bool       live;
 } SubEntry;
+
+typedef struct SubList {
+	uint32_t first;
+	uint32_t last;
+} SubList;
 
 typedef struct FluxHostState {
 	XtkHost        host;
@@ -55,6 +61,10 @@ typedef struct FluxHostState {
 	SubEntry      *subs;
 	uint32_t       sub_count;
 	uint32_t       sub_cap;
+	uint32_t       sub_dead;
+	uint32_t       sub_pins;
+	SubList       *sub_lists;
+	uint32_t       sub_lists_cap;
 	uint64_t       next_sub;
 	XtkCompRt     *comp;
 	FluxControlEnv env;
@@ -126,6 +136,8 @@ typedef struct Prepare {
 	XentNodeId          *deferred_destroy;
 	uint32_t             destroy_count;
 	uint32_t             destroy_cap;
+	bool                *destroy_marks;
+	uint32_t             destroy_marks_cap;
 	XtkSubId            *sub_ids;
 	uint32_t             sub_id_count;
 	PendingInvalidation *invalidations;
@@ -159,8 +171,7 @@ PropEntry const *flux_host_propfindc(FluxHostState const *R, XtkCtrl control, Xt
 bool             flux_host_staleecho(FluxHostState const *R, XtkCtrl control, XtkPropPatch const *patch);
 void             flux_host_markuser(FluxHostState *R, XtkEvent *event);
 PropEntry       *flux_host_propput(FluxHostState *R, XtkCtrl control, XtkPropertyId id);
-void             flux_host_clearprops(FluxHostState *R, XtkCtrl control);
-void             flux_host_clearpropsmask(FluxHostState *R, uint8_t const *bits, uint32_t nbits);
+void             flux_host_sweepprops(FluxHostState *R);
 XtkBatchError    flux_host_applyprop(Prepare *P, XtkCtrl control, XtkPropPatch const *patch);
 void             flux_host_rollbackprop(FluxHostState *R, UndoProp *prop);
 bool             flux_host_valueview(XtkValue const *v, XtkValueView *out);
@@ -168,11 +179,14 @@ bool             flux_host_canproject(XtkCtrlId type, XtkPropPatch const *patch)
 bool             flux_host_applynative(FluxHostState *R, XtkCtrl control, XtkPropPatch const *patch);
 
 void             flux_host_clearsubs(FluxHostState *R, XtkCtrl control);
+SubEntry        *flux_host_subfind(FluxHostState *R, XtkSubId id);
+void             flux_host_compactsubs(FluxHostState *R);
 XtkBatchError    flux_host_applysubscribe(Prepare *P, XtkBatchSubscribe const *op);
 XtkBatchError    flux_host_applyunsubscribe(Prepare *P, XtkSubId id);
 void             flux_host_rollbacksub(FluxHostState *R, UndoSub const *sub);
 uint32_t         flux_host_dispatchat(FluxHostState *R, XtkEvent *event);
 
+bool             flux_host_indexensure(void **items, uint32_t *cap, size_t size, uint32_t index);
 bool             flux_host_typesset(FluxHostState *R, XentNodeId node, XtkCtrlId type);
 XtkCtrlId        flux_host_typesget(FluxHostState const *R, XentNodeId node);
 XentNodeId       flux_combo_focuseditor(FluxStore *store, XentNodeId id);
@@ -184,7 +198,7 @@ bool             flux_host_stagepropinvalidation(Prepare *P, XtkCtrl control, Xt
 bool             flux_host_stagelifecycle(Prepare *P, XtkCtrl control, bool create);
 bool             flux_host_prepareinvalidations(Prepare *P);
 void             flux_host_publishinvalidations(Prepare *P);
-void             flux_host_purgesidecar(FluxHostState *R, XentNodeId root);
+void             flux_host_purgesidecar(FluxHostState *R, XentNodeId node);
 
 bool             flux_host_undopush(Prepare *P, Undo u);
 bool             flux_host_deferdestroy(Prepare *P, XentNodeId node);

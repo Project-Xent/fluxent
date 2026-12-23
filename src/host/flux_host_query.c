@@ -3,24 +3,24 @@
 #include <fluxent/flux_app.h>
 #include "controls/factory/flux_init_items.h"
 
-static bool types_ensure(FluxHostState *R, uint32_t index) {
-	if (index < R->types_cap) return true;
-	uint32_t cap = R->types_cap ? R->types_cap * 2u : 64u;
-	while (cap <= index) {
-		if (cap > UINT32_MAX / 2u) return false;
-		cap *= 2u;
+bool flux_host_indexensure(void **items, uint32_t *cap, size_t size, uint32_t index) {
+	if (index < *cap) return true;
+	uint32_t next = *cap ? *cap * 2u : 64u;
+	while (next <= index) {
+		if (next > UINT32_MAX / 2u) return false;
+		next *= 2u;
 	}
-	XtkCtrlId *n = ( XtkCtrlId * ) xtk_alloc_resize(R->types, sizeof(*n) * cap);
-	if (!n) return false;
-	memset(n + R->types_cap, 0, sizeof(*n) * (cap - R->types_cap));
-	R->types     = n;
-	R->types_cap = cap;
+	uint8_t *grown = ( uint8_t * ) xtk_alloc_resize(*items, size * next);
+	if (!grown) return false;
+	memset(grown + size * *cap, 0, size * (next - *cap));
+	*items = grown;
+	*cap   = next;
 	return true;
 }
 
 bool flux_host_typesset(FluxHostState *R, XentNodeId node, XtkCtrlId type) {
 	uint32_t index = xent_node_index(node);
-	if (!types_ensure(R, index)) return false;
+	if (!flux_host_indexensure(( void ** ) &R->types, &R->types_cap, sizeof(*R->types), index)) return false;
 	R->types [index] = type;
 	return true;
 }
@@ -32,18 +32,7 @@ XtkCtrlId flux_host_typesget(FluxHostState const *R, XentNodeId node) {
 }
 
 static bool invalidate_ensure(FluxHostState *R, uint32_t index) {
-	if (index < R->invalidate_cap) return true;
-	uint32_t cap = R->invalidate_cap ? R->invalidate_cap * 2u : 64u;
-	while (cap <= index) {
-		if (cap > UINT32_MAX / 2u) return false;
-		cap *= 2u;
-	}
-	uint32_t *n = ( uint32_t * ) xtk_alloc_resize(R->invalidate, sizeof(*n) * cap);
-	if (!n) return false;
-	memset(n + R->invalidate_cap, 0, sizeof(*n) * (cap - R->invalidate_cap));
-	R->invalidate     = n;
-	R->invalidate_cap = cap;
-	return true;
+	return flux_host_indexensure(( void ** ) &R->invalidate, &R->invalidate_cap, sizeof(*R->invalidate), index);
 }
 
 bool flux_host_noteinvalidate(FluxHostState *R, XtkCtrl control, uint32_t mask) {
@@ -60,7 +49,7 @@ bool flux_host_noteinvalidate(FluxHostState *R, XtkCtrl control, uint32_t mask) 
 }
 
 static PendingInvalidation *staged_invalidation(Prepare *P, XtkCtrl control) {
-	for (uint32_t i = 0; i < P->invalidation_count; i++)
+	for (uint32_t i = P->invalidation_count; i-- > 0u;)
 		if (P->invalidations [i].control == control) return P->invalidations + i;
 	return NULL;
 }
@@ -129,64 +118,16 @@ void flux_host_publishinvalidations(Prepare *P) {
 	}
 }
 
-typedef struct PurgeSet {
-	XtkCtrl *controls;
-	uint32_t count;
-	uint32_t cap;
-	uint32_t max_index;
-} PurgeSet;
-
-static void purge_remember(FluxHostState *R, PurgeSet *set, XtkCtrl control) {
-	if (set->count == set->cap) {
-		uint32_t next = set->cap ? set->cap * 2u : 64u;
-		XtkCtrl *grow = ( XtkCtrl * ) realloc(set->controls, ( size_t ) next * sizeof(XtkCtrl));
-		if (!grow) {
-			flux_host_clearprops(R, control);
-			return;
-		}
-		set->controls = grow;
-		set->cap      = next;
-	}
-	set->controls [set->count++] = control;
-	uint32_t index               = xent_node_index(flux_host_asnode(control));
-	if (index > set->max_index) set->max_index = index;
-}
-
-static void purge_sidecar_node(FluxHostState *R, PurgeSet *set, XtkCtrl control) {
-	if (R->comp) xtk_comp_dropinst(R->comp, control);
-	flux_host_clearsubs(R, control);
-	uint32_t index = xent_node_index(flux_host_asnode(control));
-	if (index < R->invalidate_cap) R->invalidate [index] = 0u;
-	purge_remember(R, set, control);
-}
-
-static void purge_subtree_walk(FluxHostState *R, PurgeSet *set, XentNodeId node) {
+void flux_host_purgesidecar(FluxHostState *R, XentNodeId node) {
 	for (XentNodeId child = xent_node_first(R->ctx, node); child != XENT_NODE_INVALID;
 	  child               = xent_node_next(R->ctx, child))
-		purge_subtree_walk(R, set, child);
-	purge_sidecar_node(R, set, flux_host_ascontrol(node));
-}
-
-static void purge_props(FluxHostState *R, PurgeSet const *set) {
-	uint32_t nbits = set->max_index + 1u;
-	uint8_t *bits  = ( uint8_t * ) calloc((( size_t ) nbits + 7u) / 8u, 1u);
-	if (!bits) {
-		for (uint32_t i = 0; i < set->count; i++) flux_host_clearprops(R, set->controls [i]);
-		return;
-	}
-	for (uint32_t i = 0; i < set->count; i++) {
-		uint32_t index     = xent_node_index(flux_host_asnode(set->controls [i]));
-		bits [index >> 3] |= ( uint8_t ) (1u << (index & 7u));
-	}
-	flux_host_clearpropsmask(R, bits, nbits);
-	free(bits);
-}
-
-void flux_host_purgesidecar(FluxHostState *R, XentNodeId root) {
-	PurgeSet set = {0};
-	purge_subtree_walk(R, &set, root);
-	if (set.count) purge_props(R, &set);
-	free(set.controls);
+		flux_host_purgesidecar(R, child);
+	XtkCtrl  control = flux_host_ascontrol(node);
+	uint32_t index   = xent_node_index(node);
+	if (R->comp) xtk_comp_dropinst(R->comp, control);
+	flux_host_clearsubs(R, control);
+	if (index < R->invalidate_cap) R->invalidate [index] = 0u;
+	if (index < R->types_cap) R->types [index] = XTK_CTRL_ID_INVALID;
 }
 
 bool flux_host_live(XtkHost const *host, XtkCtrl control) {
@@ -357,6 +298,7 @@ void flux_host_destroy(XtkHost *host) {
 		if (R->props [i].live) flux_host_valueclear(&R->props [i].value);
 	xtk_alloc_free(R->props);
 	xtk_alloc_free(R->subs);
+	xtk_alloc_free(R->sub_lists);
 	xtk_alloc_free(R->types);
 	xtk_alloc_free(R->invalidate);
 	xtk_comp_destroy(R->comp);

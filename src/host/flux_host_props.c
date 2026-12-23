@@ -138,18 +138,11 @@ PropEntry *flux_host_propput(FluxHostState *R, XtkCtrl control, XtkPropertyId id
 	return NULL;
 }
 
-void flux_host_clearprops(FluxHostState *R, XtkCtrl control) {
+void flux_host_sweepprops(FluxHostState *R) {
 	for (uint32_t i = 0; i < R->prop_cap; i++) {
-		if (R->props [i].slot_state != PROP_LIVE || R->props [i].control != control) continue;
-		prop_erase(R, &R->props [i]);
-	}
-}
-
-void flux_host_clearpropsmask(FluxHostState *R, uint8_t const *bits, uint32_t nbits) {
-	for (uint32_t i = 0; i < R->prop_cap; i++) {
-		if (R->props [i].slot_state != PROP_LIVE) continue;
-		uint32_t index = xent_node_index(flux_host_asnode(R->props [i].control));
-		if (index < nbits && (bits [index >> 3] & (1u << (index & 7u)))) prop_erase(R, &R->props [i]);
+		PropEntry *e = &R->props [i];
+		if (e->slot_state != PROP_LIVE) continue;
+		if (flux_host_typesget(R, flux_host_asnode(e->control)) == XTK_CTRL_ID_INVALID) prop_erase(R, e);
 	}
 }
 
@@ -173,8 +166,10 @@ bool flux_host_staleecho(FluxHostState const *R, XtkCtrl control, XtkPropPatch c
 }
 
 static bool target_subscribed(FluxHostState const *R, XtkEvent const *event) {
-	for (uint32_t i = 0; i < R->sub_count; i++) {
-		SubEntry const *s = &R->subs [i];
+	uint32_t index = xent_node_index(flux_host_asnode(event->target));
+	if (index >= R->sub_lists_cap) return false;
+	for (uint32_t at = R->sub_lists [index].first; at; at = R->subs [at - 1u].next) {
+		SubEntry const *s = &R->subs [at - 1u];
 		if (s->live && s->target == event->target && s->event == event->id) return true;
 	}
 	return false;

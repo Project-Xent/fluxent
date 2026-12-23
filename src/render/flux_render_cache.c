@@ -9,16 +9,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define FLUX_RC_EMPTY            0
-#define FLUX_RC_OCCUPIED         1
-#define FLUX_RC_DELETED          2
-
 #define FLUX_RC_EVICT_AGE_FRAMES 120
 
 typedef struct FluxCacheSlot {
-	uint8_t        tag;
-	uint64_t       key;
-	FluxCacheEntry entry;
+	uint64_t        key;
+	FluxCacheEntry *entry;
 } FluxCacheSlot;
 
 struct FluxRenderCache {
@@ -30,7 +25,11 @@ struct FluxRenderCache {
 	uint64_t       frame;
 };
 
-static uint32_t rc_hash(uint64_t key, uint32_t cap) {
+static FluxCacheEntry rc_tombstone;
+
+static bool           rc_occupied(FluxCacheSlot const *s) { return s->entry && s->entry != &rc_tombstone; }
+
+static uint32_t       rc_hash(uint64_t key, uint32_t cap) {
 	uint64_t h  = key;
 	h          ^= h >> 33;
 	h          *= 0xff51afd7ed558ccdull;
@@ -40,74 +39,53 @@ static uint32_t rc_hash(uint64_t key, uint32_t cap) {
 	return ( uint32_t ) (h & ( uint64_t ) (cap - 1));
 }
 
-static void release_entry_resources(FluxCacheEntry *e) {
-	if (e->bg_brush) {
-		ID2D1SolidColorBrush_Release(e->bg_brush);
-		e->bg_brush = NULL;
-	}
-	if (e->border_brush) {
-		ID2D1SolidColorBrush_Release(e->border_brush);
-		e->border_brush = NULL;
-	}
+static void rc_entry_free(FluxCacheEntry *e) {
+	if (e->bg_brush) ID2D1SolidColorBrush_Release(e->bg_brush);
+	if (e->border_brush) ID2D1SolidColorBrush_Release(e->border_brush);
+	free(e);
 }
 
-static void rc_insert_rehashed_slot(FluxCacheSlot *slots, uint32_t cap, FluxCacheSlot const *src) {
-	uint32_t idx = rc_hash(src->key, cap);
-	while (slots [idx].tag != FLUX_RC_EMPTY) idx = (idx + 1) & (cap - 1);
+static bool rc_rehash(FluxRenderCache *cache, uint32_t new_cap) {
+	FluxCacheSlot *slots = ( FluxCacheSlot * ) calloc(new_cap, sizeof(FluxCacheSlot));
+	if (!slots) return false;
 
-	slots [idx].tag   = FLUX_RC_OCCUPIED;
-	slots [idx].key   = src->key;
-	slots [idx].entry = src->entry;
-}
-
-static bool rc_grow(FluxRenderCache *cache) {
-	uint32_t new_cap = cache->capacity * 2;
-	if (new_cap < 64) new_cap = 64;
-
-	FluxCacheSlot *new_slots = ( FluxCacheSlot * ) calloc(new_cap, sizeof(FluxCacheSlot));
-	if (!new_slots) return false;
-
-	for (uint32_t i = 0; i < cache->capacity; i++)
-		if (cache->slots [i].tag == FLUX_RC_OCCUPIED) rc_insert_rehashed_slot(new_slots, new_cap, &cache->slots [i]);
+	for (uint32_t i = 0; i < cache->capacity; i++) {
+		if (!rc_occupied(&cache->slots [i])) continue;
+		uint32_t idx = rc_hash(cache->slots [i].key, new_cap);
+		while (slots [idx].entry) idx = (idx + 1) & (new_cap - 1);
+		slots [idx] = cache->slots [i];
+	}
 
 	free(cache->slots);
-	cache->slots      = new_slots;
+	cache->slots      = slots;
 	cache->capacity   = new_cap;
 	cache->tombstones = 0;
 	return true;
 }
 
-static FluxCacheSlot *rc_find(FluxRenderCache *cache, uint64_t key) {
+static FluxCacheSlot *rc_find(FluxRenderCache const *cache, uint64_t key) {
 	uint32_t idx = rc_hash(key, cache->capacity);
-	for (;;) {
+	while (cache->slots [idx].entry) {
 		FluxCacheSlot *s = &cache->slots [idx];
-		if (s->tag == FLUX_RC_EMPTY) return NULL;
-		if (s->tag == FLUX_RC_OCCUPIED && s->key == key) return s;
+		if (s->key == key && s->entry != &rc_tombstone) return s;
 		idx = (idx + 1) & (cache->capacity - 1);
 	}
+	return NULL;
 }
 
 FluxRenderCache *flux_rcache_create(uint32_t max_entries) {
 	FluxRenderCache *cache = ( FluxRenderCache * ) calloc(1, sizeof(*cache));
 	if (!cache) return NULL;
-
-	uint32_t cap = 64;
-	while (cap < max_entries * 2) cap *= 2;
-
-	cache->slots = ( FluxCacheSlot * ) calloc(cap, sizeof(FluxCacheSlot));
-	if (!cache->slots) {
-		free(cache);
-		return NULL;
-	}
-	cache->capacity    = cap;
 	cache->max_entries = max_entries > 0 ? max_entries : 256;
-	return cache;
+	if (rc_rehash(cache, 64)) return cache;
+	free(cache);
+	return NULL;
 }
 
 void flux_rcache_destroy(FluxRenderCache *cache) {
 	if (!cache) return;
 	for (uint32_t i = 0; i < cache->capacity; i++)
-		if (cache->slots [i].tag == FLUX_RC_OCCUPIED) release_entry_resources(&cache->slots [i].entry);
+		if (rc_occupied(&cache->slots [i])) rc_entry_free(cache->slots [i].entry);
 	free(cache->slots);
 	free(cache);
 }
@@ -117,92 +95,68 @@ void flux_rcache_begin(FluxRenderCache *cache) {
 }
 
 FluxCacheEntry *flux_rcache_get(FluxRenderCache *cache, uint64_t node_id) {
-	if (!cache) return NULL;
-	FluxCacheSlot *s = rc_find(cache, node_id);
+	FluxCacheSlot *s = cache ? rc_find(cache, node_id) : NULL;
 	if (!s) return NULL;
-	s->entry.last_frame = cache->frame;
-	return &s->entry;
+	s->entry->last_frame = cache->frame;
+	return s->entry;
 }
 
 static bool rc_prepare_insert(FluxRenderCache *cache) {
 	if (cache->count >= cache->max_entries) flux_rcache_evict(cache, FLUX_RC_EVICT_AGE_FRAMES);
 	if ((cache->count + cache->tombstones) * 4 < cache->capacity * 3) return true;
-	return rc_grow(cache);
-}
-
-static FluxCacheSlot *rc_find_insert_slot(FluxRenderCache *cache, uint64_t key) {
-	uint32_t idx = rc_hash(key, cache->capacity);
-	while (cache->slots [idx].tag == FLUX_RC_OCCUPIED) idx = (idx + 1) & (cache->capacity - 1);
-	return &cache->slots [idx];
-}
-
-static FluxCacheEntry *rc_insert_new_entry(FluxRenderCache *cache, uint64_t node_id) {
-	FluxCacheSlot *s             = rc_find_insert_slot(cache, node_id);
-	bool           was_tombstone = (s->tag == FLUX_RC_DELETED);
-	s->tag                       = FLUX_RC_OCCUPIED;
-	s->key                       = node_id;
-	memset(&s->entry, 0, sizeof(s->entry));
-	s->entry.node_id    = node_id;
-	s->entry.last_frame = cache->frame;
-	cache->count++;
-	if (was_tombstone) cache->tombstones--;
-	return &s->entry;
+	return rc_rehash(cache, cache->count * 2 < cache->capacity ? cache->capacity : cache->capacity * 2);
 }
 
 FluxCacheEntry *flux_rcache_ensure(FluxRenderCache *cache, uint64_t node_id) {
-	if (!cache) return NULL;
+	FluxCacheEntry *existing = flux_rcache_get(cache, node_id);
+	if (existing || !cache || !rc_prepare_insert(cache)) return existing;
 
-	FluxCacheSlot *existing = rc_find(cache, node_id);
-	if (existing) {
-		existing->entry.last_frame = cache->frame;
-		return &existing->entry;
-	}
+	FluxCacheEntry *entry = ( FluxCacheEntry * ) calloc(1, sizeof(*entry));
+	if (!entry) return NULL;
+	uint32_t idx = rc_hash(node_id, cache->capacity);
+	while (rc_occupied(&cache->slots [idx])) idx = (idx + 1) & (cache->capacity - 1);
+	if (cache->slots [idx].entry) cache->tombstones--;
+	cache->slots [idx] = (FluxCacheSlot) {.key = node_id, .entry = entry};
+	cache->count++;
+	entry->node_id    = node_id;
+	entry->last_frame = cache->frame;
+	return entry;
+}
 
-	if (!rc_prepare_insert(cache)) return NULL;
-	return rc_insert_new_entry(cache, node_id);
+static void rc_delete_slot(FluxRenderCache *cache, FluxCacheSlot *s) {
+	rc_entry_free(s->entry);
+	s->entry = &rc_tombstone;
+	cache->count--;
+	cache->tombstones++;
 }
 
 void flux_rcache_remove(FluxRenderCache *cache, uint64_t node_id) {
-	if (!cache) return;
-	FluxCacheSlot *s = rc_find(cache, node_id);
-	if (!s) return;
-	release_entry_resources(&s->entry);
-	s->tag = FLUX_RC_DELETED;
-	cache->count--;
-	cache->tombstones++;
+	FluxCacheSlot *s = cache ? rc_find(cache, node_id) : NULL;
+	if (s) rc_delete_slot(cache, s);
 }
 
-static void rc_delete_slot(FluxRenderCache *cache, uint32_t idx) {
-	release_entry_resources(&cache->slots [idx].entry);
-	cache->slots [idx].tag = FLUX_RC_DELETED;
-	cache->count--;
-	cache->tombstones++;
-}
-
-static uint32_t rc_oldest_slot(FluxRenderCache const *cache) {
-	uint64_t oldest_frame = cache->frame;
-	uint32_t oldest_idx   = cache->capacity;
-
+static FluxCacheSlot *rc_oldest_slot(FluxRenderCache const *cache) {
+	FluxCacheSlot *oldest = NULL;
+	uint64_t       frame  = cache->frame;
 	for (uint32_t i = 0; i < cache->capacity; i++) {
-		if (cache->slots [i].tag != FLUX_RC_OCCUPIED) continue;
-		if (cache->slots [i].entry.last_frame >= oldest_frame) continue;
-		oldest_frame = cache->slots [i].entry.last_frame;
-		oldest_idx   = i;
+		FluxCacheSlot *s = &cache->slots [i];
+		if (!rc_occupied(s) || s->entry->last_frame >= frame) continue;
+		frame  = s->entry->last_frame;
+		oldest = s;
 	}
-	return oldest_idx;
+	return oldest;
 }
 
 void flux_rcache_evict(FluxRenderCache *cache, uint64_t age_threshold) {
 	if (!cache) return;
 	for (uint32_t i = 0; i < cache->capacity; i++) {
-		if (cache->slots [i].tag != FLUX_RC_OCCUPIED) continue;
-		if (cache->frame - cache->slots [i].entry.last_frame <= age_threshold) continue;
-		rc_delete_slot(cache, i);
+		FluxCacheSlot *s = &cache->slots [i];
+		if (rc_occupied(s) && cache->frame - s->entry->last_frame > age_threshold) rc_delete_slot(cache, s);
 	}
 	while (cache->count > cache->max_entries) {
-		uint32_t oldest_idx = rc_oldest_slot(cache);
-		if (oldest_idx >= cache->capacity) break;
-		rc_delete_slot(cache, oldest_idx);
+		FluxCacheSlot *oldest = rc_oldest_slot(cache);
+		if (!oldest) break;
+		rc_delete_slot(cache, oldest);
 	}
 }
 

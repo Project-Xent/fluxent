@@ -20,7 +20,6 @@
 
 #define FLUX_UIA_EVENT_FOCUS_CHANGED 20005
 
-
 #define FLUX_UIA_APPEND_RUNTIME_ID   3
 
 static const GUID Flux_IID_IUnknown = {
@@ -92,7 +91,6 @@ static const GUID Flux_IID_DropTarget = {
 static const GUID Flux_IID_Text2 = {
   0x0dc5e6ed, 0x3e16, 0x4bf1, {0x8f, 0x9a, 0xa9, 0x79, 0x87, 0x8b, 0xc1, 0x95}
 };
-
 
 #define SELF_SIMPLE(p) FLUX_UIA_SELF(p, lpVtblSimple)
 #define SELF_FRAG(p)   FLUX_UIA_SELF(p, lpVtblFragment)
@@ -167,15 +165,13 @@ bool flux_uia_subrange(FluxUiaContext const *info, XentNodeId node, int *first, 
 	return uia_sub_span(&probe, first, last);
 }
 
-static FluxUiaCtrlSpec uia_sub_info(FluxUia const *self) {
-	FluxUiaSub const *s    = uia_sub(self);
-	FluxUiaCtrlSpec   info = {FLUX_UIA_CUSTOM, 0u};
-	if (s && s->kind) info.control_type = s->kind(self->info.store, self->node, self->sub, &info.patterns);
-	return info;
-}
-
 static FluxUiaCtrlSpec uia_control_info(FluxUia const *self) {
-	if (self->sub >= 0) return uia_sub_info(self);
+	if (self->sub >= 0) {
+		FluxUiaSub const *s    = uia_sub(self);
+		FluxUiaCtrlSpec   info = {FLUX_UIA_CUSTOM, 0u};
+		if (s && s->kind) info.control_type = s->kind(self->info.store, self->node, self->sub, &info.patterns);
+		return info;
+	}
 	if (self->node == self->info.root) return (FluxUiaCtrlSpec) {FLUX_UIA_WINDOW, 0};
 	if (uia_range_slider(self)) return (FluxUiaCtrlSpec) {FLUX_UIA_GROUP, 0};
 	FluxUiaHooks const *h = flux_module_uia(self->info.store, self->node);
@@ -320,78 +316,53 @@ static int uia_rank(FluxUia const *host, XentNodeId child) {
 	return uia_sub(host)->before(host->info.store, host->node, child);
 }
 
-static IRawElementProviderFragment *uia_mix(FluxUia *host, XentNodeId from, int rank, bool forward) {
-	for (XentNodeId c = from; c != XENT_NODE_INVALID;
-	  c               = forward ? flux_uia_next(&host->info, c) : flux_uia_prev(&host->info, c))
-		if (uia_rank(host, c) == rank) return uia_wrap(host, c);
-	int head = forward ? rank : rank - 1;
-	return head >= 0 && head < flux_uia_subheads(host) ? uia_wrap_sub(host, FLUX_UIA_SUB_HEAD + head) : NULL;
+static IRawElementProviderFragment *uia_seek(FluxUia *host, XentNodeId from, int head, bool forward) {
+	if (uia_mixed(host))
+		for (XentNodeId c = from; c != XENT_NODE_INVALID;
+		  c               = forward ? flux_uia_next(&host->info, c) : flux_uia_prev(&host->info, c))
+			if (uia_rank(host, c) == head) return uia_wrap(host, c);
+	int at = forward ? head : head - 1;
+	if (at >= 0 && at < flux_uia_subheads(host)) return uia_wrap_sub(host, FLUX_UIA_SUB_HEAD + at);
+	int first = 0, last = -1;
+	return forward && uia_sub_span(host, &first, &last) ? uia_wrap_sub(host, first) : NULL;
 }
 
-static IRawElementProviderFragment *uia_mix_child(FluxUia *host, XentNodeId child, bool forward) {
-	XentNodeId from = forward ? flux_uia_next(&host->info, child) : flux_uia_prev(&host->info, child);
-	return uia_mix(host, from, uia_rank(host, child), forward);
-}
-
-static int uia_sub_step(FluxUia *self, int step) {
-	int  first = 0, last = -1, heads = flux_uia_subheads(self);
-	bool span = uia_sub_span(self, &first, &last);
-	int  at   = self->sub + step;
-	if (self->sub >= FLUX_UIA_SUB_LONE) return -1;
+static IRawElementProviderFragment *uia_navigate_sub(FluxUia *self, bool forward) {
+	if (self->sub >= FLUX_UIA_SUB_LONE) return NULL;
+	XentNodeId from = forward ? flux_uia_first(&self->info, self->node) : flux_uia_last(&self->info, self->node);
 	if (self->sub >= FLUX_UIA_SUB_HEAD) {
-		if (at >= FLUX_UIA_SUB_HEAD && at < FLUX_UIA_SUB_HEAD + heads) return at;
-		return step > 0 && span ? first : -1;
-	}
-	if (span && at >= first && at <= last) return at;
-	return step < 0 && span && self->sub == first && heads > 0 ? FLUX_UIA_SUB_HEAD + heads - 1 : -1;
-}
-
-static IRawElementProviderFragment *uia_navigate_sub(FluxUia *self, enum NavigateDirection dir) {
-	if (dir == NavigateDirection_Parent) return uia_wrap(self, self->node);
-	if (dir != NavigateDirection_NextSibling && dir != NavigateDirection_PreviousSibling) return NULL;
-	bool forward = dir == NavigateDirection_NextSibling;
-	if (uia_mixed(self) && self->sub < FLUX_UIA_SUB_LONE) {
 		int head = self->sub - FLUX_UIA_SUB_HEAD;
-		return forward ? uia_mix(self, flux_uia_first(&self->info, self->node), head + 1, true)
-		               : uia_mix(self, flux_uia_last(&self->info, self->node), head, false);
+		return uia_seek(self, from, forward ? head + 1 : head, forward);
 	}
-	int at = uia_sub_step(self, forward ? 1 : -1);
-	return at >= 0 ? uia_wrap_sub(self, at) : NULL;
-}
-
-static XentNodeId uia_navigate_target(FluxUia *self, enum NavigateDirection dir) {
-	FluxUiaContext const *info = &self->info;
-	bool                  root = self->node == info->root;
-	switch (dir) {
-	case NavigateDirection_Parent          : return root ? XENT_NODE_INVALID : flux_uia_parent(info, self->node);
-	case NavigateDirection_NextSibling     : return root ? XENT_NODE_INVALID : flux_uia_next(info, self->node);
-	case NavigateDirection_PreviousSibling : return root ? XENT_NODE_INVALID : flux_uia_prev(info, self->node);
-	case NavigateDirection_FirstChild      : return flux_uia_first(info, self->node);
-	case NavigateDirection_LastChild       : return flux_uia_last(info, self->node);
-	}
-	return XENT_NODE_INVALID;
+	int first = 0, last = -1, at = self->sub + (forward ? 1 : -1);
+	if (!uia_sub_span(self, &first, &last)) return NULL;
+	if (at >= first && at <= last) return uia_wrap_sub(self, at);
+	return self->sub == first && !forward ? uia_seek(self, from, flux_uia_subheads(self), false) : NULL;
 }
 
 static IRawElementProviderFragment *uia_navigate(FluxUia *self, enum NavigateDirection dir) {
-	if (self->sub >= 0) return uia_navigate_sub(self, dir);
-	if (dir == NavigateDirection_NextSibling || dir == NavigateDirection_PreviousSibling) {
-		FluxUia host = *self;
-		host.node    = self->node == self->info.root ? XENT_NODE_INVALID : flux_uia_parent(&self->info, self->node);
-		if (host.node != XENT_NODE_INVALID && uia_mixed(&host))
-			return uia_mix_child(&host, self->node, dir == NavigateDirection_NextSibling);
+	FluxUiaContext const *info    = &self->info;
+	bool                  forward = dir == NavigateDirection_NextSibling || dir == NavigateDirection_FirstChild;
+	bool                  sibling = dir == NavigateDirection_NextSibling || dir == NavigateDirection_PreviousSibling;
+	if (dir == NavigateDirection_Parent) {
+		if (self->sub >= 0) return uia_wrap(self, self->node);
+		return self->node == info->root ? NULL : uia_wrap(self, flux_uia_parent(info, self->node));
 	}
-	else if (dir != NavigateDirection_Parent && uia_mixed(self)) {
-		return dir == NavigateDirection_FirstChild
-		       ? uia_mix(self, flux_uia_first(&self->info, self->node), 0, true)
-		       : uia_mix(self, flux_uia_last(&self->info, self->node), flux_uia_subheads(self), false);
+	if (self->sub >= 0) return sibling ? uia_navigate_sub(self, forward) : NULL;
+	if (sibling) {
+		if (self->node == info->root) return NULL;
+		FluxUia    host = *self;
+		XentNodeId next = forward ? flux_uia_next(info, self->node) : flux_uia_prev(info, self->node);
+		host.node       = flux_uia_parent(info, self->node);
+		if (host.node == XENT_NODE_INVALID || !uia_mixed(&host)) return uia_wrap(self, next);
+		return uia_seek(&host, next, uia_rank(&host, self->node), forward);
 	}
-	int  first = 0, last = -1, heads = flux_uia_subheads(self);
-	bool span = uia_sub_span(self, &first, &last);
-	if (heads > 0 && dir == NavigateDirection_FirstChild) return uia_wrap_sub(self, FLUX_UIA_SUB_HEAD);
-	if (span && dir == NavigateDirection_FirstChild) return uia_wrap_sub(self, first);
-	if (span && dir == NavigateDirection_LastChild) return uia_wrap_sub(self, last);
-	if (heads > 0 && dir == NavigateDirection_LastChild) return uia_wrap_sub(self, FLUX_UIA_SUB_HEAD + heads - 1);
-	return uia_wrap(self, uia_navigate_target(self, dir));
+	int        first = 0, last = -1, heads = flux_uia_subheads(self);
+	bool       span  = uia_sub_span(self, &first, &last);
+	XentNodeId child = forward ? flux_uia_first(info, self->node) : flux_uia_last(info, self->node);
+	if (!heads && !span) return uia_wrap(self, child);
+	if (!forward && span) return uia_wrap_sub(self, last);
+	return uia_seek(self, child, forward ? 0 : heads, forward);
 }
 
 static HRESULT STDMETHODCALLTYPE f_navigate(
@@ -582,17 +553,15 @@ static HRESULT                 uia_sub_invoke(FluxUia *self) {
 	return s && s->invoke && s->invoke(self->info.store, self->node, self->sub) ? S_OK : UIA_E_INVALIDOPERATION;
 }
 
-static HRESULT uia_hook_invoke(FluxUia *self, FluxUiaHooks const *h) {
-	if (!xent_sem_enabled(self->info.ctx, self->node)) return UIA_E_ELEMENTNOTENABLED;
-	if (h->invoked) flux_uia_note(self->info.store, self->node, -1, FLUX_UIA_EVT_INVOKED);
-	return h->invoke(self->info.store, self->node) ? S_OK : UIA_E_INVALIDOPERATION;
-}
-
 static HRESULT STDMETHODCALLTYPE inv_invoke(IInvokeProvider *p) {
 	FluxUia *self = SELF_INVOKE(p);
 	flux_uia_dirtynode(&self->info, self->node, FLUX_UIA_DIRTY_PROPS | FLUX_UIA_DIRTY_PATTERN | FLUX_UIA_DIRTY_TREE);
 	FluxUiaHooks const *h = self->sub < 0 ? flux_module_uia(self->info.store, self->node) : NULL;
-	if (h && h->invoke) return uia_hook_invoke(self, h);
+	if (h && h->invoke) {
+		if (!xent_sem_enabled(self->info.ctx, self->node)) return UIA_E_ELEMENTNOTENABLED;
+		if (h->invoked) flux_uia_note(self->info.store, self->node, -1, FLUX_UIA_EVT_INVOKED);
+		return h->invoke(self->info.store, self->node) ? S_OK : UIA_E_INVALIDOPERATION;
+	}
 	return self->sub >= 0 ? uia_sub_invoke(self) : flux_uia_activate(self);
 }
 

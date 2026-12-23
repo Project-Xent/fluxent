@@ -248,14 +248,12 @@ static char const *prop_name_from_label(FluxUia *self, char *text, size_t size, 
 	return prop_name_text(&peer, text, size, &here);
 }
 
-static char const *prop_sub_name(FluxUia *self, char *text, size_t size) {
-	FluxUiaSub const *s = prop_sub(self);
-	if (s && s->name) s->name(self->info.store, self->node, self->sub, text, size);
-	return text;
-}
-
 static char const *prop_name_text(FluxUia *self, char *text, size_t size, UiaNameAncestor const *ancestors) {
-	if (self->sub >= 0) return prop_sub_name(self, text, size);
+	if (self->sub >= 0) {
+		FluxUiaSub const *s = prop_sub(self);
+		if (s && s->name) s->name(self->info.store, self->node, self->sub, text, size);
+		return text;
+	}
 	char const *app_name = prop_app(self, FLUX_A11Y_NAME);
 	if (app_name) return app_name;
 	char const *from_label = prop_name_from_label(self, text, size, ancestors);

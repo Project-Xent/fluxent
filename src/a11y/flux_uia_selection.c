@@ -28,16 +28,13 @@ static bool uia_shared(FluxUiaContext const *info, XentNodeId node) {
 	return h && h->select_shared;
 }
 
-static bool uia_owns_selection(FluxUiaContext const *info, XentNodeId node) {
-	return (flux_uia_patterns(info, node) & FLUX_UIA_P_SELECTION) && !uia_shared(info, node);
-}
-
 static XentNodeId uia_container_of(FluxUiaContext const *info, XentNodeId node, int sub) {
 	if (sub >= 0 && (flux_uia_patterns(info, node) & FLUX_UIA_P_SELECTION)) return node;
 	XentNodeId p = node;
 	while (p != XENT_NODE_INVALID && p != info->root) {
 		p = flux_uia_parent(info, p);
-		if (p != XENT_NODE_INVALID && uia_owns_selection(info, p)) return p;
+		if (p != XENT_NODE_INVALID && (flux_uia_patterns(info, p) & FLUX_UIA_P_SELECTION) && !uia_shared(info, p))
+			return p;
 	}
 	return XENT_NODE_INVALID;
 }

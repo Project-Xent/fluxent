@@ -71,13 +71,6 @@ static bool geom_top(FluxUiaContext const *info, XentNodeId top, XentRect *clip)
 	return nd && nd->popup && flux_popup_visible(nd->popup);
 }
 
-static void geom_scroll(FluxNodeRec const *nd, GeomWalk *w) {
-	if (nd->component_type != FLUX_CONTROL_SCROLL || !nd->component_data) return;
-	FluxScrollState const *sd  = ( FluxScrollState const * ) nd->component_data;
-	w->ox                     -= flux_scroll_offx(sd);
-	w->oy                     -= flux_scroll_offy(sd);
-}
-
 static void geom_frame(FluxNodeRec const *nd, GeomWalk *w, bool clips) {
 	XentRect r = w->visual;
 	if (clips && nd->render_clip_subtree && geom_moved(nd)) geom_cut(&w->clip, r);
@@ -102,7 +95,10 @@ static void geom_step(FluxUiaContext const *info, XentNodeId n, GeomWalk *w, boo
 	if (self) return;
 	bool scroll = nd->component_type == FLUX_CONTROL_SCROLL;
 	if (clips && (scroll || nd->clips_children)) geom_cut(&w->clip, w->visual);
-	geom_scroll(nd, w);
+	if (nd->component_type != FLUX_CONTROL_SCROLL || !nd->component_data) return;
+	FluxScrollState const *sd  = ( FluxScrollState const * ) nd->component_data;
+	w->ox                     -= flux_scroll_offx(sd);
+	w->oy                     -= flux_scroll_offy(sd);
 }
 
 static GeomWalk geom_walk(FluxUiaContext const *info, XentNodeId node) {

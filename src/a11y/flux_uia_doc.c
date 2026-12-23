@@ -23,14 +23,6 @@ static bool doc_wide(UiaDoc *doc) {
 	return doc->has_wide;
 }
 
-static void doc_clamp_lines(UiaDoc *doc) {
-	for (uint32_t i = 0; i < doc->nline; i++) {
-		FluxTextLine *l = &doc->lines [i];
-		if (l->start > doc->len) l->start = doc->len;
-		if (l->length > doc->len - l->start) l->length = doc->len - l->start;
-	}
-}
-
 static bool doc_lines(UiaDoc *doc) {
 	FluxTextLayoutQuery q = flux_uiadoc_query(doc);
 	uint32_t            n = flux_text_lines(&q, NULL, 0u);
@@ -38,7 +30,11 @@ static bool doc_lines(UiaDoc *doc) {
 	if (!doc->lines) return false;
 	if (n) flux_text_lines(&q, doc->lines, n);
 	doc->nline = n ? n : 1u;
-	doc_clamp_lines(doc);
+	for (uint32_t i = 0; i < doc->nline; i++) {
+		FluxTextLine *l = &doc->lines [i];
+		if (l->start > doc->len) l->start = doc->len;
+		if (l->length > doc->len - l->start) l->length = doc->len - l->start;
+	}
 	return true;
 }
 
@@ -94,13 +90,11 @@ static uint32_t doc_cluster(UiaDoc const *doc, uint32_t pos, bool forward) {
 	return r > doc->len ? doc->len : r;
 }
 
-static bool doc_space(wchar_t c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == 0x0b || c == 0x0c; }
-
-static bool doc_wordch(wchar_t c) { return iswalnum(c) || c == L'_' || c >= 0x80; }
-
-static int  doc_class(UiaDoc const *doc, uint32_t i) {
+static int doc_class(UiaDoc const *doc, uint32_t i) {
 	wchar_t c = doc->wide.text [i];
-	return doc_space(c) ? 0 : (doc_wordch(c) ? 1 : 2);
+	return (c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == 0x0b || c == 0x0c)
+	       ? 0
+	       : ((iswalnum(c) || c == L'_' || c >= 0x80) ? 1 : 2);
 }
 
 static uint32_t doc_word_next(UiaDoc const *doc, uint32_t pos) {
@@ -121,34 +115,10 @@ static uint32_t doc_word_prev(UiaDoc const *doc, uint32_t pos) {
 	return p;
 }
 
-static uint32_t doc_line_next(UiaDoc const *doc, uint32_t pos) {
-	for (uint32_t i = 0; i < doc->nline; i++)
-		if (doc->lines [i].start > pos) return doc->lines [i].start;
-	return doc->len;
-}
-
-static uint32_t doc_line_prev(UiaDoc const *doc, uint32_t pos) {
-	uint32_t best = 0;
-	for (uint32_t i = 0; i < doc->nline && doc->lines [i].start < pos; i++) best = doc->lines [i].start;
-	return best;
-}
-
 static bool doc_para_start(UiaDoc const *doc, uint32_t i) {
 	if (i == 0) return true;
 	wchar_t before = doc->wide.text [i - 1];
 	return before == L'\n' || (before == L'\r' && (i >= doc->len || doc->wide.text [i] != L'\n'));
-}
-
-static uint32_t doc_para_next(UiaDoc const *doc, uint32_t pos) {
-	for (uint32_t i = pos + 1; i < doc->len; i++)
-		if (doc_para_start(doc, i)) return i;
-	return doc->len;
-}
-
-static uint32_t doc_para_prev(UiaDoc const *doc, uint32_t pos) {
-	for (uint32_t i = pos; i-- > 0;)
-		if (doc_para_start(doc, i)) return i;
-	return 0;
 }
 
 static int doc_unit(UiaDoc const *doc, int unit) {
@@ -161,9 +131,17 @@ uint32_t flux_uiadoc_next(UiaDoc const *doc, int unit, uint32_t pos) {
 	switch (doc_unit(doc, unit)) {
 	case TextUnit_Character : return doc_cluster(doc, pos, true);
 	case TextUnit_Word      : return doc_word_next(doc, pos);
-	case TextUnit_Line      : return doc_line_next(doc, pos);
-	case TextUnit_Paragraph : return doc_para_next(doc, pos);
-	default                 : return doc->len;
+	case TextUnit_Line      : {
+		for (uint32_t i = 0; i < doc->nline; i++)
+			if (doc->lines [i].start > pos) return doc->lines [i].start;
+		return doc->len;
+	}
+	case TextUnit_Paragraph : {
+		for (uint32_t i = pos + 1; i < doc->len; i++)
+			if (doc_para_start(doc, i)) return i;
+		return doc->len;
+	}
+	default : return doc->len;
 	}
 }
 
@@ -172,9 +150,17 @@ uint32_t flux_uiadoc_prev(UiaDoc const *doc, int unit, uint32_t pos) {
 	switch (doc_unit(doc, unit)) {
 	case TextUnit_Character : return doc_cluster(doc, pos > doc->len ? doc->len : pos, false);
 	case TextUnit_Word      : return doc_word_prev(doc, pos);
-	case TextUnit_Line      : return doc_line_prev(doc, pos);
-	case TextUnit_Paragraph : return doc_para_prev(doc, pos);
-	default                 : return 0;
+	case TextUnit_Line      : {
+		uint32_t best = 0;
+		for (uint32_t i = 0; i < doc->nline && doc->lines [i].start < pos; i++) best = doc->lines [i].start;
+		return best;
+	}
+	case TextUnit_Paragraph : {
+		for (uint32_t i = pos; i-- > 0;)
+			if (doc_para_start(doc, i)) return i;
+		return 0;
+	}
+	default : return 0;
 	}
 }
 
@@ -276,11 +262,6 @@ bool flux_uiadoc_lineshown(UiaDoc const *doc, uint32_t line) {
 	return top + l->height > doc->view.clip.y && top < doc->view.clip.y + doc->view.clip.h;
 }
 
-static void doc_unsupported(VARIANT *out) {
-	out->vt = VT_UNKNOWN;
-	UiaGetReservedNotSupportedValue(&out->punkVal);
-}
-
 static bool doc_attr_int(UiaDoc const *doc, TEXTATTRIBUTEID id, int *out) {
 	switch (id) {
 	case DOC_ATTR_FONT_WEIGHT   : *out = flux_font_weightnum(doc->view.style.font_weight); return true;
@@ -333,7 +314,8 @@ void flux_uiadoc_attr(UiaDoc const *doc, TEXTATTRIBUTEID id, VARIANT *out) {
 		*out = (VARIANT) {.vt = VT_BOOL, .boolVal = b ? VARIANT_TRUE : VARIANT_FALSE};
 		return;
 	}
-	doc_unsupported(out);
+	out->vt = VT_UNKNOWN;
+	UiaGetReservedNotSupportedValue(&out->punkVal);
 }
 
 bool flux_uiadoc_state(FluxUiaContext const *info, XentNodeId node, uint32_t *text, uint32_t *selection) {

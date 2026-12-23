@@ -145,17 +145,13 @@ static HRESULT STDMETHODCALLTYPE range_find_attr(
 	return hit ? range_out(flux_uia_rangenew(&r->info, r->node, r->sub, r->start, r->end), out) : S_OK;
 }
 
-static bool range_match(wchar_t const *at, BSTR text, UINT n, bool fold) {
-	return CompareStringOrdinal(at, ( int ) n, text, ( int ) n, fold) == CSTR_EQUAL;
-}
-
 static int range_search(UiaDoc const *doc, FluxUiaRange const *r, BSTR text, bool backward, bool fold) {
 	UINT n = SysStringLen(text);
 	if (n == 0 || n > r->end - r->start) return -1;
 	int lo = ( int ) r->start, hi = ( int ) (r->end - n);
 	for (int k = 0; k <= hi - lo; k++) {
 		int at = backward ? hi - k : lo + k;
-		if (range_match(doc->wide.text + at, text, n, fold)) return at;
+		if (CompareStringOrdinal(doc->wide.text + at, ( int ) n, text, ( int ) n, fold) == CSTR_EQUAL) return at;
 	}
 	return -1;
 }

@@ -74,11 +74,10 @@ bool flux_list_unsettled(struct FluxNodeRec const *nd);
 
 void flux_list_scrollto(FluxStore *store, XentNodeId list, int index);
 
-void fluxlistitem_bind_owner(FluxStore *store, XentNodeId item);
+void flux_listitem_bindowner(FluxStore *store, XentNodeId item);
 
-void fluxlistitem_set_place(FluxStore *store, XentNodeId item, int row, int index, float x, float y);
 
-void fluxlistitem_set_state(FluxStore *store, XentNodeId item, bool selected, bool multi);
+void flux_listitem_setstate(FluxStore *store, XentNodeId item, bool selected, bool multi);
 
 typedef struct FluxTreeViewDesc {
 	XentCtx       *ctx;

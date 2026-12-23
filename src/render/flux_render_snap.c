@@ -352,7 +352,7 @@ void flux_snap_switch(FluxSnapCtx const *ctx) { snapshot_switch(ctx->snap, ( Flu
 void flux_snap_slider(FluxSnapCtx const *ctx) { snapshot_slider(ctx->snap, ( FluxSliderState const * ) ctx->data); }
 
 void flux_snap_textbox(FluxSnapCtx const *ctx) {
-	tb_sync_content(( FluxTextBoxInputState * ) ctx->data);
+	flux_tb_synccontent(( FluxTextBoxInputState * ) ctx->data);
 	snapshot_textbox(ctx->snap, ( FluxTextBoxState const * ) ctx->data);
 	if (ctx->snap->u.textbox.combo_editor) ctx->snap->u.textbox.combo_owner = xent_node_parent(ctx->ctx, ctx->node);
 }
@@ -414,7 +414,7 @@ void flux_snap_progress(FluxSnapCtx const *ctx) {
 
 void flux_snap_passwordbox(FluxSnapCtx const *ctx) {
 	FluxTextBoxInputState *tb = ( FluxTextBoxInputState * ) ctx->data;
-	tb_sync_content(tb);
+	flux_tb_synccontent(tb);
 	snapshot_textbox(ctx->snap, ( FluxTextBoxState const * ) ctx->data);
 	bool peek                   = flux_password_canpeek(tb->ctx, tb->store, ctx->node);
 	ctx->snap->u.textbox.reveal = peek ? FLUX_REVEAL_PEEK : FLUX_REVEAL_HIDDEN;
@@ -425,11 +425,11 @@ void flux_snap_passwordbox(FluxSnapCtx const *ctx) {
 
 void flux_snap_numberbox(FluxSnapCtx const *ctx) {
 	FluxTextBoxInputState *tb = ( FluxTextBoxInputState * ) ctx->data;
-	tb_sync_content(tb);
+	flux_tb_synccontent(tb);
 	snapshot_textbox(ctx->snap, &tb->base);
 	ctx->snap->u.textbox.nb_spin_placement = tb->nb->spin_placement;
-	ctx->snap->u.textbox.nb_up_enabled     = nb_spin_enabled(tb->nb, true);
-	ctx->snap->u.textbox.nb_down_enabled   = nb_spin_enabled(tb->nb, false);
+	ctx->snap->u.textbox.nb_up_enabled     = flux_nb_spinenabled(tb->nb, true);
+	ctx->snap->u.textbox.nb_down_enabled   = flux_nb_spinenabled(tb->nb, false);
 	ctx->snap->u.textbox.nb_spin_direction = tb->nb->spin_direction;
 }
 

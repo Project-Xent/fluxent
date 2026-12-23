@@ -769,7 +769,7 @@ static bool app_route_key_event(FluxApp *app, FluxKey key, bool down) {
 }
 
 static void app_dispatch_key(FluxApp *app, FluxKey key, bool down) {
-	if (menu_key_event(flux_app_menu(app), key, down)) return;
+	if (flux_menu_keyevent(flux_app_menu(app), key, down)) return;
 	if (app_route_key_event(app, key, down)) {
 		if (down) flux_window_suppresschar(app->window);
 		else flux_input_cancelkeypress(app->input);

@@ -38,14 +38,14 @@ static float trimmed_width(float width, XentTextMeasureReq const *request) {
 
 static void read_line_derived_metrics(IDWriteTextLayout *layout, uint32_t max_lines, XentTextMetrics *out) {
 	TextLineMetrics m;
-	if (!read_line_metrics(layout, &m)) return;
+	if (!flux_text_readlines(layout, &m)) return;
 
 	out->first_baseline = m.lines [0].baseline;
 	if (max_lines && m.count > max_lines) {
 		out->line_count = max_lines;
-		out->height     = kept_line_height(&m, max_lines);
+		out->height     = flux_text_keptheight(&m, max_lines);
 	}
-	free_line_metrics(&m);
+	flux_text_freelines(&m);
 }
 
 static bool dwrite_read_metrics(IDWriteTextLayout *layout, XentTextMeasureReq const *request, XentTextMetrics *out) {
@@ -69,24 +69,24 @@ static bool dwrite_read_metrics(IDWriteTextLayout *layout, XentTextMeasureReq co
 
 static IDWriteTextLayout *
 dwrite_acquire_layout(FluxText *tr, XentTextMeasureReq const *request, bool *out_owned, int *out_wlen) {
-	DWRITE_WORD_WRAPPING wrap  = policy_to_dwrite_wrapping(request->line_break_policy, request->width_mode);
+	DWRITE_WORD_WRAPPING wrap  = flux_text_dwwrap(request->line_break_policy, request->width_mode);
 	FluxTextStyle        style = measure_style_from_request(request, wrap);
-	float                width = constraint_for_mode(request->width_constraint, request->width_mode);
+	float                width = flux_text_constraint(request->width_constraint, request->width_mode);
 
 	if (request->width_mode != XENT_MEASURE_MIN_CONTENT) {
 		TextLayoutRequest req = {tr, request->text, &style, width, 100000.0f};
 		*out_owned            = false;
-		return get_or_create_layout_ex(tr, &req, wrap, out_wlen);
+		return flux_text_layout(tr, &req, wrap, out_wlen);
 	}
 
 	*out_owned = true;
 	FluxWideBuffer wide;
 	if (!flux_wide_bufferfromutf8(&wide, request->text)) return NULL;
-	IDWriteTextFormat *fmt    = get_or_create_format_ex(tr, &style, wrap);
+	IDWriteTextFormat *fmt    = flux_text_format(tr, &style, wrap);
 	IDWriteTextLayout *layout = fmt ? dwrite_create_measure_layout(tr, fmt, &wide, width) : NULL;
 	if (out_wlen) *out_wlen = wide.len;
 	flux_wide_bufferfree(&wide);
-	if (layout) text_configure_layout(tr, layout, request->text, &style);
+	if (layout) flux_text_configure(tr, layout, request->text, &style);
 	return layout;
 }
 

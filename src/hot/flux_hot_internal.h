@@ -43,10 +43,10 @@ struct FluxHotLoader {
 
 void *flux_hot_loadercurrent(FluxHotLoader const *loader);
 
-void  hot_queue_reload(FluxHotLoader *hot);
-void  hot_report_built(FluxHotLoader *hot);
-void  hot_post_status(FluxHotLoader *hot, FluxHotEvent event, uint32_t exit_code);
-bool  hot_watch_start(FluxHotLoader *hot);
-void  hot_watch_stop(FluxHotLoader *hot);
+void  flux_hot_queuereload(FluxHotLoader *hot);
+void  flux_hot_reportbuilt(FluxHotLoader *hot);
+void  flux_hot_poststatus(FluxHotLoader *hot, FluxHotEvent event, uint32_t exit_code);
+bool  flux_hot_startwatch(FluxHotLoader *hot);
+void  flux_hot_stopwatch(FluxHotLoader *hot);
 
 #endif

@@ -6,7 +6,7 @@
 #include <string.h>
 
 static bool tb_copy_selection_range(FluxTextBoxInputState *tb, uint32_t *start, uint32_t *len) {
-	if (!tb_has_selection(tb)) return false;
+	if (!flux_tb_hassel(tb)) return false;
 	uint32_t s = tb->base.selection_start < tb->base.selection_end ? tb->base.selection_start : tb->base.selection_end;
 	uint32_t e = tb->base.selection_start > tb->base.selection_end ? tb->base.selection_start : tb->base.selection_end;
 	*start     = s;
@@ -14,11 +14,11 @@ static bool tb_copy_selection_range(FluxTextBoxInputState *tb, uint32_t *start, 
 	return *len > 0;
 }
 
-void tb_perform_copy(FluxTextBoxInputState *tb) {
+void flux_tb_copy(FluxTextBoxInputState *tb) {
 	uint32_t start = 0;
 	uint32_t len   = 0;
 	if (!tb_copy_selection_range(tb, &start, &len)) return;
-	char const *content = tb_sync_content(tb);
+	char const *content = flux_tb_synccontent(tb);
 	( void ) flux_clipboard_settext(content + start, len);
 }
 
@@ -33,7 +33,7 @@ static uint32_t tb_strip_newlines(char *text) {
 static uint32_t tb_u16(char const *s, uint32_t len) { return flux_utf8_toutf16offset(s, len, len); }
 
 static uint32_t tb_room(FluxTextBoxInputState *tb) {
-	char const *c    = tb_sync_content(tb);
+	char const *c    = flux_tb_synccontent(tb);
 	uint32_t    used = tb_u16(c, tb->buf_len);
 	uint32_t    s    = 0;
 	uint32_t    n    = 0;
@@ -42,16 +42,16 @@ static uint32_t tb_room(FluxTextBoxInputState *tb) {
 	return used >= tb->base.max_length ? 0u : tb->base.max_length - used;
 }
 
-bool tb_fits(FluxTextBoxInputState *tb, char const *s, uint32_t len) {
+bool flux_tb_fits(FluxTextBoxInputState *tb, char const *s, uint32_t len) {
 	return tb->base.max_length == 0 || tb_u16(s, len) <= tb_room(tb);
 }
 
 static uint32_t tb_paste_limit(FluxTextBoxInputState *tb, char const *text, uint32_t len) {
-	if (tb_fits(tb, text, len)) return len;
+	if (flux_tb_fits(tb, text, len)) return len;
 	return flux_utf16_toutf8offset(text, len, tb_room(tb));
 }
 
-wchar_t tb_case_char(FluxTextBoxInputState const *tb, wchar_t ch) {
+wchar_t flux_tb_casechar(FluxTextBoxInputState const *tb, wchar_t ch) {
 	if (tb->base.casing == FLUX_CASING_NORMAL || (ch >= 0xd800 && ch <= 0xdfff)) return ch;
 	wchar_t buf [1] = {ch};
 	if (tb->base.casing == FLUX_CASING_UPPER) CharUpperBuffW(buf, 1);
@@ -59,7 +59,7 @@ wchar_t tb_case_char(FluxTextBoxInputState const *tb, wchar_t ch) {
 	return buf [0];
 }
 
-char *tb_case_text(FluxTextBoxInputState const *tb, char const *text) {
+static char *tb_case_text(FluxTextBoxInputState const *tb, char const *text) {
 	if (tb->base.casing == FLUX_CASING_NORMAL) return NULL;
 	int      n  = MultiByteToWideChar(CP_UTF8, 0, text, -1, NULL, 0);
 	wchar_t *w  = n > 0 ? ( wchar_t * ) malloc(( size_t ) n * sizeof(wchar_t)) : NULL;
@@ -81,11 +81,11 @@ char *tb_case_text(FluxTextBoxInputState const *tb, char const *text) {
 static void tb_paste_text(FluxTextBoxInputState *tb, char *text) {
 	uint32_t len = tb->base.accepts_return ? ( uint32_t ) strlen(text) : tb_strip_newlines(text);
 	len          = tb_paste_limit(tb, text, len);
-	tb_push_undo(tb);
+	flux_tb_pushundo(tb);
 	tb->last_op_was_typing = false;
-	if (tb_has_selection(tb)) tb_delete_selection(tb);
+	if (flux_tb_hassel(tb)) flux_tb_deletesel(tb);
 	if (len == 0) return;
-	tb_insert_utf8(tb, tb->base.cursor_position, text, len);
+	flux_tb_insert(tb, tb->base.cursor_position, text, len);
 	tb->base.cursor_position += len;
 	tb->base.selection_start  = tb->base.cursor_position;
 	tb->base.selection_end    = tb->base.cursor_position;
@@ -106,7 +106,7 @@ static FluxTextBoxInputState *tb_route_paste(FluxTextBoxInputState *tb, char con
 	return nd && (flags & XTK_EVENT_PREVENT_DEFAULT) == 0u ? ( FluxTextBoxInputState * ) nd->component_data : NULL;
 }
 
-void tb_perform_paste(FluxTextBoxInputState *tb) {
+void flux_tb_paste(FluxTextBoxInputState *tb) {
 	if (tb->base.readonly) return;
 	char *text = flux_clipboard_text();
 	if (!text) return;
@@ -119,7 +119,7 @@ void tb_perform_paste(FluxTextBoxInputState *tb) {
 	tb_paste_text(tb, cased ? cased : text);
 	free(cased);
 	free(text);
-	tb_update_scroll(tb);
-	tb_update_ime_position(tb);
-	tb_notify_change(tb);
+	flux_tb_updatescroll(tb);
+	flux_tb_updateime(tb);
+	flux_tb_notifychange(tb);
 }

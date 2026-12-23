@@ -41,15 +41,15 @@ bool flux_textbox_uiaview(FluxStore *store, XentNodeId node, FluxUiaTextView *ou
 	XentRect               rect = {0};
 	if (!tb) return false;
 	xent_layout_rect(tb->ctx, node, &rect);
-	float visible = tb_text_max_w(tb, flux_node_type(store, node));
+	float visible = flux_tb_textmaxw(tb, flux_node_type(store, node));
 	*out          = (FluxUiaTextView) {
 	  .renderer   = tb->app ? flux_app_text(tb->app) : NULL,
-	  .text       = tb_sync_content(tb),
-	  .style      = tb_make_style(tb),
-	  .layout_w   = tb_layout_width(tb, visible),
+	  .text       = flux_tb_synccontent(tb),
+	  .style      = flux_tb_style(tb),
+	  .layout_w   = flux_tb_layoutwidth(tb, visible),
 	  .origin_x   = FLUX_TEXTBOX_PAD_L - tb->base.scroll_offset_x,
 	  .origin_y   = FLUX_TEXTBOX_PAD_T - tb->base.scroll_offset_y,
-	  .clip       = {FLUX_TEXTBOX_PAD_L, FLUX_TEXTBOX_PAD_T, visible, tb_visible_text_height(tb, &rect)},
+	  .clip       = {FLUX_TEXTBOX_PAD_L, FLUX_TEXTBOX_PAD_T, visible, flux_tb_visibleheight(tb, &rect)},
 	  .sel_start  = tb->base.selection_start,
 	  .sel_end    = tb->base.selection_end,
 	  .selectable = true,
@@ -68,8 +68,8 @@ void flux_textbox_uiaselect(FluxStore *store, XentNodeId node, uint32_t start, u
 	tb->base.selection_start = start;
 	tb->base.selection_end   = end;
 	tb->base.cursor_position = end;
-	tb_update_scroll(tb);
-	tb_notify_selection(tb);
+	flux_tb_updatescroll(tb);
+	flux_tb_notifysel(tb);
 }
 
 void flux_textbox_uiareveal(FluxStore *store, XentNodeId node, uint32_t start, uint32_t end) {
@@ -77,9 +77,9 @@ void flux_textbox_uiareveal(FluxStore *store, XentNodeId node, uint32_t start, u
 	if (!tb) return;
 	uint32_t cursor          = tb->base.cursor_position;
 	tb->base.cursor_position = end;
-	tb_update_scroll(tb);
+	flux_tb_updatescroll(tb);
 	tb->base.cursor_position = start;
-	tb_update_scroll(tb);
+	flux_tb_updatescroll(tb);
 	tb->base.cursor_position = cursor;
 }
 
@@ -180,20 +180,20 @@ bool flux_number_uiaenabled(FluxStore *store, XentNodeId node, int sub) {
 	FluxTextBoxInputState *tb = nb_uia_data(store, node);
 	if (!tb || !xent_sem_enabled(flux_store_ctx(store), node)) return false;
 	if (sub == FLUX_UIA_SUB_HEAD) return true;
-	return nb_spin_enabled(tb->nb, sub == FLUX_UIA_SUB_HEAD + 1);
+	return flux_nb_spinenabled(tb->nb, sub == FLUX_UIA_SUB_HEAD + 1);
 }
 
 bool flux_number_uiainvoke(FluxStore *store, XentNodeId node, int sub) {
 	FluxTextBoxInputState *tb = nb_uia_data(store, node);
 	if (!tb || sub == FLUX_UIA_SUB_HEAD || !flux_number_uiaenabled(store, node, sub)) return false;
 	flux_uia_note(store, node, sub, FLUX_UIA_EVT_INVOKED);
-	nb_step_value(tb, sub == FLUX_UIA_SUB_HEAD + 1 ? tb->nb->small_change : -tb->nb->small_change);
+	flux_nb_step(tb, sub == FLUX_UIA_SUB_HEAD + 1 ? tb->nb->small_change : -tb->nb->small_change);
 	return true;
 }
 
 void flux_number_uiasettext(FluxStore *store, XentNodeId node, char const *text) {
 	FluxTextBoxInputState *tb = nb_uia_data(store, node);
-	if (tb) tb_replace_text(tb, text);
+	if (tb) flux_tb_replacetext(tb, text);
 }
 
 void flux_number_uiasteps(FluxStore *store, XentNodeId node, double *small_step, double *large_step) {

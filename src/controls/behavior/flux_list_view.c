@@ -113,7 +113,7 @@ static void list_select_one(FluxListViewState *ld, int index) {
 	for (XentNodeId c = flux_list_nextrow(ld, XENT_NODE_INVALID); c != XENT_NODE_INVALID; c = flux_list_nextrow(ld, c))
 	{
 		FluxListItemState const *it = item_data(ld->store, c);
-		if (it) fluxlistitem_set_state(ld->store, c, it->index >= 0 && it->index == index, false);
+		if (it) flux_listitem_setstate(ld->store, c, it->index >= 0 && it->index == index, false);
 	}
 	flux_list_report(ld, index);
 }
@@ -268,7 +268,7 @@ static XentNodeId list_tab_within(void *ctx, XentNodeId from, XentNodeId to) {
 	if (unit != ld->header || unit == next || unit == XENT_NODE_INVALID)
 		return flux_list_tabwithin(ld->ctx, ld->host, ld->header, from, to);
 	XentNodeId row = list_tab_entry(ld, ld->root);
-	return row != XENT_NODE_INVALID && input_focus_available(ld->ctx, row) ? row : to;
+	return row != XENT_NODE_INVALID && flux_input_canfocus(ld->ctx, row) ? row : to;
 }
 
 void flux_list_bindtab(FluxListViewState *ld) {
@@ -288,7 +288,7 @@ static void list_follow_now(FluxListViewState *ld, int item) {
 	int          row     = flux_list_rowofitem(ld, item);
 	XentNodeId   focused = ld->input ? flux_input_focus(ld->input) : XENT_NODE_INVALID;
 	FluxNodeRec *nd      = focused != XENT_NODE_INVALID ? flux_store_find(ld->store, focused) : NULL;
-	if (!nd || !input_within(ld->ctx, focused, ld->host)) {
+	if (!nd || !flux_input_within(ld->ctx, focused, ld->host)) {
 		list_scroll_row(ld, row);
 		return;
 	}
@@ -777,7 +777,7 @@ bool        flux_list_setselranges(FluxStore *store, XentNodeId list, void const
 	for (XentNodeId c = flux_list_nextrow(ld, XENT_NODE_INVALID); c != XENT_NODE_INVALID; c = flux_list_nextrow(ld, c))
 	{
 		FluxListItemState const *it = item_data(ld->store, c);
-		if (it) fluxlistitem_set_state(ld->store, c, it->index >= 0 && list_row_selected(ld, it->index), multi);
+		if (it) flux_listitem_setstate(ld->store, c, it->index >= 0 && list_row_selected(ld, it->index), multi);
 	}
 	return true;
 }
@@ -810,11 +810,57 @@ static bool list_row_selected(FluxListViewState const *ld, int index) {
 	return flux_list_selected(ld->store, ld->root, index);
 }
 
+static void list_item_set_slot_size(FluxListItemState const *it, XentNodeId item) {
+	FluxListViewState *owner = it->owner;
+	if (!owner) return;
+	if (it->header) {
+		xent_seth(owner->ctx, item, NAN);
+		xent_setfit(owner->ctx, item, false, true);
+		return;
+	}
+	bool fit = flux_list_measured(owner) && owner->item_height <= 0.0f;
+	xent_setfit(owner->ctx, item, false, fit);
+	if (fit) {
+		xent_seth(owner->ctx, item, NAN);
+		xent_setminsize(owner->ctx, item, (XentSize) {0.0f, owner->kind == XTK_LIST_KIND_LIST ? 40.0f : 0.0f});
+		return;
+	}
+	xent_seth(owner->ctx, item, owner->item_height);
+	if (owner->item_width > 0.0f) xent_setw(owner->ctx, item, owner->item_width);
+}
+
+static void list_item_complete_focus(FluxListItemState *it, XentNodeId item) {
+	FluxListViewState *owner = it->owner;
+	if (!owner || owner->pending_focus != it->row) return;
+	owner->pending_focus = -1;
+	if (owner->input) flux_input_setfocus(owner->input, item, false);
+}
+
+static void listitem_set_place(FluxStore *store, XentNodeId item, int row, int index, float x, float y) {
+	FluxListItemState *it = item_data(store, item);
+	if (!it) return;
+	flux_listitem_bindowner(store, item);
+	list_item_set_slot_size(it, item);
+	if (it->row != row) it->extent = -1.0f;
+	it->row             = row;
+	it->index           = it->header ? -1 : index;
+	it->group           = it->owner ? flux_list_groupofrow(it->owner, row) : -1;
+	it->line            = it->owner ? flux_list_lineof(it->owner, row) : row;
+	it->col             = it->owner ? flux_list_colof(it->owner, row) : 0;
+	it->logical_x       = x;
+	it->logical_y       = y;
+	FluxScrollState *sd = it->owner ? flux_list_scroll(it->owner) : NULL;
+	xent_setpos(
+	  flux_store_ctx(store), item, (XentPoint) {x - (sd ? sd->origin_x : 0.0f), y - (sd ? sd->origin_y : 0.0f)}
+	);
+	list_item_complete_focus(it, item);
+}
+
 static XentNodeId list_place_detached(FluxListViewState *ld) {
 	XentNodeId child    = flux_list_nextrow(ld, XENT_NODE_INVALID);
 	int        detached = flux_list_detached(ld);
 	if (detached < 0 || child == XENT_NODE_INVALID) return child;
-	fluxlistitem_set_place(ld->store, child, detached, -1, 0.0f, flux_list_rowy(ld, flux_list_lineof(ld, detached)));
+	listitem_set_place(ld->store, child, detached, -1, 0.0f, flux_list_rowy(ld, flux_list_lineof(ld, detached)));
 	return flux_list_nextrow(ld, child);
 }
 
@@ -831,8 +877,8 @@ static float list_place_children(FluxListViewState *ld) {
 		float size = flux_list_sizefor(ld, item_data(ld->store, child), row);
 		flux_flow_advance(&at, line, size);
 		float y = flux_list_measured(ld) ? at.y : ld->header_h + ( float ) line * flux_list_pitch(ld);
-		fluxlistitem_set_place(ld->store, child, row, index, x, y);
-		fluxlistitem_set_state(ld->store, child, index >= 0 && list_row_selected(ld, index), multi);
+		listitem_set_place(ld->store, child, row, index, x, y);
+		flux_listitem_setstate(ld->store, child, index >= 0 && list_row_selected(ld, index), multi);
 	}
 	return at.y + at.h;
 }
@@ -987,7 +1033,7 @@ void flux_list_notifystale(FluxStore *store, XentNodeId list) {
 	flux_input_routeevent(host, list, XTK_EVENT_REALIZE, list_window(ld), XTK_EVENT_CAUSE_PROGRAM);
 }
 
-void fluxlistitem_bind_owner(FluxStore *store, XentNodeId item) {
+void flux_listitem_bindowner(FluxStore *store, XentNodeId item) {
 	FluxListItemState *it = item_data(store, item);
 	if (!it || it->owner) return;
 	XentCtx   *ctx    = flux_store_ctx(store);
@@ -995,53 +1041,7 @@ void fluxlistitem_bind_owner(FluxStore *store, XentNodeId item) {
 	it->owner         = parent != XENT_NODE_INVALID ? list_item_owner(ctx, store, parent) : NULL;
 }
 
-static void list_item_set_slot_size(FluxListItemState const *it, XentNodeId item) {
-	FluxListViewState *owner = it->owner;
-	if (!owner) return;
-	if (it->header) {
-		xent_seth(owner->ctx, item, NAN);
-		xent_setfit(owner->ctx, item, false, true);
-		return;
-	}
-	bool fit = flux_list_measured(owner) && owner->item_height <= 0.0f;
-	xent_setfit(owner->ctx, item, false, fit);
-	if (fit) {
-		xent_seth(owner->ctx, item, NAN);
-		xent_setminsize(owner->ctx, item, (XentSize) {0.0f, owner->kind == XTK_LIST_KIND_LIST ? 40.0f : 0.0f});
-		return;
-	}
-	xent_seth(owner->ctx, item, owner->item_height);
-	if (owner->item_width > 0.0f) xent_setw(owner->ctx, item, owner->item_width);
-}
-
-static void list_item_complete_focus(FluxListItemState *it, XentNodeId item) {
-	FluxListViewState *owner = it->owner;
-	if (!owner || owner->pending_focus != it->row) return;
-	owner->pending_focus = -1;
-	if (owner->input) flux_input_setfocus(owner->input, item, false);
-}
-
-void fluxlistitem_set_place(FluxStore *store, XentNodeId item, int row, int index, float x, float y) {
-	FluxListItemState *it = item_data(store, item);
-	if (!it) return;
-	fluxlistitem_bind_owner(store, item);
-	list_item_set_slot_size(it, item);
-	if (it->row != row) it->extent = -1.0f;
-	it->row             = row;
-	it->index           = it->header ? -1 : index;
-	it->group           = it->owner ? flux_list_groupofrow(it->owner, row) : -1;
-	it->line            = it->owner ? flux_list_lineof(it->owner, row) : row;
-	it->col             = it->owner ? flux_list_colof(it->owner, row) : 0;
-	it->logical_x       = x;
-	it->logical_y       = y;
-	FluxScrollState *sd = it->owner ? flux_list_scroll(it->owner) : NULL;
-	xent_setpos(
-	  flux_store_ctx(store), item, (XentPoint) {x - (sd ? sd->origin_x : 0.0f), y - (sd ? sd->origin_y : 0.0f)}
-	);
-	list_item_complete_focus(it, item);
-}
-
-void fluxlistitem_set_state(FluxStore *store, XentNodeId item, bool selected, bool multi) {
+void flux_listitem_setstate(FluxStore *store, XentNodeId item, bool selected, bool multi) {
 	FluxListItemState *it = item_data(store, item);
 	if (!it || it->header) return;
 	it->selected = selected;

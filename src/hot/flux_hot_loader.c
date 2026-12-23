@@ -145,7 +145,7 @@ static void status_ui(void *ctx) {
 	free(post);
 }
 
-void hot_post_status(FluxHotLoader *hot, FluxHotEvent event, uint32_t exit_code) {
+void flux_hot_poststatus(FluxHotLoader *hot, FluxHotEvent event, uint32_t exit_code) {
 	HotStatusPost *post = ( HotStatusPost * ) malloc(sizeof(*post));
 	if (!post) return;
 	*post = (HotStatusPost) {.hot = hot, .event = event, .exit_code = exit_code};
@@ -322,20 +322,20 @@ static void reload_ui(void *ctx) {
 	show_status(hot, event, 0u);
 }
 
-void hot_queue_reload(FluxHotLoader *hot) {
+void flux_hot_queuereload(FluxHotLoader *hot) {
 	if (InterlockedExchange(&hot->reload_queued, 1)) return;
 	if (!flux_app_invoke(hot->app, reload_ui, hot)) InterlockedExchange(&hot->reload_queued, 0);
 }
 
-void hot_report_built(FluxHotLoader *hot) {
+void flux_hot_reportbuilt(FluxHotLoader *hot) {
 	InterlockedExchange(&hot->built, 1);
-	hot_queue_reload(hot);
+	flux_hot_queuereload(hot);
 }
 
 bool flux_hot_reload(void) {
 	FluxHotLoader *hot = g_hot;
 	if (!hot) return false;
-	hot_queue_reload(hot);
+	flux_hot_queuereload(hot);
 	return true;
 }
 
@@ -404,7 +404,7 @@ FluxHotLoader *flux_hot_loader_open(FluxApp *app, FluxHotCfg const *cfg, FluxHot
 		return NULL;
 	}
 	g_hot         = hot;
-	hot->watching = !hot->cfg.manual && hot_watch_start(hot);
+	hot->watching = !hot->cfg.manual && flux_hot_startwatch(hot);
 	show_status(hot, FLUX_HOT_LOADED, 0u);
 	return hot;
 }
@@ -412,7 +412,7 @@ FluxHotLoader *flux_hot_loader_open(FluxApp *app, FluxHotCfg const *cfg, FluxHot
 void flux_hot_loader_stop(FluxHotLoader *hot) {
 	if (!hot) return;
 	if (g_hot == hot) g_hot = NULL;
-	if (hot->watching) hot_watch_stop(hot);
+	if (hot->watching) flux_hot_stopwatch(hot);
 	hot->watching = false;
 }
 

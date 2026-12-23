@@ -1214,7 +1214,7 @@ FluxPropHandler const flux_props_itemsview [] = {
 
 HANDLER(listitem_selected) {
 	( void ) control;
-	fluxlistitem_set_state(R->store, node, v->u.b, false);
+	flux_listitem_setstate(R->store, node, v->u.b, false);
 	return true;
 }
 

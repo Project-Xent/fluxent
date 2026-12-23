@@ -502,10 +502,11 @@ static int nav_indicator_item(FluxNavViewState *d) {
 static XentNodeId nav_tab_entry(void *ctx, XentNodeId group) {
 	FluxNavViewState *d    = ctx;
 	int               item = nav_indicator_item(d);
-	if (item == FLUX_NAV_SETTINGS) return input_within(d->ctx, d->settings, group) ? d->settings : XENT_NODE_INVALID;
+	if (item == FLUX_NAV_SETTINGS)
+		return flux_input_within(d->ctx, d->settings, group) ? d->settings : XENT_NODE_INVALID;
 	for (; item >= 0; item = d->items [item].parent) {
 		XentNodeId node = d->items [item].node;
-		if (input_within(d->ctx, node, group)) return node;
+		if (flux_input_within(d->ctx, node, group)) return node;
 	}
 	return XENT_NODE_INVALID;
 }
@@ -799,7 +800,7 @@ static void nav_restore_pane_focus(FluxNavViewState *d) {
 	    && flux_input_focuswithin(d->input, previous, d->pane_previous_suppressed))
 		return;
 	XentNodeId focus = flux_input_focus(d->input);
-	if (focus != d->close && !input_within(d->ctx, focus, d->pane_clip)) return;
+	if (focus != d->close && !flux_input_within(d->ctx, focus, d->pane_clip)) return;
 	if (!flux_input_focuswithin(d->input, d->content, d->pane_previous_suppressed))
 		flux_input_setfocus(d->input, XENT_NODE_INVALID, false);
 }
@@ -1573,7 +1574,7 @@ void flux_nav_setsettingsvisible(FluxStore *store, XentNodeId nav, bool visible)
 	if (!d || d->settings == XENT_NODE_INVALID || d->settings_visible == visible) return;
 	d->settings_visible = visible;
 	xent_setcollapsed(d->ctx, d->settings, !visible);
-	if (!visible && d->input && input_within(d->ctx, flux_input_focus(d->input), d->settings)) {
+	if (!visible && d->input && flux_input_within(d->ctx, flux_input_focus(d->input), d->settings)) {
 		if (!flux_input_focuswithin(d->input, d->content, false))
 			flux_input_setfocus(d->input, XENT_NODE_INVALID, false);
 	}
@@ -1596,7 +1597,8 @@ void flux_nav_onquery(FluxStore *store, XentNodeId origin, int chosen) {
 	for (XentNodeId p = origin; p != XENT_NODE_INVALID; p = xent_node_parent(ctx, p)) {
 		FluxNavViewState *d = nav_data(store, p);
 		if (!d || p != d->root) continue;
-		if (d->mode != FLUX_NAV_EXPANDED && input_within(ctx, origin, d->chrome_search)) nav_set_pane_open(d, false);
+		if (d->mode != FLUX_NAV_EXPANDED && flux_input_within(ctx, origin, d->chrome_search))
+			nav_set_pane_open(d, false);
 		return;
 	}
 }

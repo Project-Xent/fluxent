@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-DWRITE_WORD_WRAPPING policy_to_dwrite_wrapping(XentLineBreakPolicy policy, XentMeasureMode mode) {
+DWRITE_WORD_WRAPPING flux_text_dwwrap(XentLineBreakPolicy policy, XentMeasureMode mode) {
 	if (mode == XENT_MEASURE_UNDEFINED) return DWRITE_WORD_WRAPPING_NO_WRAP;
 	switch (policy) {
 	case XENT_LINEBREAK_NOWRAP   : return DWRITE_WORD_WRAPPING_NO_WRAP;
@@ -13,7 +13,7 @@ DWRITE_WORD_WRAPPING policy_to_dwrite_wrapping(XentLineBreakPolicy policy, XentM
 	}
 }
 
-float constraint_for_mode(float width_constraint, XentMeasureMode mode) {
+float flux_text_constraint(float width_constraint, XentMeasureMode mode) {
 	switch (mode) {
 	case XENT_MEASURE_AT_MOST   :
 	case XENT_MEASURE_EXACTLY   : return width_constraint;
@@ -23,7 +23,7 @@ float constraint_for_mode(float width_constraint, XentMeasureMode mode) {
 	}
 }
 
-DWRITE_TEXT_ALIGNMENT to_dw_align(FluxTextAlign a) {
+DWRITE_TEXT_ALIGNMENT flux_text_dwalign(FluxTextAlign a) {
 	switch (a) {
 	case FLUX_TEXT_CENTER  : return DWRITE_TEXT_ALIGNMENT_CENTER;
 	case FLUX_TEXT_RIGHT   : return DWRITE_TEXT_ALIGNMENT_TRAILING;
@@ -32,7 +32,7 @@ DWRITE_TEXT_ALIGNMENT to_dw_align(FluxTextAlign a) {
 	}
 }
 
-DWRITE_PARAGRAPH_ALIGNMENT to_dw_para(FluxTextVAlign a) {
+DWRITE_PARAGRAPH_ALIGNMENT flux_text_dwpara(FluxTextVAlign a) {
 	switch (a) {
 	case FLUX_TEXT_VCENTER : return DWRITE_PARAGRAPH_ALIGNMENT_CENTER;
 	case FLUX_TEXT_BOTTOM  : return DWRITE_PARAGRAPH_ALIGNMENT_FAR;
@@ -40,7 +40,7 @@ DWRITE_PARAGRAPH_ALIGNMENT to_dw_para(FluxTextVAlign a) {
 	}
 }
 
-DWRITE_FONT_STYLE to_dw_slant(XentFontSlant slant) {
+DWRITE_FONT_STYLE flux_text_dwslant(XentFontSlant slant) {
 	switch (slant) {
 	case XENT_FONT_SLANT_ITALIC  : return DWRITE_FONT_STYLE_ITALIC;
 	case XENT_FONT_SLANT_OBLIQUE : return DWRITE_FONT_STYLE_OBLIQUE;
@@ -82,7 +82,7 @@ static void apply_run_style(IDWriteTextLayout *layout, char const *utf8, XentTex
 	IDWriteTextLayout_SetFontStretch(
 	  layout, ( DWRITE_FONT_STRETCH ) (run->font_stretch ? run->font_stretch : 5), range
 	);
-	IDWriteTextLayout_SetFontStyle(layout, to_dw_slant(run->slant), range);
+	IDWriteTextLayout_SetFontStyle(layout, flux_text_dwslant(run->slant), range);
 
 	wchar_t family [FLUX_FAMILY_BUF];
 	if (run->font_family && run->font_family [0] && flux_utf8_towchar(run->font_family, family, FLUX_FAMILY_BUF) > 0)
@@ -109,7 +109,7 @@ static void apply_trimming(FluxText *tr, IDWriteTextLayout *layout, char const *
 	if (sign) IDWriteInlineObject_Release(sign);
 }
 
-bool read_line_metrics(IDWriteTextLayout *layout, TextLineMetrics *out) {
+bool flux_text_readlines(IDWriteTextLayout *layout, TextLineMetrics *out) {
 	out->lines    = out->stack;
 	out->count    = 0u;
 
@@ -134,13 +134,13 @@ bool read_line_metrics(IDWriteTextLayout *layout, TextLineMetrics *out) {
 	return true;
 }
 
-void free_line_metrics(TextLineMetrics *m) {
+void flux_text_freelines(TextLineMetrics *m) {
 	if (m->lines != m->stack) free(m->lines);
 	m->lines = m->stack;
 	m->count = 0u;
 }
 
-float kept_line_height(TextLineMetrics const *m, uint32_t max_lines) {
+float flux_text_keptheight(TextLineMetrics const *m, uint32_t max_lines) {
 	uint32_t kept   = (max_lines && max_lines < m->count) ? max_lines : m->count;
 	float    height = 0.0f;
 	for (uint32_t i = 0u; i < kept; ++i) height += m->lines [i].height;
@@ -151,9 +151,9 @@ static void apply_max_lines(IDWriteTextLayout *layout, uint32_t max_lines) {
 	if (max_lines == 0u) return;
 
 	TextLineMetrics m;
-	if (!read_line_metrics(layout, &m)) return;
-	if (m.count > max_lines) IDWriteTextLayout_SetMaxHeight(layout, kept_line_height(&m, max_lines));
-	free_line_metrics(&m);
+	if (!flux_text_readlines(layout, &m)) return;
+	if (m.count > max_lines) IDWriteTextLayout_SetMaxHeight(layout, flux_text_keptheight(&m, max_lines));
+	flux_text_freelines(&m);
 }
 
 static void apply_decorations(IDWriteTextLayout *layout, char const *utf8, uint8_t decorations) {
@@ -165,7 +165,7 @@ static void apply_decorations(IDWriteTextLayout *layout, char const *utf8, uint8
 	if (decorations & XENT_TEXT_DECO_STRIKE) IDWriteTextLayout_SetStrikethrough(layout, TRUE, range);
 }
 
-void text_configure_layout(FluxText *tr, IDWriteTextLayout *layout, char const *utf8, FluxTextStyle const *style) {
+void flux_text_configure(FluxText *tr, IDWriteTextLayout *layout, char const *utf8, FluxTextStyle const *style) {
 	for (uint32_t i = 0u; i < style->run_count; ++i) apply_run_style(layout, utf8, &style->runs [i]);
 	apply_decorations(layout, utf8, style->decorations);
 	apply_trimming(tr, layout, utf8, style->trim);

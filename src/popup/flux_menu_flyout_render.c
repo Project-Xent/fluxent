@@ -108,7 +108,7 @@ static ResolvedColors resolve_colors(FluxMenu const *m, FluxRenderCtx const *rc)
 	ResolvedColors         r;
 	FluxThemeColors const *t    = NULL;
 	bool                   dark = false;
-	menu_resolve_theme(m, &t, &dark);
+	flux_menu_resolvetheme(m, &t, &dark);
 	if (t && t->contrast.active) return resolve_contrast_colors(t->contrast);
 
 	r = (ResolvedColors) {0};

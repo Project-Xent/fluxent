@@ -239,7 +239,7 @@ typedef struct XyHit {
 
 static int xy_hit_node(XyHit *h, XentNodeId n) {
 	XentCtx *ctx = h->input->ctx;
-	if (!xent_sem_enabled(ctx, n) || !input_hit_interactive(h->input, n)) return -1;
+	if (!xent_sem_enabled(ctx, n) || !flux_input_interactive(h->input, n)) return -1;
 	if (flux_node_type(h->info->store, n) == FLUX_CONTROL_SCROLL_BAR) return -1;
 	XyRect b = xy_bounds(h->info, n);
 	if (!xy_intersect(&b, &h->area)) return -1;
@@ -336,4 +336,4 @@ bool flux_input_xyfocus(FluxInput *input, XentNodeId scope, FluxKey dir) {
 	return true;
 }
 
-void input_xy_reset(FluxInput *input) { input->xy = (FluxXyManifolds) {-1.0, -1.0, -1.0, -1.0}; }
+void flux_input_resetxy(FluxInput *input) { input->xy = (FluxXyManifolds) {-1.0, -1.0, -1.0, -1.0}; }

@@ -99,39 +99,39 @@ bool flux_input_setdismissaction(
   FluxInput *input, XentNodeId owner, XentNodeId inside, void (*dismiss)(FluxStore *store, XentNodeId owner)
 );
 
-void input_blur_focused(FluxInput *input);
-void input_clear_node_hover(FluxNodeRec *nd);
-void input_clear_hovered(FluxInput *input);
+void flux_input_blur(FluxInput *input);
+void flux_input_unhovernode(FluxNodeRec *nd);
+void flux_input_clearhover(FluxInput *input);
 
-bool input_update_scroll_drag(FluxInput *input, float px, float py);
-bool input_drive_touch_pan(FluxInput *input, float px, float py);
-bool input_press_scroll_overlay(FluxInput *input, FluxHitResult const *hit, float px, float py);
-bool input_setup_touch_pan(FluxInput *input, FluxHitResult const *hit, float px, float py);
-bool input_setup_refresh_pull(FluxInput *input, FluxHitResult const *hit, float px, float py);
-bool input_drive_refresh_pull(FluxInput *input, float px, float py);
-bool input_finish_refresh_pull(FluxInput *input);
-void input_cancel_refresh_pull(FluxInput *input);
-bool input_finish_scroll_drag(FluxInput *input);
-bool input_release_scroll_buttons(FluxInput *input);
-bool input_finish_touch_pan(FluxInput *input);
-bool input_handle_number_box_wheel(FluxInput *input, XentNodeId node, float delta_y);
-bool input_handle_module_wheel(FluxInput *input, XentNodeId node, float delta_y, float *remaining_y);
-bool input_route_scroll_node(FluxInput *input, XentNodeId node, float *remaining_x, float *remaining_y, bool smooth);
+bool flux_input_updatedrag(FluxInput *input, float px, float py);
+bool flux_input_drivepan(FluxInput *input, float px, float py);
+bool flux_input_pressoverlay(FluxInput *input, FluxHitResult const *hit, float px, float py);
+bool flux_input_setuppan(FluxInput *input, FluxHitResult const *hit, float px, float py);
+bool flux_input_setuppull(FluxInput *input, FluxHitResult const *hit, float px, float py);
+bool flux_input_drivepull(FluxInput *input, float px, float py);
+bool flux_input_finishpull(FluxInput *input);
+void flux_input_cancelpull(FluxInput *input);
+bool flux_input_finishdrag(FluxInput *input);
+bool flux_input_releasebuttons(FluxInput *input);
+bool flux_input_finishpan(FluxInput *input);
+bool flux_input_numberwheel(FluxInput *input, XentNodeId node, float delta_y);
+bool flux_input_modulewheel(FluxInput *input, XentNodeId node, float delta_y, float *remaining_y);
+bool flux_input_routescroll(FluxInput *input, XentNodeId node, float *remaining_x, float *remaining_y, bool smooth);
 void flux_scroll_updatehover(FluxInput *input, XentNodeId hit_node, float px, float py);
-XentNodeId      input_scrollable_ancestor(FluxInput *input, XentNodeId node);
+XentNodeId      flux_input_scrollancestor(FluxInput *input, XentNodeId node);
 
 bool            flux_input_scrollkey(FluxInput *input, FluxKey key);
 bool            flux_input_accelerator(FluxInput *input, FluxKey key);
-void            input_node_abs_rect(FluxInput const *input, XentNodeId node, FluxRect *out);
+void            flux_input_noderect(FluxInput const *input, XentNodeId node, FluxRect *out);
 bool            flux_input_xyfocus(FluxInput *input, XentNodeId root, FluxKey dir);
 bool            flux_input_keyactivate(FluxInput *input, FluxKey key, bool down);
 bool            flux_input_keyrepeated(FluxInput const *input);
-void            input_xy_reset(FluxInput *input);
-bool            input_hit_interactive(FluxInput *input, XentNodeId node);
-bool            input_within(XentCtx const *ctx, XentNodeId node, XentNodeId ancestor);
-bool            input_focus_available(XentCtx const *ctx, XentNodeId node);
-FluxPoint       input_local(XentCtx const *ctx, XentNodeId node, FluxRect const *bounds, float px, float py);
-FluxPoint       input_hit_point(XentCtx const *ctx, FluxHitResult const *hit);
+void            flux_input_resetxy(FluxInput *input);
+bool            flux_input_interactive(FluxInput *input, XentNodeId node);
+bool            flux_input_within(XentCtx const *ctx, XentNodeId node, XentNodeId ancestor);
+bool            flux_input_canfocus(XentCtx const *ctx, XentNodeId node);
+FluxPoint       flux_input_local(XentCtx const *ctx, XentNodeId node, FluxRect const *bounds, float px, float py);
+FluxPoint       flux_input_hitpoint(XentCtx const *ctx, FluxHitResult const *hit);
 
 FluxScrollPhase flux_input_scrollphase(FluxInput const *input);
 

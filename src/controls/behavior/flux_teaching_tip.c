@@ -667,7 +667,7 @@ static void tip_uia_opened(FluxTipRuntime *rt) {
 }
 
 static bool tip_owns_focus(FluxTipRuntime const *rt) {
-	return rt->input && input_within(rt->ctx, flux_input_focus(rt->input), rt->surface);
+	return rt->input && flux_input_within(rt->ctx, flux_input_focus(rt->input), rt->surface);
 }
 
 static void tip_restore_focus(FluxTipRuntime *rt) {

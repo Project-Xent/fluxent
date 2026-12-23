@@ -63,50 +63,50 @@ static XentNodeId tb_create_node_with_parent(XentCtx *ctx, FluxStore *store, Xen
 	return node;
 }
 
+static void tb_destroy(void *component_data) {
+	FluxTextBoxInputState *tb = ( FluxTextBoxInputState * ) component_data;
+	if (!tb) return;
+
+	flux_tb_freeundo(tb);
+	flux_str_free(tb->base.placeholder);
+	flux_str_free(tb->base.font_family);
+	free(tb->buffer);
+	free(tb->flat_buffer);
+	free(tb->ime_buf);
+	flux_nb_finishspin(tb);
+	flux_nb_popupfree(tb);
+	free(tb->nb);
+	free(tb);
+}
+
 static void tb_wire_behaviors(FluxNodeRec *nd, FluxTextBoxInputState *tb) {
 	nd->component_data                  = &tb->base;
 	nd->destroy_component_data          = tb_destroy;
-	nd->behavior.on_pointer_move        = tb_on_pointer_move;
+	nd->behavior.on_pointer_move        = flux_tb_onpointermove;
 	nd->behavior.on_pointer_move_ctx    = tb;
-	nd->behavior.on_focus               = tb_on_focus;
+	nd->behavior.on_focus               = flux_tb_onfocus;
 	nd->behavior.on_focus_ctx           = tb;
-	nd->behavior.on_blur                = tb_on_blur;
+	nd->behavior.on_blur                = flux_tb_onblur;
 	nd->behavior.on_blur_ctx            = tb;
-	nd->behavior.on_key                 = tb_on_key;
+	nd->behavior.on_key                 = flux_tb_onkey;
 	nd->behavior.on_key_ctx             = tb;
-	nd->behavior.on_char                = tb_on_char;
+	nd->behavior.on_char                = flux_tb_onchar;
 	nd->behavior.on_char_ctx            = tb;
-	nd->behavior.on_pointer_down        = tb_on_pointer_down;
+	nd->behavior.on_pointer_down        = flux_tb_onpointerdown;
 	nd->behavior.on_pointer_down_ctx    = tb;
-	nd->behavior.on_click               = tb_on_pointer_finish;
+	nd->behavior.on_click               = flux_tb_onpointerfinish;
 	nd->behavior.on_click_ctx           = tb;
-	nd->behavior.on_cancel              = tb_on_pointer_finish;
+	nd->behavior.on_cancel              = flux_tb_onpointerfinish;
 	nd->behavior.on_cancel_ctx          = tb;
-	nd->behavior.on_ime_composition     = tb_on_ime_composition;
+	nd->behavior.on_ime_composition     = flux_tb_onime;
 	nd->behavior.on_ime_composition_ctx = tb;
-	nd->behavior.on_context_menu        = tb_on_context_menu;
+	nd->behavior.on_context_menu        = flux_tb_oncontextmenu;
 	nd->behavior.on_context_menu_ctx    = tb;
 }
 
 static void tb_attach_app(FluxStore *store, XentNodeId node, FluxApp *app) {
 	FluxNodeRec *nd = flux_store_find(store, node);
 	if (nd && nd->component_data) (( FluxTextBoxInputState * ) nd->component_data)->app = app;
-}
-
-void tb_destroy(void *component_data) {
-	FluxTextBoxInputState *tb = ( FluxTextBoxInputState * ) component_data;
-	if (!tb) return;
-
-	tb_free_undo_redo(tb);
-	flux_str_free(tb->base.placeholder);
-	flux_str_free(tb->base.font_family);
-	free(tb->buffer);
-	free(tb->flat_buffer);
-	free(tb->ime_buf);
-	nb_finish_spin(tb);
-	nb_popup_free(tb);
-	free(tb->nb);
-	free(tb);
 }
 
 static FluxTextBoxInputState *tb_alloc_base(TbBaseSpec const *spec) {
@@ -184,7 +184,7 @@ void flux_textbox_syncime(FluxStore *store, XentNodeId node) {
 	    && nd->component_type != FLUX_CONTROL_PASSWORD_BOX
 	    && nd->component_type != FLUX_CONTROL_NUMBER_BOX)
 		return;
-	tb_update_ime_position(( FluxTextBoxInputState * ) nd->component_data);
+	flux_tb_updateime(( FluxTextBoxInputState * ) nd->component_data);
 }
 
 static XentNodeId tb_create_app_control(TbAppTextControlSpec const *spec) {
@@ -285,7 +285,7 @@ XentNodeId flux_number_init(FluxNumberBoxDesc const *info) {
 			return node;
 		}
 		tb->nb = nb;
-		nb_update_text_to_value(tb);
+		flux_nb_synctext(tb);
 		tb_wire_behaviors(nd, tb);
 	}
 

@@ -152,7 +152,7 @@ static void tv_scroll_into_view(FluxTabViewState *tv, int slot) {
 
 static bool tv_note_focus(FluxTabViewState *tv, XentNodeId scope, int tab) {
 	XentNodeId focus = flux_input_focus(tv->input);
-	if (focus == XENT_NODE_INVALID || !input_within(tv->ctx, focus, scope)) return false;
+	if (focus == XENT_NODE_INVALID || !flux_input_within(tv->ctx, focus, scope)) return false;
 	FluxNodeRec const *nd  = flux_store_find(tv->store, focus);
 	tv->refocus_frames     = TAB_REFOCUS_FRAMES;
 	tv->refocus_suppressed = !nd || nd->state.suppress_focus;
@@ -167,7 +167,7 @@ static bool tv_focus_lost(FluxTabViewState const *tv) {
 	if (focus != tv->refocus_from) return false;
 	XentNodeId top = tv->root;
 	while (xent_node_parent(tv->ctx, top) != XENT_NODE_INVALID) top = xent_node_parent(tv->ctx, top);
-	return !input_within(tv->ctx, focus, top);
+	return !flux_input_within(tv->ctx, focus, top);
 }
 
 static void tv_restore_focus(FluxTabViewState *tv) {

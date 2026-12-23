@@ -180,18 +180,18 @@ static IDWriteTextFormat *create_styled_format(FluxText *tr, FluxTextStyle const
 
 	IDWriteTextFormat *fmt    = NULL;
 	HRESULT            hr     = IDWriteFactory_CreateTextFormat(
-	  tr->factory, family, NULL, weight, to_dw_slant(s->slant), DWRITE_FONT_STRETCH_NORMAL, size, locale, &fmt
+	  tr->factory, family, NULL, weight, flux_text_dwslant(s->slant), DWRITE_FONT_STRETCH_NORMAL, size, locale, &fmt
 	);
 	if (FAILED(hr)) return NULL;
 
-	IDWriteTextFormat_SetTextAlignment(fmt, to_dw_align(s->text_align));
-	IDWriteTextFormat_SetParagraphAlignment(fmt, to_dw_para(s->vert_align));
+	IDWriteTextFormat_SetTextAlignment(fmt, flux_text_dwalign(s->text_align));
+	IDWriteTextFormat_SetParagraphAlignment(fmt, flux_text_dwpara(s->vert_align));
 	IDWriteTextFormat_SetWordWrapping(fmt, wrap);
 	if (s->rtl) IDWriteTextFormat_SetReadingDirection(fmt, DWRITE_READING_DIRECTION_RIGHT_TO_LEFT);
 	return fmt;
 }
 
-IDWriteTextFormat *get_or_create_format_ex(FluxText *tr, FluxTextStyle const *s, DWRITE_WORD_WRAPPING wrap) {
+IDWriteTextFormat *flux_text_format(FluxText *tr, FluxTextStyle const *s, DWRITE_WORD_WRAPPING wrap) {
 	FluxFormatCacheKey spec;
 	char const        *fam = NULL;
 	make_format_spec(s, wrap, &spec, &fam);
@@ -355,7 +355,7 @@ static IDWriteTextLayout *lookup_layout_cache(
 }
 
 IDWriteTextLayout *
-get_or_create_layout_ex(FluxText *tr, TextLayoutRequest const *req, DWRITE_WORD_WRAPPING wrap, int *out_wlen) {
+flux_text_layout(FluxText *tr, TextLayoutRequest const *req, DWRITE_WORD_WRAPPING wrap, int *out_wlen) {
 	FluxLayoutCacheKey spec;
 	char const        *txt = NULL, *fam = NULL;
 	make_layout_spec(req, wrap, &spec, &txt, &fam);
@@ -364,7 +364,7 @@ get_or_create_layout_ex(FluxText *tr, TextLayoutRequest const *req, DWRITE_WORD_
 	IDWriteTextLayout *hit = lookup_layout_cache(c, &spec, txt, fam, b, out_wlen);
 	if (hit) return hit;
 
-	IDWriteTextFormat *fmt = get_or_create_format_ex(tr, req->style, wrap);
+	IDWriteTextFormat *fmt = flux_text_format(tr, req->style, wrap);
 	FluxWideBuffer     wide;
 	if (!fmt || !c || !flux_wide_bufferfromutf8(&wide, txt)) return NULL;
 	IDWriteTextLayout *layout = NULL;
@@ -374,7 +374,7 @@ get_or_create_layout_ex(FluxText *tr, TextLayoutRequest const *req, DWRITE_WORD_
 	int wlen = wide.len;
 	flux_wide_bufferfree(&wide);
 	if (FAILED(hr) || !layout) return NULL;
-	text_configure_layout(tr, layout, txt, req->style);
+	flux_text_configure(tr, layout, txt, req->style);
 	if (out_wlen) *out_wlen = wlen;
 	spec.wlen = wlen;
 	if (!layout_key_init_text(&spec, txt, spec.text_len, fam)) {

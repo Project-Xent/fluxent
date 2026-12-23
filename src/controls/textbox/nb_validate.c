@@ -17,9 +17,9 @@
 #include <windows.h>
 #include <winstring.h>
 
-bool nb_is_number_box(FluxTextBoxInputState *tb) { return tb->nb != NULL; }
+bool flux_nb_is(FluxTextBoxInputState *tb) { return tb->nb != NULL; }
 
-bool nb_spin_enabled(FluxNBExt const *nb, bool up) {
+bool flux_nb_spinenabled(FluxNBExt const *nb, bool up) {
 	if (!nb || isnan(nb->value)) return false;
 	if (nb->is_wrap_enabled || nb->validation != 0) return true;
 	return up ? nb->value < nb->maximum : nb->value > nb->minimum;
@@ -247,28 +247,28 @@ static char *nb_format_value(double v) {
 	return _strdup(plain);
 }
 
-void nb_coerce_value(FluxTextBoxInputState *tb) {
+void flux_nb_coerce(FluxTextBoxInputState *tb) {
 	double v = tb->nb->value;
 	if (isnan(v) || tb->nb->validation != 0) return;
 	if (v > tb->nb->maximum) tb->nb->value = tb->nb->maximum;
 	else if (v < tb->nb->minimum) tb->nb->value = tb->nb->minimum;
 }
 
-void nb_sync_semantics(FluxTextBoxInputState *tb) {
+void flux_nb_syncsem(FluxTextBoxInputState *tb) {
 	xent_sem_setvalue(tb->ctx, tb->node, ( float ) tb->nb->value, ( float ) tb->nb->minimum, ( float ) tb->nb->maximum);
 	xent_sem_setexpanded(tb->ctx, tb->node, tb->nb->spin_placement == 2);
 }
 
-void nb_update_text_to_value(FluxTextBoxInputState *tb) {
+void flux_nb_synctext(FluxTextBoxInputState *tb) {
 	char *text = isnan(tb->nb->value) ? _strdup("") : nb_format_value(tb->nb->value);
 	if (!text) return;
 
-	bool ok = tb_replace_text(tb, text);
+	bool ok = flux_tb_replacetext(tb, text);
 	free(text);
 	if (!ok) return;
 
 	tb->nb->text_updating = true;
-	tb_update_scroll(tb);
+	flux_tb_updatescroll(tb);
 	tb->nb->text_updating = false;
 }
 
@@ -278,10 +278,10 @@ static bool nb_apply_value(FluxTextBoxInputState *tb, double new_value, double *
 	tb->nb->value_updating = true;
 
 	tb->nb->value          = new_value;
-	nb_coerce_value(tb);
-	nb_update_text_to_value(tb);
-	nb_sync_semantics(tb);
-	if (tb->nb->popup) nb_popup_sync(tb);
+	flux_nb_coerce(tb);
+	flux_nb_synctext(tb);
+	flux_nb_syncsem(tb);
+	if (tb->nb->popup) flux_nb_popupsync(tb);
 	tb->nb->value_updating = false;
 
 	new_value              = tb->nb->value;
@@ -299,7 +299,7 @@ static void nb_notify_value(FluxTextBoxInputState *tb, double value) {
 	if (notify) notify(notify_ctx, value);
 }
 
-void nb_project_value(FluxTextBoxInputState *tb, double new_value) { ( void ) nb_apply_value(tb, new_value, NULL); }
+void flux_nb_project(FluxTextBoxInputState *tb, double new_value) { ( void ) nb_apply_value(tb, new_value, NULL); }
 
 static bool nb_unwrap_double(void *ref, double *out) {
 	if (!ref) return false;
@@ -332,7 +332,7 @@ static bool nb_parse(char const *s, double *out) {
 }
 
 static char *nb_trimmed(FluxTextBoxInputState *tb) {
-	char const *s = tb_sync_content(tb);
+	char const *s = flux_tb_synccontent(tb);
 	size_t      n = tb->buf_len;
 	while (n > 0 && strchr(" \t\r\n\f\v", *s)) s++, n--;
 	while (n > 0 && strchr(" \t\r\n\f\v", s [n - 1])) n--;
@@ -351,18 +351,18 @@ static bool nb_apply_input(FluxTextBoxInputState *tb, double *applied) {
 	}
 
 	double parsed;
-	bool   ok = tb->nb->accepts_expression ? nb_expr_compute(text, nb_parse, &parsed) : nb_parse(text, &parsed);
+	bool   ok = tb->nb->accepts_expression ? flux_nb_compute(text, nb_parse, &parsed) : nb_parse(text, &parsed);
 	free(text);
 	if (!ok) {
-		if (tb->nb->validation == 0) nb_update_text_to_value(tb);
+		if (tb->nb->validation == 0) flux_nb_synctext(tb);
 		return false;
 	}
 	if (parsed != tb->nb->value) return nb_apply_value(tb, parsed, applied);
-	nb_update_text_to_value(tb);
+	flux_nb_synctext(tb);
 	return false;
 }
 
-void nb_validate_input(FluxTextBoxInputState *tb) {
+void flux_nb_validate(FluxTextBoxInputState *tb) {
 	double applied;
 	if (nb_apply_input(tb, &applied)) nb_notify_value(tb, applied);
 }
@@ -373,7 +373,7 @@ static double nb_wrap(double v, double min, double max) {
 	return v;
 }
 
-void nb_step_value(FluxTextBoxInputState *tb, double change) {
+void flux_nb_step(FluxTextBoxInputState *tb, double change) {
 	if (tb->app) flux_app_redraw(tb->app);
 	double applied;
 	bool   changed = nb_apply_input(tb, &applied);
@@ -391,6 +391,6 @@ void nb_step_value(FluxTextBoxInputState *tb, double change) {
 	tb->base.cursor_position = tb->buf_len;
 	tb->base.selection_start = tb->buf_len;
 	tb->base.selection_end   = tb->buf_len;
-	tb_update_scroll(tb);
+	flux_tb_updatescroll(tb);
 	if (changed) nb_notify_value(tb, applied);
 }

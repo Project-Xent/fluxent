@@ -1201,7 +1201,7 @@ static FluxTreeHooks const tree_list = {
   .deferred = flux_list_settle,
   .collect  = flux_list_stick,
 };
-static FluxTreeHooks const tree_listitem = {.placed = fluxlistitem_bind_owner, .touch = touch_listitem};
+static FluxTreeHooks const tree_listitem = {.placed = flux_listitem_bindowner, .touch = touch_listitem};
 static FluxTreeHooks const tree_treeview = {
   .content  = flux_tree_contentnode,
   .touch    = touch_self,

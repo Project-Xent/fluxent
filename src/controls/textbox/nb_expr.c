@@ -120,7 +120,7 @@ static bool nb_evaluate(NbList const *post, double *stack, double *out) {
 	return true;
 }
 
-bool nb_expr_compute(char const *text, NbParseFn parse, double *out) {
+bool flux_nb_compute(char const *text, NbParseFn parse, double *out) {
 	size_t  cap = strlen(text) + 1u;
 	NbTok  *buf = ( NbTok * ) malloc(sizeof(NbTok) * cap * 3u);
 	double *st  = ( double * ) malloc(sizeof(double) * cap);

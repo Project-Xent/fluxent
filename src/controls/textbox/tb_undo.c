@@ -54,7 +54,7 @@ static bool tb_history_from_pending(TbEditHistory *out, FluxTextBoxInputState *t
 	memset(out, 0, sizeof(*out));
 	TbPendingEdit const *p            = &tb->pending_edit;
 
-	char const          *content      = tb_sync_content(tb);
+	char const          *content      = flux_tb_synccontent(tb);
 	uint32_t             prefix       = tb_common_prefix(p->text, p->len, content, tb->buf_len);
 	uint32_t             suffix       = tb_common_suffix(p->text, p->len, content, tb->buf_len, prefix);
 	uint32_t             deleted_len  = p->len - prefix - suffix;
@@ -102,10 +102,10 @@ static bool
 tb_replace_span(FluxTextBoxInputState *tb, uint32_t pos, uint32_t remove_len, char const *insert, uint32_t insert_len) {
 	if (pos > tb->buf_len || remove_len > tb->buf_len - pos) return false;
 	if (insert_len > UINT32_MAX - (tb->buf_len - remove_len) - 1u) return false;
-	if (!tb_ensure_cap(tb, tb->buf_len - remove_len + insert_len + 1u)) return false;
+	if (!flux_tb_ensurecap(tb, tb->buf_len - remove_len + insert_len + 1u)) return false;
 
-	if (remove_len > 0) tb_delete_range(tb, pos, pos + remove_len);
-	if (insert_len > 0) tb_insert_utf8(tb, pos, insert, insert_len);
+	if (remove_len > 0) flux_tb_deleterange(tb, pos, pos + remove_len);
+	if (insert_len > 0) flux_tb_insert(tb, pos, insert, insert_len);
 	return true;
 }
 
@@ -132,13 +132,13 @@ static bool tb_history_apply(FluxTextBoxInputState *tb, TbEditHistory *entry, bo
 	return applied;
 }
 
-void tb_push_undo(FluxTextBoxInputState *tb) {
+void flux_tb_pushundo(FluxTextBoxInputState *tb) {
 	if (!tb || tb->applying_history) return;
 
-	tb_commit_pending_undo(tb);
+	flux_tb_commitundo(tb);
 	tb_pending_free(&tb->pending_edit);
 
-	char const *content   = tb_sync_content(tb);
+	char const *content   = flux_tb_synccontent(tb);
 	tb->pending_edit.text = ( char * ) malloc(( size_t ) tb->buf_len + 1u);
 	if (!tb->pending_edit.text) return;
 
@@ -149,7 +149,7 @@ void tb_push_undo(FluxTextBoxInputState *tb) {
 	tb->pending_edit.active    = true;
 }
 
-void tb_commit_pending_undo(FluxTextBoxInputState *tb) {
+void flux_tb_commitundo(FluxTextBoxInputState *tb) {
 	if (!tb || tb->applying_history || !tb->pending_edit.active) return;
 
 	TbEditHistory entry;
@@ -160,35 +160,35 @@ void tb_commit_pending_undo(FluxTextBoxInputState *tb) {
 	tb_pending_free(&tb->pending_edit);
 }
 
-void tb_undo(FluxTextBoxInputState *tb) {
+void flux_tb_undo(FluxTextBoxInputState *tb) {
 	if (!tb) return;
-	tb_commit_pending_undo(tb);
+	flux_tb_commitundo(tb);
 	if (tb->undo_top <= 0) return;
 
 	TbEditHistory entry;
 	if (!tb_history_pop(tb->undo_stack, tb->undo_start, &tb->undo_top, &entry)) return;
 	if (!tb_history_apply(tb, &entry, false)) return;
 	tb_history_push_entry(tb->redo_stack, &tb->redo_start, &tb->redo_top, &entry);
-	tb_update_scroll(tb);
-	tb_update_ime_position(tb);
-	tb_notify_change(tb);
+	flux_tb_updatescroll(tb);
+	flux_tb_updateime(tb);
+	flux_tb_notifychange(tb);
 }
 
-void tb_redo(FluxTextBoxInputState *tb) {
+void flux_tb_redo(FluxTextBoxInputState *tb) {
 	if (!tb) return;
-	tb_commit_pending_undo(tb);
+	flux_tb_commitundo(tb);
 	if (tb->redo_top <= 0) return;
 
 	TbEditHistory entry;
 	if (!tb_history_pop(tb->redo_stack, tb->redo_start, &tb->redo_top, &entry)) return;
 	if (!tb_history_apply(tb, &entry, true)) return;
 	tb_history_push_entry(tb->undo_stack, &tb->undo_start, &tb->undo_top, &entry);
-	tb_update_scroll(tb);
-	tb_update_ime_position(tb);
-	tb_notify_change(tb);
+	flux_tb_updatescroll(tb);
+	flux_tb_updateime(tb);
+	flux_tb_notifychange(tb);
 }
 
-void tb_free_undo_redo(FluxTextBoxInputState *tb) {
+void flux_tb_freeundo(FluxTextBoxInputState *tb) {
 	if (!tb) return;
 	tb_pending_free(&tb->pending_edit);
 	tb_history_clear(tb->undo_stack, &tb->undo_start, &tb->undo_top);

@@ -110,41 +110,39 @@ struct FluxMenu {
 	bool                announced;
 };
 
-void        menu_resolve_theme(FluxMenu const *m, FluxThemeColors const **out_theme, bool *out_is_dark);
+void        flux_menu_resolvetheme(FluxMenu const *m, FluxThemeColors const **out_theme, bool *out_is_dark);
 
-void        menu_measure(FluxMenu *m);
-float       menu_body_inset(FluxMenu const *m);
-float       menu_view_height(FluxMenu const *m);
+void        flux_menu_measure(FluxMenu *m);
+float       flux_menu_bodyinset(FluxMenu const *m);
+float       flux_menu_viewheight(FluxMenu const *m);
 
-void        invalidate(FluxMenu *m);
+void        flux_menu_invalidate(FluxMenu *m);
 
-FluxMenu   *root_of(FluxMenu *m);
+FluxMenu   *flux_menu_root(FluxMenu *m);
 
-void        refresh_active_leaf(FluxMenu *root);
+void        flux_menu_refreshleaf(FluxMenu *root);
 
-int         first_enabled(FluxMenu const *m);
+int         flux_menu_firstenabled(FluxMenu const *m);
 
-int         last_enabled(FluxMenu const *m);
+int         flux_menu_lastenabled(FluxMenu const *m);
 
-int         find_next(FluxMenu const *m, int from, int dir);
+int         flux_menu_findnext(FluxMenu const *m, int from, int dir);
 
-void        menu_focus_row(FluxMenu *m, int index, bool keyboard);
+void        flux_menu_focusrow(FluxMenu *m, int index, bool keyboard);
 
-void        menu_cancel_activation(FluxMenu *m);
+void        flux_menu_cancelactivation(FluxMenu *m);
 
-bool        menu_key_event(FluxMenu *m, FluxKey key, bool down);
+bool        flux_menu_keyevent(FluxMenu *m, FluxKey key, bool down);
 
-bool        _dismiss_internal(FluxMenu *m, bool fire_cb);
+bool        flux_menu_close(FluxMenu *m, bool fire_cb);
 
-void        close_submenu(FluxMenu *m);
+void        flux_menu_closesub(FluxMenu *m);
 
-void        open_submenu(FluxMenu *m, int idx, bool focus_first);
+void        flux_menu_opensub(FluxMenu *m, int idx, bool focus_first);
 
-void        menu_forget_submenu(FluxMenu *m);
 
-void        activate_item(FluxMenu *m, int idx);
+void        flux_menu_activateitem(FluxMenu *m, int idx);
 
-void        menu_rows_layout(FluxMenu *m);
 char const *flux_menu_rowaccesskey(FluxStore *store, XentNodeId node);
 bool        flux_menu_rowaccessinvoke(FluxStore *store, XentNodeId node);
 

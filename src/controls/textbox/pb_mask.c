@@ -16,7 +16,7 @@ static uint32_t pb_count_chars_until(char const *src, uint32_t src_len, uint32_t
 	return cp;
 }
 
-PbGlyph pb_glyph(uint32_t cp) {
+PbGlyph flux_pb_glyph(uint32_t cp) {
 	PbGlyph g = {{0}, 0u};
 	if (cp == 0u || cp > 0x10ffffu || (cp >= 0xd800u && cp <= 0xdfffu)) cp = 0x25cfu;
 	if (cp < 0x80u) {
@@ -43,7 +43,7 @@ static bool pb_write_glyph(char *dst, uint32_t dst_cap, uint32_t *out, PbGlyph c
 	return true;
 }
 
-uint32_t pb_build_mask(char const *src, uint32_t src_len, char *dst, uint32_t dst_cap, PbGlyph g) {
+uint32_t flux_pb_buildmask(char const *src, uint32_t src_len, char *dst, uint32_t dst_cap, PbGlyph g) {
 	uint32_t out = 0;
 	uint32_t pos = 0;
 	while (pos < src_len && src [pos] && pb_write_glyph(dst, dst_cap, &out, &g)) pos = pb_next_char(src, src_len, pos);
@@ -52,7 +52,7 @@ uint32_t pb_build_mask(char const *src, uint32_t src_len, char *dst, uint32_t ds
 	return out;
 }
 
-uint32_t pb_mask_offset_to_original(char const *original, uint32_t original_len, uint32_t mask_byte_offset, PbGlyph g) {
+uint32_t flux_pb_tooriginal(char const *original, uint32_t original_len, uint32_t mask_byte_offset, PbGlyph g) {
 	uint32_t target_cp = mask_byte_offset / g.n;
 	uint32_t cp        = 0;
 	uint32_t pos       = 0;
@@ -60,7 +60,6 @@ uint32_t pb_mask_offset_to_original(char const *original, uint32_t original_len,
 	return pos;
 }
 
-uint32_t
-pb_original_offset_to_mask(char const *original, uint32_t original_len, uint32_t original_byte_offset, PbGlyph g) {
+uint32_t flux_pb_tomask(char const *original, uint32_t original_len, uint32_t original_byte_offset, PbGlyph g) {
 	return pb_count_chars_until(original, original_len, original_byte_offset) * g.n;
 }

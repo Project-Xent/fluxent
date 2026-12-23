@@ -21,9 +21,9 @@
 #define NB_POP_DY    27.0f
 
 static void nb_pop_step(FluxTextBoxInputState *tb, bool up) {
-	if (!tb->base.enabled || !nb_spin_enabled(tb->nb, up)) return;
-	nb_step_value(tb, up ? tb->nb->small_change : -tb->nb->small_change);
-	nb_popup_sync(tb);
+	if (!tb->base.enabled || !flux_nb_spinenabled(tb->nb, up)) return;
+	flux_nb_step(tb, up ? tb->nb->small_change : -tb->nb->small_change);
+	flux_nb_popupsync(tb);
 }
 
 static void       nb_pop_up(void *ctx) { nb_pop_step(( FluxTextBoxInputState * ) ctx, true); }
@@ -88,26 +88,26 @@ static FluxRect nb_pop_anchor(FluxTextBoxInputState *tb) {
 	return (FluxRect) {x, box.y - NB_POP_DY * scale, 0.0f, 0.0f};
 }
 
-float nb_trailing_w(FluxNBExt const *nb) {
+float flux_nb_trailingw(FluxNBExt const *nb) {
 	if (!nb) return 0.0f;
 	if (nb->spin_placement == FLUX_NB_SPIN_INLINE) return FLUX_NUMBER_BOX_SPIN_W;
 	return nb->spin_placement == FLUX_NB_SPIN_COMPACT ? FLUX_NUMBER_BOX_POPUP_IND_W : 0.0f;
 }
 
-void nb_popup_sync(FluxTextBoxInputState *tb) {
+void flux_nb_popupsync(FluxTextBoxInputState *tb) {
 	if (!nb_pop_wanted(tb)) {
 		if (tb->nb && tb->nb->popup) flux_popup_dismiss(tb->nb->popup);
 		return;
 	}
 	if (!tb->nb->popup && !nb_pop_build(tb)) return;
-	flux_prop_repeatenabled(tb->store, tb->nb->pop_up, nb_spin_enabled(tb->nb, true));
-	flux_prop_repeatenabled(tb->store, tb->nb->pop_down, nb_spin_enabled(tb->nb, false));
+	flux_prop_repeatenabled(tb->store, tb->nb->pop_up, flux_nb_spinenabled(tb->nb, true));
+	flux_prop_repeatenabled(tb->store, tb->nb->pop_down, flux_nb_spinenabled(tb->nb, false));
 	if (flux_popup_visible(tb->nb->popup)) return;
 	flux_popup_setrtl(tb->nb->popup, xent_resolved_dir(tb->ctx, tb->node) == XENT_DIRECTION_RTL);
 	flux_popup_show(tb->nb->popup, nb_pop_anchor(tb), FLUX_PLACEMENT_BOTTOM);
 }
 
-void nb_popup_free(FluxTextBoxInputState *tb) {
+void flux_nb_popupfree(FluxTextBoxInputState *tb) {
 	if (!tb->nb) return;
 	flux_popup_destroy(tb->nb->popup);
 	tb->nb->popup = NULL;

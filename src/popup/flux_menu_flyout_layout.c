@@ -116,20 +116,20 @@ static void menu_clamp_scroll(FluxMenu *m, float intrinsic_h, float total_h) {
 	if (m->scroll_y < 0.0f) m->scroll_y = 0.0f;
 }
 
-float menu_body_inset(FluxMenu const *m) {
+float flux_menu_bodyinset(FluxMenu const *m) {
 	if (!m->breadcrumb) return FLUX_MENU_PRESENTER_BORDER;
 	FluxThemeColors const *theme = NULL;
 	bool                   dark  = false;
-	menu_resolve_theme(m, &theme, &dark);
+	flux_menu_resolvetheme(m, &theme, &dark);
 	return theme && theme->contrast.active ? 2.0f : FLUX_MENU_PRESENTER_BORDER;
 }
 
-float menu_view_height(FluxMenu const *m) {
-	return m->total_h - 2.0f * menu_body_inset(m) - FLUX_MENU_PRESENTER_PAD_TOP - FLUX_MENU_PRESENTER_PAD_BOTTOM;
+float flux_menu_viewheight(FluxMenu const *m) {
+	return m->total_h - 2.0f * flux_menu_bodyinset(m) - FLUX_MENU_PRESENTER_PAD_TOP - FLUX_MENU_PRESENTER_PAD_BOTTOM;
 }
 
 static void breadcrumb_flyout_measure(FluxMenu *m, float label_w, float line_h) {
-	float inset  = menu_body_inset(m);
+	float inset  = flux_menu_bodyinset(m);
 	float slot_h = line_h + BREADCRUMB_FLYOUT_PAD_TOP + BREADCRUMB_FLYOUT_PAD_BOT + 2.0f * BREADCRUMB_FLYOUT_MARGIN_V;
 	float rows_h = menu_assign_item_layouts(m, slot_h);
 	float height = fmaxf(40.0f, rows_h + FLUX_MENU_PRESENTER_PAD_TOP + FLUX_MENU_PRESENTER_PAD_BOTTOM + 2.0f * inset);
@@ -174,7 +174,7 @@ static void menu_measure_standard(FluxMenu *m, float max_label, float max_accel,
 	m->total_h = total_h;
 }
 
-void menu_measure(FluxMenu *m) {
+void flux_menu_measure(FluxMenu *m) {
 	menu_scan_item_kinds(m);
 	float label, accel, line_h;
 	menu_measure_columns(m, &label, &accel, &line_h);

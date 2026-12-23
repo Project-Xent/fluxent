@@ -146,7 +146,7 @@ static void dialog_close(FluxDialogRuntime *rt, FluxDialogResult result, XtkEven
 	dialog_anim_remove(rt);
 	dialog_set_card_transform(rt, 1.0f, 1.0f);
 	flux_input_setmodal(rt->input, XENT_NODE_INVALID, NULL, NULL);
-	XentNodeId target = input_focus_available(rt->ctx, rt->return_focus) ? rt->return_focus : XENT_NODE_INVALID;
+	XentNodeId target = flux_input_canfocus(rt->ctx, rt->return_focus) ? rt->return_focus : XENT_NODE_INVALID;
 	flux_input_setfocus(rt->input, target, true);
 	dialog_park(rt);
 	dialog_repaint(rt);

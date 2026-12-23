@@ -120,12 +120,12 @@ static float scroll_step(float at, float start, float extent) {
 }
 
 static void autoscroll(FluxDragDrop const *dd, XentNodeId node, FluxPoint at) {
-	XentNodeId       scroll = input_scrollable_ancestor(dd->env.input, node);
+	XentNodeId       scroll = flux_input_scrollancestor(dd->env.input, node);
 	FluxNodeRec     *nd     = scroll == XENT_NODE_INVALID ? NULL : flux_store_find(dd->env.store, scroll);
 	FluxScrollState *sd     = nd ? ( FluxScrollState * ) nd->component_data : NULL;
 	FluxRect         r      = {0};
 	if (!sd) return;
-	input_node_abs_rect(dd->env.input, scroll, &r);
+	flux_input_noderect(dd->env.input, scroll, &r);
 	float x = fminf(fmaxf(sd->scroll_x + scroll_step(at.x, r.x, r.w), 0.0f), fmaxf(sd->content_w - r.w, 0.0f));
 	float y = fminf(fmaxf(sd->scroll_y + scroll_step(at.y, r.y, r.h), 0.0f), fmaxf(sd->content_h - r.h, 0.0f));
 	if (x == sd->scroll_x && y == sd->scroll_y) return;

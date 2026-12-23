@@ -112,14 +112,14 @@ static void build_start(Watch *w) {
 	BOOL                ok = CreateProcessW(NULL, cmd, NULL, NULL, TRUE, flags, NULL, w->hot->cfg.build_dir, &si, &pi);
 	if (log != INVALID_HANDLE_VALUE) CloseHandle(log);
 	if (!ok) {
-		hot_post_status(w->hot, FLUX_HOT_BUILD_FAILED, GetLastError());
+		flux_hot_poststatus(w->hot, FLUX_HOT_BUILD_FAILED, GetLastError());
 		return;
 	}
 	AssignProcessToJobObject(w->job, pi.hProcess);
 	ResumeThread(pi.hThread);
 	CloseHandle(pi.hThread);
 	w->proc = pi.hProcess;
-	hot_post_status(w->hot, FLUX_HOT_BUILDING, 0u);
+	flux_hot_poststatus(w->hot, FLUX_HOT_BUILDING, 0u);
 }
 
 static void build_cancel(Watch *w) {
@@ -135,8 +135,8 @@ static void build_finish(Watch *w) {
 	GetExitCodeProcess(w->proc, &code);
 	CloseHandle(w->proc);
 	w->proc = NULL;
-	if (code) hot_post_status(w->hot, FLUX_HOT_BUILD_FAILED, code);
-	else hot_report_built(w->hot);
+	if (code) flux_hot_poststatus(w->hot, FLUX_HOT_BUILD_FAILED, code);
+	else flux_hot_reportbuilt(w->hot);
 }
 
 static bool settle(Watch *w) {
@@ -145,7 +145,7 @@ static bool settle(Watch *w) {
 		return true;
 	}
 	if (!file_ready(w->hot->module)) return false;
-	hot_queue_reload(w->hot);
+	flux_hot_queuereload(w->hot);
 	return true;
 }
 
@@ -211,7 +211,7 @@ static DWORD WINAPI watch_main(void *arg) {
 	return 0u;
 }
 
-bool hot_watch_start(FluxHotLoader *hot) {
+bool flux_hot_startwatch(FluxHotLoader *hot) {
 	hot->stop = CreateEventW(NULL, TRUE, FALSE, NULL);
 	if (!hot->stop) return false;
 	hot->thread = CreateThread(NULL, 0, watch_main, hot, 0, NULL);
@@ -221,7 +221,7 @@ bool hot_watch_start(FluxHotLoader *hot) {
 	return false;
 }
 
-void hot_watch_stop(FluxHotLoader *hot) {
+void flux_hot_stopwatch(FluxHotLoader *hot) {
 	SetEvent(hot->stop);
 	WaitForSingleObject(hot->thread, INFINITE);
 	CloseHandle(hot->thread);

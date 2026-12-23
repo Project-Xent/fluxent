@@ -51,7 +51,7 @@ static bool tb_password_show_reveal(FluxTextBoxInputState const *tb, FluxControl
 static float tb_text_reserved_width(FluxTextBoxInputState const *tb, FluxControlType ct, FluxNodeRec const *nd) {
 	if (tb->base.combo_editor) return FLUX_COMBO_EDITOR_RESERVE;
 	if (ct == FLUX_CONTROL_NUMBER_BOX)
-		return nb_trailing_w(tb->nb) + (tb_textbox_show_delete(tb, ct, nd) ? FLUX_NUMBER_BOX_DELETE_BTN_W : 0.0f);
+		return flux_nb_trailingw(tb->nb) + (tb_textbox_show_delete(tb, ct, nd) ? FLUX_NUMBER_BOX_DELETE_BTN_W : 0.0f);
 	if (tb_textbox_show_delete(tb, ct, nd))
 		return tb_clear_button_width(tb->base.suggest_editor) + tb->base.query_reserve;
 	if (tb_password_show_reveal(tb, ct, nd)) return FLUX_PASSWORD_REVEAL_BTN_W;
@@ -87,7 +87,7 @@ static void *tb_scratch_alloc(size_t bytes, void *stack, size_t stack_bytes, boo
 	return malloc(bytes);
 }
 
-bool tb_password_masked(FluxTextBoxInputState *tb) {
+bool flux_tb_masked(FluxTextBoxInputState *tb) {
 	if (flux_node_type(tb->store, tb->node) != FLUX_CONTROL_PASSWORD_BOX || tb->buf_len == 0) return false;
 	if (tb->base.reveal == FLUX_REVEAL_VISIBLE) return false;
 	return tb->base.reveal == FLUX_REVEAL_HIDDEN || !xent_sem_checked(tb->ctx, tb->node);
@@ -96,20 +96,20 @@ bool tb_password_masked(FluxTextBoxInputState *tb) {
 static bool tb_display_text_init(FluxTextBoxInputState *tb, TbDisplayText *display) {
 	memset(display, 0, sizeof(*display));
 
-	char const *content = tb_sync_content(tb);
+	char const *content = flux_tb_synccontent(tb);
 	display->text       = content;
 	display->len        = tb->buf_len;
 	display->cursor     = tb->base.cursor_position;
-	if (!tb_password_masked(tb)) return true;
+	if (!flux_tb_masked(tb)) return true;
 
 	if (tb->buf_len > (UINT32_MAX - 1u) / 4u) return false;
-	PbGlyph g     = pb_glyph(tb->base.mask_char);
+	PbGlyph g     = flux_pb_glyph(tb->base.mask_char);
 	size_t  bytes = ( size_t ) tb->buf_len * g.n + 1u;
 	char   *dst   = bytes <= sizeof(display->stack) ? display->stack : ( char * ) malloc(bytes);
 	if (!dst) return false;
 
-	display->len    = pb_build_mask(content, tb->buf_len, dst, ( uint32_t ) bytes, g);
-	display->cursor = pb_original_offset_to_mask(content, tb->buf_len, tb->base.cursor_position, g);
+	display->len    = flux_pb_buildmask(content, tb->buf_len, dst, ( uint32_t ) bytes, g);
+	display->cursor = flux_pb_tomask(content, tb->buf_len, tb->base.cursor_position, g);
 	display->text   = dst;
 	if (dst != display->stack) display->heap = dst;
 	return true;
@@ -252,7 +252,7 @@ static bool tb_rtl(FluxTextBoxInputState const *tb) {
 	return tb->ctx && xent_resolved_dir(tb->ctx, tb->node) == XENT_DIRECTION_RTL;
 }
 
-FluxTextStyle tb_make_style(FluxTextBoxInputState const *tb) {
+FluxTextStyle flux_tb_style(FluxTextBoxInputState const *tb) {
 	FluxTextStyle ts;
 	memset(&ts, 0, sizeof(ts));
 	ts.font_family = tb->base.font_family;
@@ -266,20 +266,20 @@ FluxTextStyle tb_make_style(FluxTextBoxInputState const *tb) {
 	return ts;
 }
 
-float tb_visible_text_height(FluxTextBoxInputState const *tb, XentRect const *rect) {
+float flux_tb_visibleheight(FluxTextBoxInputState const *tb, XentRect const *rect) {
 	( void ) tb;
 	return rect->h - FLUX_TEXTBOX_PAD_T - FLUX_TEXTBOX_PAD_B;
 }
 
-float tb_layout_width(FluxTextBoxInputState const *tb, float visible_w) {
+float flux_tb_layoutwidth(FluxTextBoxInputState const *tb, float visible_w) {
 	return tb->base.multiline ? visible_w : visible_w + tb->base.scroll_offset_x;
 }
 
 static float tb_measure_content_height(FluxTextBoxInputState *tb, float inner_w) {
 	FluxText *tr = tb->app ? flux_app_text(tb->app) : NULL;
 	if (!tr) return 0.0f;
-	FluxTextStyle ts      = tb_make_style(tb);
-	char const   *content = tb_sync_content(tb);
+	FluxTextStyle ts      = flux_tb_style(tb);
+	char const   *content = flux_tb_synccontent(tb);
 	char const   *text    = (content && content [0]) ? content : (tb->base.placeholder ? tb->base.placeholder : " ");
 	return flux_text_measure(tr, text, &ts, inner_w > 1.0f ? inner_w : 1.0f).h;
 }
@@ -324,7 +324,7 @@ static void  tb_scroll_axis_into_view(float caret_low, float caret_high, float v
 	if (*offset < 0.0f) *offset = 0.0f;
 }
 
-void tb_update_scroll(FluxTextBoxInputState *tb) {
+void flux_tb_updatescroll(FluxTextBoxInputState *tb) {
 	FluxText *tr = tb->app ? flux_app_text(tb->app) : NULL;
 	if (!tr) return;
 
@@ -333,23 +333,23 @@ void tb_update_scroll(FluxTextBoxInputState *tb) {
 	float visible_w = tb_visible_text_width(tb, &rect);
 	if (visible_w <= 0.0f) return;
 
-	FluxTextStyle ts    = tb_make_style(tb);
+	FluxTextStyle ts    = flux_tb_style(tb);
 	TbImeCaret    caret = {0.0f, 0.0f, 0.0f};
-	if (!tb_measure_active_caret(tb, tr, &ts, tb_layout_width(tb, visible_w), &caret)) return;
+	if (!tb_measure_active_caret(tb, tr, &ts, flux_tb_layoutwidth(tb, visible_w), &caret)) return;
 
 	if (!tb->base.multiline) {
-		float logical = tb_rtl(tb) ? tb_layout_width(tb, visible_w) - caret.x : caret.x;
+		float logical = tb_rtl(tb) ? flux_tb_layoutwidth(tb, visible_w) - caret.x : caret.x;
 		tb_scroll_axis_into_view(logical, logical, visible_w, &tb->base.scroll_offset_x);
 	}
 	else {
-		float visible_h = tb_visible_text_height(tb, &rect);
+		float visible_h = flux_tb_visibleheight(tb, &rect);
 		if (visible_h > 0.0f)
 			tb_scroll_axis_into_view(caret.y, caret.y + caret.h, visible_h, &tb->base.scroll_offset_y);
 	}
-	tb_clamp_scroll(tb);
+	flux_tb_clampscroll(tb);
 }
 
-void tb_clamp_scroll(FluxTextBoxInputState *tb) {
+void flux_tb_clampscroll(FluxTextBoxInputState *tb) {
 	FluxText *tr = tb->app ? flux_app_text(tb->app) : NULL;
 	if (!tr) return;
 
@@ -362,7 +362,7 @@ void tb_clamp_scroll(FluxTextBoxInputState *tb) {
 		return;
 	}
 
-	FluxTextStyle ts = tb_make_style(tb);
+	FluxTextStyle ts = flux_tb_style(tb);
 	if (!tb->base.multiline) {
 		float max_x              = tb_measure_active_text_width(tb, tr, &ts) - visible_w;
 		tb->base.scroll_offset_x = tb_clampf(tb->base.scroll_offset_x, 0.0f, max_x > 0.0f ? max_x : 0.0f);
@@ -372,14 +372,14 @@ void tb_clamp_scroll(FluxTextBoxInputState *tb) {
 	tb->base.scroll_offset_x = 0.0f;
 
 	float text_h             = tb_measure_active_text_height(tb, tr, &ts, visible_w);
-	float max_y              = text_h - tb_visible_text_height(tb, &rect);
+	float max_y              = text_h - flux_tb_visibleheight(tb, &rect);
 	tb->pan.content_h        = text_h + FLUX_TEXTBOX_PAD_T + FLUX_TEXTBOX_PAD_B;
 	tb->base.scroll_offset_y = tb_clampf(tb->base.scroll_offset_y, 0.0f, max_y > 0.0f ? max_y : 0.0f);
 }
 
-void tb_scroll_to_end(FluxTextBoxInputState *tb) {
+void flux_tb_scrolltoend(FluxTextBoxInputState *tb) {
 	tb->base.scroll_offset_x = FLT_MAX;
-	tb_clamp_scroll(tb);
+	flux_tb_clampscroll(tb);
 }
 
 void flux_textbox_sync(XentCtx *ctx, XentNodeId node, FluxNodeRec *nd) {
@@ -389,7 +389,7 @@ void flux_textbox_sync(XentCtx *ctx, XentNodeId node, FluxNodeRec *nd) {
 	float visible_w = tb_visible_text_width(tb, &rect);
 	if (visible_w == tb->laid_w) return;
 	tb->laid_w = visible_w;
-	if (tb->base.multiline || tb->base.scroll_offset_x != 0.0f) tb_clamp_scroll(tb);
+	if (tb->base.multiline || tb->base.scroll_offset_x != 0.0f) flux_tb_clampscroll(tb);
 }
 
 static void tb_pan_changed(void *ctx) {
@@ -416,12 +416,12 @@ float flux_textbox_wheel(FluxStore *store, XentNodeId node, float delta) {
 	if (!tb->base.multiline) return 0.0f;
 	float before             = tb->base.scroll_offset_y;
 	tb->base.scroll_offset_y = before + delta;
-	tb_clamp_scroll(tb);
+	flux_tb_clampscroll(tb);
 	return tb->base.scroll_offset_y - before;
 }
 
-void tb_notify_selection(FluxTextBoxInputState *tb) {
-	if (!tb || !tb->store || tb->node == XENT_NODE_INVALID || nb_is_number_box(tb)) return;
+void flux_tb_notifysel(FluxTextBoxInputState *tb) {
+	if (!tb || !tb->store || tb->node == XENT_NODE_INVALID || flux_nb_is(tb)) return;
 	if (flux_node_type(tb->store, tb->node) != FLUX_CONTROL_TEXT_INPUT) return;
 
 	uint32_t a = tb->base.selection_start <= tb->buf_len ? tb->base.selection_start : tb->buf_len;
@@ -434,7 +434,7 @@ void tb_notify_selection(FluxTextBoxInputState *tb) {
 	tb->sel_seen_end    = e;
 	tb->sel_seen_init   = true;
 
-	char const *content = tb_sync_content(tb);
+	char const *content = flux_tb_synccontent(tb);
 	uint32_t    u16_s   = flux_utf8_toutf16offset(content, tb->buf_len, s);
 	uint32_t    u16_e   = flux_utf8_toutf16offset(content, tb->buf_len, e);
 	flux_input_routeevent(
@@ -446,13 +446,13 @@ void tb_notify_selection(FluxTextBoxInputState *tb) {
 	);
 }
 
-void tb_notify_change(FluxTextBoxInputState *tb) {
-	if (!tb->last_op_was_typing) tb_commit_pending_undo(tb);
+void flux_tb_notifychange(FluxTextBoxInputState *tb) {
+	if (!tb->last_op_was_typing) flux_tb_commitundo(tb);
 	flux_textbox_syncheight(tb);
-	char const *content                         = tb_sync_content(tb);
+	char const *content                         = flux_tb_synccontent(tb);
 	void        (*notify)(void *, char const *) = tb->base.on_change;
 	void       *notify_ctx                      = tb->base.on_change_ctx;
-	if (!nb_is_number_box(tb))
+	if (!flux_nb_is(tb))
 		flux_input_routeevent(
 		  flux_store_host(tb->store), tb->node, XTK_EVENT_CHANGE_STRING,
 		  (XtkEventPayload) {
@@ -462,15 +462,15 @@ void tb_notify_change(FluxTextBoxInputState *tb) {
 		  XTK_EVENT_CAUSE_USER
 		);
 	if (notify) notify(notify_ctx, content);
-	tb_notify_selection(tb);
+	flux_tb_notifysel(tb);
 }
 
-void tb_sync_ime_enabled(FluxTextBoxInputState *tb) {
+void flux_tb_syncimeenabled(FluxTextBoxInputState *tb) {
 	FluxWindow *window = tb->app ? flux_app_window(tb->app) : NULL;
 	flux_window_setimeenabled(window, flux_node_type(tb->store, tb->node) != FLUX_CONTROL_PASSWORD_BOX);
 }
 
-void tb_update_ime_position(FluxTextBoxInputState *tb) {
+void flux_tb_updateime(FluxTextBoxInputState *tb) {
 	FluxWindow *window = tb->app ? flux_app_window(tb->app) : NULL;
 	FluxText   *tr     = tb->app ? flux_app_text(tb->app) : NULL;
 	if (!window || !tr) return;
@@ -479,19 +479,19 @@ void tb_update_ime_position(FluxTextBoxInputState *tb) {
 	xent_layout_rect(tb->ctx, tb->node, &rect);
 	tb_apply_parent_scroll_offsets(tb, &rect);
 
-	FluxTextStyle ts = tb_make_style(tb);
+	FluxTextStyle ts = flux_tb_style(tb);
 	ts.vert_align    = FLUX_TEXT_TOP;
 	float visible_w  = tb_visible_text_width(tb, &rect);
 	if (visible_w <= 0.0f) return;
 	TbImeCaret measured = {0.0f, 0.0f, 0.0f};
-	bool       ok       = tb_measure_active_caret(tb, tr, &ts, tb_layout_width(tb, visible_w), &measured);
+	bool       ok       = tb_measure_active_caret(tb, tr, &ts, flux_tb_layoutwidth(tb, visible_w), &measured);
 	if (!ok) return;
 
-	float   lx  = FLUX_TEXTBOX_PAD_L - tb->base.scroll_offset_x;
-	float   cx  = rect.x + (tb_rtl(tb) ? rect.w - lx - tb_layout_width(tb, visible_w) + measured.x : lx + measured.x);
-	float   cy  = rect.y + FLUX_TEXTBOX_PAD_T + measured.y - tb->base.scroll_offset_y;
-	float   ch  = measured.h > 0.0f ? measured.h : (ts.font_size > 0.0f ? ts.font_size : 14.0f) * 1.2f;
-	FluxDpi dpi = flux_window_dpi(window);
+	float lx = FLUX_TEXTBOX_PAD_L - tb->base.scroll_offset_x;
+	float cx = rect.x + (tb_rtl(tb) ? rect.w - lx - flux_tb_layoutwidth(tb, visible_w) + measured.x : lx + measured.x);
+	float cy = rect.y + FLUX_TEXTBOX_PAD_T + measured.y - tb->base.scroll_offset_y;
+	float ch = measured.h > 0.0f ? measured.h : (ts.font_size > 0.0f ? ts.font_size : 14.0f) * 1.2f;
+	FluxDpi dpi     = flux_window_dpi(window);
 	float   x_scale = dpi.dpi_x / FLUX_DPI_BASE;
 	float   y_scale = dpi.dpi_y / FLUX_DPI_BASE;
 

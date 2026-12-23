@@ -96,7 +96,7 @@ static bool keys_match(wchar_t const *key, wchar_t const *prefix, int n) {
 }
 
 static bool keys_eligible(FluxUiaContext const *info, XentNodeId node, XentRect *seen) {
-	if (!input_focus_available(info->ctx, node)) return false;
+	if (!flux_input_canfocus(info->ctx, node)) return false;
 	if (!xent_focusable(info->ctx, node) && flux_cmdbar_accesssource(info->store, node) == XENT_NODE_INVALID)
 		return false;
 	XentRect visual;
@@ -104,7 +104,7 @@ static bool keys_eligible(FluxUiaContext const *info, XentNodeId node, XentRect 
 }
 
 static XentNodeId keys_root(FluxUiaContext const *info, FluxInput const *input) {
-	return input->modal_root != XENT_NODE_INVALID && input_within(info->ctx, input->modal_root, info->root)
+	return input->modal_root != XENT_NODE_INVALID && flux_input_within(info->ctx, input->modal_root, info->root)
 	       ? input->modal_root
 	       : info->root;
 }

@@ -102,7 +102,7 @@ static XentNodeId fly_anchor_node(FluxNavViewState const *d, int owner) {
 
 static void fly_restore_focus(FluxNavViewState *d, int owner) {
 	XentNodeId focus = flux_input_focus(d->input);
-	if (!input_within(d->ctx, focus, d->fly_root)) return;
+	if (!flux_input_within(d->ctx, focus, d->fly_root)) return;
 	XentNodeId anchor = fly_anchor_node(d, owner);
 	if (anchor == XENT_NODE_INVALID || xent_collapsed(d->ctx, anchor)) {
 		flux_input_setfocus(d->input, XENT_NODE_INVALID, false);

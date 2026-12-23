@@ -96,7 +96,7 @@ static bool top_activate_key(FluxNavViewItem *it, FluxKey key, bool down) {
 bool flux_nav_topkey(void *ctx, FluxKey key, bool down) {
 	FluxNavViewItem  *it     = ctx;
 	FluxNavViewState *d      = it->nav;
-	bool              in_fly = flux_nav_flyshows(d, it) && input_within(d->ctx, it->node, d->fly_root);
+	bool              in_fly = flux_nav_flyshows(d, it) && flux_input_within(d->ctx, it->node, d->fly_root);
 	if (!d->input || (d->mode != FLUX_NAV_TOP && !in_fly)) return false;
 	if (top_activate_key(it, key, down)) return true;
 	if (!down) return false;

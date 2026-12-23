@@ -67,10 +67,10 @@ static void split_restore_focus(FluxSplitViewState *d) {
 	if (!input) return;
 	XentNodeId content = xent_node_first(ctx, d->node);
 	XentNodeId pane    = content != XENT_NODE_INVALID ? xent_node_next(ctx, content) : XENT_NODE_INVALID;
-	if (previous == XENT_NODE_INVALID && !input_within(ctx, flux_input_focus(input), pane)) return;
+	if (previous == XENT_NODE_INVALID && !flux_input_within(ctx, flux_input_focus(input), pane)) return;
 	if (flux_input_focuswithin(input, previous, suppressed)) return;
 	if (flux_input_focuswithin(input, content, suppressed)) return;
-	if (input_within(ctx, flux_input_focus(input), pane)) flux_input_setfocus(input, XENT_NODE_INVALID, true);
+	if (flux_input_within(ctx, flux_input_focus(input), pane)) flux_input_setfocus(input, XENT_NODE_INVALID, true);
 }
 
 static void split_light_dismiss(FluxStore *store, XentNodeId node) {

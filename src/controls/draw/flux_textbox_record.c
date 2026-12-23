@@ -630,15 +630,15 @@ pb_masked_snapshot(FluxRenderSnap const *snap, bool has_text, bool revealed, cha
 	if (!has_text || revealed) return masked;
 
 	uint32_t text_len = ( uint32_t ) strlen(snap->u.textbox.text_content);
-	PbGlyph  g        = pb_glyph(snap->u.textbox.mask_char);
-	pb_build_mask(snap->u.textbox.text_content, text_len, mask_buf, ( uint32_t ) mask_cap, g);
+	PbGlyph  g        = flux_pb_glyph(snap->u.textbox.mask_char);
+	flux_pb_buildmask(snap->u.textbox.text_content, text_len, mask_buf, ( uint32_t ) mask_cap, g);
 	masked.u.textbox.text_content = mask_buf;
 	masked.u.textbox.edit.cursor_position
-	  = pb_original_offset_to_mask(snap->u.textbox.text_content, text_len, snap->u.textbox.edit.cursor_position, g);
+	  = flux_pb_tomask(snap->u.textbox.text_content, text_len, snap->u.textbox.edit.cursor_position, g);
 	masked.u.textbox.edit.selection_start
-	  = pb_original_offset_to_mask(snap->u.textbox.text_content, text_len, snap->u.textbox.edit.selection_start, g);
+	  = flux_pb_tomask(snap->u.textbox.text_content, text_len, snap->u.textbox.edit.selection_start, g);
 	masked.u.textbox.edit.selection_end
-	  = pb_original_offset_to_mask(snap->u.textbox.text_content, text_len, snap->u.textbox.edit.selection_end, g);
+	  = flux_pb_tomask(snap->u.textbox.text_content, text_len, snap->u.textbox.edit.selection_end, g);
 	masked.u.textbox.edit.composition_text   = NULL;
 	masked.u.textbox.edit.composition_length = 0;
 	masked.u.textbox.edit.composition_cursor = 0;

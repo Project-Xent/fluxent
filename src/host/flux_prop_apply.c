@@ -339,7 +339,7 @@ static void prop_text_input_enabled(FluxStore *store, XentNodeId id, FluxControl
 void flux_prop_textboxcontent(FluxStore *store, XentNodeId id, char const *content) {
 	FluxTextBoxInputState *tb = text_input_data(store, id, FLUX_CONTROL_TEXT_INPUT);
 	if (!tb) return;
-	tb_replace_text(tb, content);
+	flux_tb_replacetext(tb, content);
 	flux_textbox_syncheight(tb);
 }
 
@@ -397,14 +397,14 @@ static void tb_apply_sel_bytes(FluxTextBoxInputState *tb, uint32_t byte_s, uint3
 	tb->sel_seen_start       = byte_s;
 	tb->sel_seen_end         = byte_e;
 	tb->sel_seen_init        = true;
-	tb_update_scroll(tb);
-	tb_update_ime_position(tb);
+	flux_tb_updatescroll(tb);
+	flux_tb_updateime(tb);
 }
 
 void flux_prop_textboxselstart(FluxStore *store, XentNodeId id, int32_t start) {
 	FluxTextBoxInputState *tb = text_input_data(store, id, FLUX_CONTROL_TEXT_INPUT);
 	if (!tb) return;
-	char const *c = tb_sync_content(tb);
+	char const *c = flux_tb_synccontent(tb);
 	uint32_t    cur_s
 	  = tb->base.selection_start < tb->base.selection_end ? tb->base.selection_start : tb->base.selection_end;
 	uint32_t cur_e
@@ -422,7 +422,7 @@ void flux_prop_textboxselstart(FluxStore *store, XentNodeId id, int32_t start) {
 void flux_prop_textboxsellength(FluxStore *store, XentNodeId id, int32_t length) {
 	FluxTextBoxInputState *tb = text_input_data(store, id, FLUX_CONTROL_TEXT_INPUT);
 	if (!tb) return;
-	char const *c = tb_sync_content(tb);
+	char const *c = flux_tb_synccontent(tb);
 	uint32_t    cur_s
 	  = tb->base.selection_start < tb->base.selection_end ? tb->base.selection_start : tb->base.selection_end;
 	if (cur_s > tb->buf_len) cur_s = tb->buf_len;
@@ -521,7 +521,7 @@ void flux_prop_nodedragfiles(FluxStore *store, XentNodeId id, char const *paths)
 
 void flux_prop_passwordcontent(FluxStore *store, XentNodeId id, char const *content) {
 	FluxTextBoxInputState *tb = text_input_data(store, id, FLUX_CONTROL_PASSWORD_BOX);
-	if (tb) tb_replace_text(tb, content);
+	if (tb) flux_tb_replacetext(tb, content);
 }
 
 void flux_prop_passwordplaceholder(FluxStore *store, XentNodeId id, char const *placeholder) {
@@ -535,7 +535,7 @@ void flux_prop_passwordchar(FluxStore *store, XentNodeId id, char const *ch) {
 	uint32_t cp = 0u;
 	if (ch && ch [0]) flux_utf8_decode(ch, ( uint32_t ) strlen(ch), 0u, &cp);
 	tb->base.mask_char = cp ? cp : 0x25cfu;
-	tb_update_scroll(tb);
+	flux_tb_updatescroll(tb);
 }
 
 void flux_prop_passwordreveal(FluxStore *store, XentNodeId id, uint32_t mode) {
@@ -546,7 +546,7 @@ void flux_prop_passwordreveal(FluxStore *store, XentNodeId id, uint32_t mode) {
 		tb->password_show_plain = false;
 		xent_sem_setchecked(tb->ctx, tb->node, 0);
 	}
-	tb_update_scroll(tb);
+	flux_tb_updatescroll(tb);
 }
 
 void flux_prop_passwordenabled(FluxStore *store, XentNodeId id, bool enabled) {
@@ -561,7 +561,7 @@ static FluxTextBoxInputState *numberbox_data(FluxStore *store, XentNodeId id) {
 
 void flux_prop_numberboxvalue(FluxStore *store, XentNodeId id, double value) {
 	FluxTextBoxInputState *tb = numberbox_data(store, id);
-	if (tb) nb_project_value(tb, value);
+	if (tb) flux_nb_project(tb, value);
 }
 
 void flux_prop_numberboxrange(FluxStore *store, XentNodeId id, double min_val, double max_val) {
@@ -569,9 +569,9 @@ void flux_prop_numberboxrange(FluxStore *store, XentNodeId id, double min_val, d
 	if (!tb) return;
 	tb->nb->minimum = min_val;
 	tb->nb->maximum = max_val;
-	nb_coerce_value(tb);
-	nb_update_text_to_value(tb);
-	nb_sync_semantics(tb);
+	flux_nb_coerce(tb);
+	flux_nb_synctext(tb);
+	flux_nb_syncsem(tb);
 }
 
 void flux_prop_numberboxstep(FluxStore *store, XentNodeId id, double step) {
@@ -589,15 +589,15 @@ void flux_prop_numberboxvalidation(FluxStore *store, XentNodeId id, uint32_t mod
 	FluxTextBoxInputState *tb = numberbox_data(store, id);
 	if (!tb || mode > FLUX_NB_VALIDATE_DISABLED) return;
 	tb->nb->validation = ( uint8_t ) mode;
-	nb_coerce_value(tb);
-	nb_popup_sync(tb);
+	flux_nb_coerce(tb);
+	flux_nb_popupsync(tb);
 }
 
 void flux_prop_numberboxwrap(FluxStore *store, XentNodeId id, bool wrap) {
 	FluxTextBoxInputState *tb = numberbox_data(store, id);
 	if (!tb) return;
 	tb->nb->is_wrap_enabled = wrap;
-	nb_popup_sync(tb);
+	flux_nb_popupsync(tb);
 }
 
 void flux_prop_numberboxexpression(FluxStore *store, XentNodeId id, bool accepts) {
@@ -614,9 +614,9 @@ void flux_prop_numberboxspin(FluxStore *store, XentNodeId id, uint32_t placement
 	FluxTextBoxInputState *tb = numberbox_data(store, id);
 	if (!tb || placement > FLUX_NB_SPIN_INLINE) return;
 	tb->nb->spin_placement = ( uint8_t ) placement;
-	nb_sync_semantics(tb);
-	nb_popup_sync(tb);
-	tb_update_scroll(tb);
+	flux_nb_syncsem(tb);
+	flux_nb_popupsync(tb);
+	flux_tb_updatescroll(tb);
 }
 
 void flux_prop_numberboxchanges(FluxStore *store, XentNodeId id, double small_step, double large_step) {

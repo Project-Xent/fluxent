@@ -155,9 +155,9 @@ static bool tb_winrt_token_at(
 	return *out_end > *out_start;
 }
 
-uint32_t tb_buffer_word_start(FluxTextBoxInputState *tb, uint32_t pos) {
+uint32_t flux_tb_wordstart(FluxTextBoxInputState *tb, uint32_t pos) {
 	if (!tb || !tb->buffer || pos == 0u) return 0u;
-	char const *s = tb_sync_content(tb);
+	char const *s = flux_tb_synccontent(tb);
 	uint32_t    p = pos > tb->buf_len ? tb->buf_len : pos;
 	while (p > 0u) {
 		uint32_t pp = tb_prev_utf8_pos(s, p);
@@ -178,9 +178,9 @@ static uint32_t tb_skip_spaces(char const *s, uint32_t len, uint32_t p) {
 	return p;
 }
 
-uint32_t tb_buffer_word_end(FluxTextBoxInputState *tb, uint32_t pos) {
+uint32_t flux_tb_wordend(FluxTextBoxInputState *tb, uint32_t pos) {
 	if (!tb || !tb->buffer || pos >= tb->buf_len) return tb ? tb->buf_len : 0u;
-	char const *s = tb_sync_content(tb);
+	char const *s = flux_tb_synccontent(tb);
 	if (tb_class_at(s, tb->buf_len, pos) != TB_WC_WORD) return tb_fallback_word_end(s, tb->buf_len, pos);
 	char const *lang  = tb->ctx ? xent_resolved_lang(tb->ctx, tb->node) : NULL;
 	uint32_t    start = 0u, end = 0u;

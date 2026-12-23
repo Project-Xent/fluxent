@@ -49,7 +49,7 @@ void flux_text_destroy(FluxText *tr) {
 
 static IDWriteTextLayout *text_layout_from_utf8(TextLayoutRequest const *req, int *out_wlen) {
 	DWRITE_WORD_WRAPPING wrap = req->style->word_wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP;
-	return get_or_create_layout_ex(req->tr, req, wrap, out_wlen);
+	return flux_text_layout(req->tr, req, wrap, out_wlen);
 }
 
 static bool text_ensure_shared_brush(FluxText *tr, ID2D1RenderTarget *rt, FluxColor color) {
@@ -277,10 +277,10 @@ uint32_t flux_text_lines(FluxTextLayoutQuery const *query, FluxTextLine *out, ui
 	TextLayoutRequest  req    = text_layout_request(query, safe);
 	IDWriteTextLayout *layout = text_layout_from_utf8(&req, NULL);
 	TextLineMetrics    m;
-	bool               ok = layout && read_line_metrics(layout, &m);
+	bool               ok = layout && flux_text_readlines(layout, &m);
 	uint32_t           n  = ok ? m.count : 0u;
 	if (ok && out) text_copy_lines(&m, out, max_lines);
-	if (ok) free_line_metrics(&m);
+	if (ok) flux_text_freelines(&m);
 	return n;
 }
 

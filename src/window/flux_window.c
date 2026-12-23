@@ -803,7 +803,7 @@ static LRESULT window_on_key_message(FluxWindow *win, WPARAM wp, bool down, bool
 	win->key_repeated  = repeated;
 	win->suppress_char = false;
 	if (key != FLUX_KEY_NONE && win->on_key) win->on_key(win->key_ctx, key, down);
-	else if (key == FLUX_KEY_NONE && down && win->active_menu) menu_cancel_activation(win->active_menu);
+	else if (key == FLUX_KEY_NONE && down && win->active_menu) flux_menu_cancelactivation(win->active_menu);
 	return 0;
 }
 
@@ -948,7 +948,6 @@ static void window_menu_enable(HMENU menu, UINT cmd, bool enabled) {
 	EnableMenuItem(menu, cmd, MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
 }
 
-/* Opens the window's system menu, with its items set for the window's state as DefWindowProc would. */
 static void window_open_system_menu(FluxWindow *win, HWND hwnd, int x, int y) {
 	HMENU menu = win->system_menu;
 	if (!menu) return;

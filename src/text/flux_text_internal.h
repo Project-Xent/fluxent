@@ -119,20 +119,20 @@ typedef struct TextLineMetrics {
 	UINT32               count;
 } TextLineMetrics;
 
-DWRITE_WORD_WRAPPING       policy_to_dwrite_wrapping(XentLineBreakPolicy policy, XentMeasureMode mode);
-float                      constraint_for_mode(float width_constraint, XentMeasureMode mode);
-DWRITE_TEXT_ALIGNMENT      to_dw_align(FluxTextAlign a);
-DWRITE_PARAGRAPH_ALIGNMENT to_dw_para(FluxTextVAlign a);
-DWRITE_FONT_STYLE          to_dw_slant(XentFontSlant slant);
-bool                       read_line_metrics(IDWriteTextLayout *layout, TextLineMetrics *out);
-void                       free_line_metrics(TextLineMetrics *m);
-float                      kept_line_height(TextLineMetrics const *m, uint32_t max_lines);
-void text_configure_layout(FluxText *tr, IDWriteTextLayout *layout, char const *utf8, FluxTextStyle const *style);
+DWRITE_WORD_WRAPPING       flux_text_dwwrap(XentLineBreakPolicy policy, XentMeasureMode mode);
+float                      flux_text_constraint(float width_constraint, XentMeasureMode mode);
+DWRITE_TEXT_ALIGNMENT      flux_text_dwalign(FluxTextAlign a);
+DWRITE_PARAGRAPH_ALIGNMENT flux_text_dwpara(FluxTextVAlign a);
+DWRITE_FONT_STYLE          flux_text_dwslant(XentFontSlant slant);
+bool                       flux_text_readlines(IDWriteTextLayout *layout, TextLineMetrics *out);
+void                       flux_text_freelines(TextLineMetrics *m);
+float                      flux_text_keptheight(TextLineMetrics const *m, uint32_t max_lines);
+void flux_text_configure(FluxText *tr, IDWriteTextLayout *layout, char const *utf8, FluxTextStyle const *style);
 
 void flux_text_cachesrelease(FluxText *tr);
-IDWriteTextFormat *get_or_create_format_ex(FluxText *tr, FluxTextStyle const *s, DWRITE_WORD_WRAPPING wrap);
+IDWriteTextFormat *flux_text_format(FluxText *tr, FluxTextStyle const *s, DWRITE_WORD_WRAPPING wrap);
 IDWriteTextLayout *
-get_or_create_layout_ex(FluxText *tr, TextLayoutRequest const *req, DWRITE_WORD_WRAPPING wrap, int *out_wlen);
+flux_text_layout(FluxText *tr, TextLayoutRequest const *req, DWRITE_WORD_WRAPPING wrap, int *out_wlen);
 uint32_t flux_text_selectionforheight(FluxTextSelectionQuery const *query, float height, uint32_t *total);
 
 #endif

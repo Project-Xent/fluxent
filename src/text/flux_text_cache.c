@@ -16,10 +16,6 @@ static uint64_t fnv1a_bytes(void const *data, size_t len) {
 	return fnv1a_from(UINT64_C(0xcbf29ce484222325), data, len);
 }
 
-static uint64_t fnv1a_str_from(uint64_t seed, char const *s) {
-	return s ? fnv1a_from(seed, s, strlen(s) + 1u) : fnv1a_from(seed, "", 1u);
-}
-
 static uint32_t float_to_bits(float f) {
 	uint32_t bits;
 	memcpy(&bits, &f, sizeof(bits));
@@ -236,7 +232,7 @@ static uint64_t hash_style_extras(FluxTextStyle const *s) {
 		h                    = fnv1a_from(h, &r->font_weight, sizeof(r->font_weight));
 		h                    = fnv1a_from(h, &r->font_stretch, sizeof(r->font_stretch));
 		h                    = fnv1a_from(h, &r->slant, sizeof(r->slant));
-		h                    = fnv1a_str_from(h, r->font_family);
+		h = r->font_family ? fnv1a_from(h, r->font_family, strlen(r->font_family) + 1u) : fnv1a_from(h, "", 1u);
 	}
 	return h;
 }

@@ -133,10 +133,6 @@ static uint32_t pack_premul_bgra(uint8_t const *s, FluxPixelFormat fmt) {
 	return b | (g << 8u) | (r << 16u) | (a << 24u);
 }
 
-static void convert_pixels_row(uint32_t *dst, uint8_t const *src, uint32_t w, FluxPixelFormat fmt) {
-	for (uint32_t x = 0u; x < w; x++) dst [x] = pack_premul_bgra(src + ( size_t ) x * 4u, fmt);
-}
-
 static uint8_t *convert_pixels_bgra(void const *pixels, uint32_t w, uint32_t h, uint32_t stride, FluxPixelFormat fmt) {
 	if (!pixels || w == 0u || h == 0u || ( unsigned ) fmt > FLUX_PIXEL_RGBA8_PREMUL) return NULL;
 	if (w > UINT32_MAX / 4u || ( size_t ) w * 4u > SIZE_MAX / ( size_t ) h) return NULL;
@@ -145,10 +141,11 @@ static uint8_t *convert_pixels_bgra(void const *pixels, uint32_t w, uint32_t h, 
 	if (stride < min_stride) return NULL;
 	uint8_t *out = ( uint8_t * ) malloc(( size_t ) min_stride * ( size_t ) h);
 	if (!out) return NULL;
-	for (uint32_t y = 0u; y < h; y++)
-		convert_pixels_row(
-		  ( uint32_t * ) (out + ( size_t ) y * min_stride), ( uint8_t const * ) pixels + ( size_t ) y * stride, w, fmt
-		);
+	for (uint32_t y = 0u; y < h; y++) {
+		uint32_t      *dst = ( uint32_t * ) (out + ( size_t ) y * min_stride);
+		uint8_t const *src = ( uint8_t const * ) pixels + ( size_t ) y * stride;
+		for (uint32_t x = 0u; x < w; x++) dst [x] = pack_premul_bgra(src + ( size_t ) x * 4u, fmt);
+	}
 	return out;
 }
 

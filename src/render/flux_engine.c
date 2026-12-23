@@ -179,15 +179,6 @@ static void collect_emit_clip(FluxEngine *eng, CollectFrame const *frame, XentRe
 	engine_push(eng, &cmd);
 }
 
-static void collect_emit_clip_top(FluxEngine *eng, CollectFrame const *frame, XentRect const *rect, float top) {
-	FluxRenderCommand cmd;
-	memset(&cmd, 0, sizeof(cmd));
-	cmd.phase       = FLUX_PHASE_MAIN;
-	cmd.clip_action = FLUX_CLIP_PUSH;
-	cmd.bounds      = (FluxRect) {frame->abs_x, frame->abs_y + top, rect->w, rect->h > top ? rect->h - top : 0.0f};
-	engine_push(eng, &cmd);
-}
-
 static bool node_has_transform(FluxNodeRec const *nd) {
 	if (!nd) return false;
 	if (nd->render_scale != 1.0f || nd->render_scale_x != 1.0f || nd->render_scale_y != 1.0f) return true;
@@ -254,21 +245,17 @@ static void collect_emit_item_opacity(FluxEngine *eng, CollectFrame const *frame
 	engine_push(eng, &cmd);
 }
 
-static void collect_item_content(CollectFrame *frame) {
-	if (frame->snapshot.type == FLUX_CONTROL_TEXT) frame->snapshot.u.text.item_color = frame->item_text_color;
-	if (frame->snapshot.type != FLUX_CONTROL_LIST_ITEM) return;
-	frame->item_text_color  = collect_item_text_color(&frame->snapshot, &frame->state);
-	uint8_t kind            = frame->snapshot.u.list_item.kind;
-	frame->dim_item_content = !frame->state.enabled && (kind == XTK_LIST_KIND_LIST || kind == XTK_LIST_KIND_GRID);
-}
-
 static void collect_control_snapshot(FluxEngine *eng, XentCtx *ctx, CollectFrame *frame, FluxNodeRec *nd) {
 	collect_update_scroll_extent(eng, ctx, frame->node, nd);
 	FluxControlModule const *m = nd && nd->component_data ? flux_module_get(nd->component_type) : NULL;
 	if (m && m->tree && m->tree->collect) ( void ) m->tree->collect(ctx, eng->store, frame->node, nd);
 	flux_snapshot_build(&frame->snapshot, ctx, frame->node, nd);
 	frame->state = compute_control_state(ctx, frame->node, nd, eng->window_active);
-	collect_item_content(frame);
+	if (frame->snapshot.type == FLUX_CONTROL_TEXT) frame->snapshot.u.text.item_color = frame->item_text_color;
+	if (frame->snapshot.type != FLUX_CONTROL_LIST_ITEM) return;
+	frame->item_text_color  = collect_item_text_color(&frame->snapshot, &frame->state);
+	uint8_t kind            = frame->snapshot.u.list_item.kind;
+	frame->dim_item_content = !frame->state.enabled && (kind == XTK_LIST_KIND_LIST || kind == XTK_LIST_KIND_GRID);
 }
 
 static FluxPrevRender node_effective_render(FluxNodeRec const *nd) {
@@ -308,11 +295,6 @@ static bool render_transform_moved(FluxNodeRec const *nd) {
 	    || p->clip_subtree != cur.clip_subtree;
 }
 
-static void render_save_prev(FluxNodeRec *nd) {
-	nd->has_prev_render = true;
-	nd->prev_render     = node_effective_render(nd);
-}
-
 static void
 collect_track_scroll_dirty(FluxEngine *eng, CollectFrame const *frame, FluxNodeRec *nd, FluxRect const *bounds) {
 	if (!frame->is_scroll || !nd->component_data) return;
@@ -343,7 +325,8 @@ static void collect_track_node_dirty(
 	if (changed) {
 		if (nd->has_prev_bounds) engine_expand_dirty(eng, &nd->prev_bounds, FLUX_DIRTY_PAD);
 		engine_expand_dirty(eng, &bounds, FLUX_DIRTY_PAD);
-		render_save_prev(nd);
+		nd->has_prev_render = true;
+		nd->prev_render     = node_effective_render(nd);
 	}
 	nd->prev_bounds     = bounds;
 	nd->has_prev_bounds = true;
@@ -389,7 +372,15 @@ static void collect_emit_main(FluxEngine *eng, XentCtx *ctx, CollectFrame *frame
 		frame->under_transform = true;
 	}
 	frame->clipped_top = nd && nd->clip_top > 0.0f;
-	if (frame->clipped_top) collect_emit_clip_top(eng, frame, &rect, nd->clip_top);
+	if (frame->clipped_top) {
+		FluxRenderCommand cmd;
+		memset(&cmd, 0, sizeof(cmd));
+		cmd.phase       = FLUX_PHASE_MAIN;
+		cmd.clip_action = FLUX_CLIP_PUSH;
+		cmd.bounds      = (FluxRect) {
+		  frame->abs_x, frame->abs_y + nd->clip_top, rect.w, rect.h > nd->clip_top ? rect.h - nd->clip_top : 0.0f};
+		engine_push(eng, &cmd);
+	}
 
 	collect_emit_body(eng, ctx, frame, &rect);
 	collect_track_node_dirty(eng, frame, &rect, nd, frame->has_transform);
@@ -596,11 +587,6 @@ static void collect_commands_at(FluxEngine *eng, XentCtx *ctx, XentNodeId root, 
 	xtk_alloc_free(stack);
 }
 
-static void collect_commands(FluxEngine *eng, XentCtx *ctx, XentNodeId root) {
-	collect_commands_at(eng, ctx, root, 0.0f, 0.0f);
-	if (flux_store_motion(eng->store)) flux_motion_collectconnected(eng->store, eng, ctx, root);
-}
-
 static void collect_lift_push(FluxEngine *eng, FluxLiftPlace const *place) {
 	FluxRenderCommand cmd;
 	memset(&cmd, 0, sizeof(cmd));
@@ -708,7 +694,8 @@ void flux_engine_collect(FluxEngine *eng, XentCtx *ctx, XentNodeId root, bool wi
 	eng->render_degraded = false;
 	eng->root            = root;
 	eng->window_active   = window_active;
-	collect_commands(eng, ctx, root);
+	collect_commands_at(eng, ctx, root, 0.0f, 0.0f);
+	if (flux_store_motion(eng->store)) flux_motion_collectconnected(eng->store, eng, ctx, root);
 	if (flux_store_nlifted(eng->store) > 0u) eng->force_full = true;
 	if (eng->render_degraded) collect_report_degraded(eng);
 }
@@ -768,13 +755,6 @@ static D2D1_MATRIX_3X2_F identity_matrix(void) {
 	return m;
 }
 
-static D2D1_MATRIX_3X2_F translate_matrix(float x, float y) {
-	D2D1_MATRIX_3X2_F m = identity_matrix();
-	m._31               = x;
-	m._32               = y;
-	return m;
-}
-
 static D2D1_MATRIX_3X2_F matrix_multiply(D2D1_MATRIX_3X2_F const *a, D2D1_MATRIX_3X2_F const *b) {
 	D2D1_MATRIX_3X2_F m;
 	m._11 = a->_11 * b->_11 + a->_12 * b->_21;
@@ -802,6 +782,13 @@ typedef struct FluxTransformStack {
 
 static FluxRenderCtx const *stack_rc(FluxTransformStack const *stack, FluxRenderCtx const *root) {
 	return stack->nproj ? &stack->proj [stack->nproj - 1].rc : root;
+}
+
+static D2D1_MATRIX_3X2_F translate_matrix(float x, float y) {
+	D2D1_MATRIX_3X2_F m = identity_matrix();
+	m._31               = x;
+	m._32               = y;
+	return m;
 }
 
 static void execute_note_overflow(FluxEngine *eng) {
@@ -942,21 +929,6 @@ static void execute_transform_pop(FluxRenderCtx const *root, FluxRenderCommand c
 	if (pop_layer) ID2D1RenderTarget_PopLayer(FLUX_RT(rc));
 }
 
-static void execute_draw(FluxEngine const *eng, FluxRenderCtx const *rc, FluxRenderCommand const *cmd) {
-	if (cmd->phase == FLUX_PHASE_MAIN) {
-		flux_display_paintmain(eng->store, eng->backend, rc, &cmd->snapshot, &cmd->bounds, &cmd->state);
-		return;
-	}
-	flux_display_paintoverlay(eng->backend, rc, &cmd->snapshot, &cmd->bounds, &cmd->state);
-}
-
-static void execute_unwind(FluxRenderCtx const *root, FluxTransformStack *stack) {
-	while (stack->nproj) {
-		FluxProjection *p = &stack->proj [--stack->nproj];
-		flux_projection_end(p, stack_rc(stack, root));
-	}
-}
-
 static bool cmd_intersects_clip(FluxRenderCommand const *cmd, FluxRect const *clip) {
 	if (!clip || clip->w <= 0.0f || clip->h <= 0.0f) return true;
 	float const pad = FLUX_DIRTY_PAD;
@@ -981,7 +953,11 @@ static void execute_one_cmd(
 	default                       : break;
 	}
 	if (stack->top == 0u && !cmd_intersects_clip(cmd, clip)) return;
-	execute_draw(eng, active, cmd);
+	if (cmd->phase == FLUX_PHASE_MAIN) {
+		flux_display_paintmain(eng->store, eng->backend, active, &cmd->snapshot, &cmd->bounds, &cmd->state);
+		return;
+	}
+	flux_display_paintoverlay(eng->backend, active, &cmd->snapshot, &cmd->bounds, &cmd->state);
 }
 
 void flux_engine_executeclipped(FluxEngine const *eng, FluxRenderCtx const *rc, FluxRect const *clip) {
@@ -989,7 +965,10 @@ void flux_engine_executeclipped(FluxEngine const *eng, FluxRenderCtx const *rc, 
 
 	FluxTransformStack stack = {0};
 	for (uint32_t i = 0; i < eng->commands.count; i++) execute_one_cmd(eng, rc, &stack, &eng->commands.cmds [i], clip);
-	execute_unwind(rc, &stack);
+	while (stack.nproj) {
+		FluxProjection *p = &stack.proj [--stack.nproj];
+		flux_projection_end(p, stack_rc(&stack, rc));
+	}
 }
 
 void flux_engine_execute(FluxEngine const *eng, FluxRenderCtx const *rc) { flux_engine_executeclipped(eng, rc, NULL); }

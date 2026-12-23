@@ -78,17 +78,6 @@ static void snapshot_button_fields(FluxRenderSnap *snap, SnapshotButtonFields fi
 	snap->u.button.button_style = fields.style;
 }
 
-static void snapshot_button(FluxRenderSnap *snap, FluxButtonState const *b) {
-	snapshot_button_fields(
-	  snap, (SnapshotButtonFields) {b->label, b->icon_name, b->label_color, b->font_size, b->style}
-	);
-	snap->u.button.picker_flyout_button = b->picker_flyout_button;
-	snap->u.button.teaching_tip_close   = b->teaching_tip_close;
-	snap->u.button.suggest_query        = b->suggest_query;
-	snap->u.button.navigation_back      = b->navigation_back;
-	snap->u.button.is_checked           = b->is_checked;
-}
-
 static void snapshot_textbox(FluxRenderSnap *snap, FluxTextBoxState const *tb) {
 	snap->font_size                         = tb->font_size;
 	snap->u.textbox.text_content            = tb->content;
@@ -112,11 +101,6 @@ static void snapshot_textbox(FluxRenderSnap *snap, FluxTextBoxState const *tb) {
 	snap->u.textbox.combo_editor            = tb->combo_editor;
 	snap->u.textbox.suggest_editor          = tb->suggest_editor;
 	snap->u.textbox.query_reserve           = tb->query_reserve;
-}
-
-static void snapshot_checkbox_like(FluxRenderSnap *snap, FluxCheckboxState const *c) {
-	snap->u.check.label       = c->label;
-	snap->u.check.check_state = c->state;
 }
 
 static void snapshot_switch(FluxRenderSnap *snap, FluxCheckboxState const *c) {
@@ -177,37 +161,6 @@ snapshot_progress_fields(FluxRenderSnap *snap, float value, float min_value, flo
 	snap->u.progress.indeterminate = indeterminate;
 }
 
-static void snapshot_progress(FluxRenderSnap *snap, FluxProgressCtrl const *p) {
-	snapshot_progress_fields(snap, p->value, p->min_value, p->max_value, p->indeterminate);
-	snap->u.progress.state   = p->state;
-	snap->u.progress.padding = p->padding;
-}
-
-static void snapshot_hyperlink(FluxRenderSnap *snap, FluxHyperlinkState const *hl) {
-	snapshot_button_fields(
-	  snap, (SnapshotButtonFields) {hl->label, hl->icon_name, hl->label_color, hl->font_size, FLUX_BUTTON_TEXT}
-	);
-}
-
-static void snapshot_repeat_button(FluxRenderSnap *snap, FluxRepeatButtonState const *rb) {
-	snapshot_button_fields(
-	  snap, (SnapshotButtonFields) {rb->label, rb->icon_name, rb->label_color, rb->font_size, rb->style}
-	);
-	snap->u.button.text_control_button = rb->text_control_button;
-}
-
-static void snapshot_progress_ring(FluxRenderSnap *snap, FluxProgressRingState const *pr) {
-	snapshot_progress_fields(snap, pr->value, pr->min_value, pr->max_value, pr->indeterminate);
-	snap->u.progress.inactive = pr->inactive;
-}
-
-static void snapshot_info_badge(FluxRenderSnap *snap, FluxInfoBadgeState const *ib) {
-	snap->background             = ib->background;
-	snap->u.info_badge.value     = ib->value;
-	snap->u.info_badge.icon_name = ib->icon_name;
-	snap->u.info_badge.mode      = ib->mode;
-}
-
 static void snapshot_info_bar(FluxRenderSnap *snap, FluxInfoBarState const *ib) {
 	snap->u.info_bar.label        = ib->title;
 	snap->u.info_bar.text_content = ib->message;
@@ -234,14 +187,13 @@ void flux_snap_expanderheader(FluxSnapCtx const *ctx) {
 	ctx->snap->u.expander.hovered    = d->settings && flux_settings_look(d->settings).hovered;
 }
 
-static void snapshot_image(FluxRenderSnap *snap, FluxImageState const *im) {
-	snap->u.image.text_content = im->source;
-	snap->u.image.stretch      = im->stretch;
-	snap->u.image.frame        = im->frame;
-	snap->u.image.nine         = im->nine;
+void flux_snap_image(FluxSnapCtx const *ctx) {
+	FluxImageState const *s         = ( FluxImageState const * ) ctx->data;
+	ctx->snap->u.image.text_content = s->source;
+	ctx->snap->u.image.stretch      = s->stretch;
+	ctx->snap->u.image.frame        = s->frame;
+	ctx->snap->u.image.nine         = s->nine;
 }
-
-void        flux_snap_image(FluxSnapCtx const *ctx) { snapshot_image(ctx->snap, ( FluxImageState const * ) ctx->data); }
 
 static void snapshot_combo_box(FluxRenderSnap *snap, FluxComboBoxState const *cb) {
 	bool valid                 = cb->selected_index >= 0 && cb->selected_index < cb->item_count;
@@ -336,19 +288,17 @@ static bool snapshot_tab_separator(FluxTabViewItem const *it) {
 	return true;
 }
 
-static void snapshot_tab_close(FluxSnapCtx const *ctx, FluxTabViewItem const *it) {
-	FluxTabViewState const *tv          = it->tv;
-	XentNodeId              owner       = tv->slots [it->index]->tab.tab_node;
-	ctx->snap->u.tab.is_checked         = tv->selected == it->index;
-	ctx->snap->u.tab.tab_peer_hot       = snapshot_tab_node_hot(tv->store, owner);
-	ctx->snap->u.tab.tab_owner_disabled = !xent_sem_enabled(ctx->ctx, owner);
-}
-
 void flux_snap_tabviewitem(FluxSnapCtx const *ctx) {
 	FluxTabViewItem const *it  = ( FluxTabViewItem const * ) ctx->data;
 	ctx->snap->u.tab.tab_kind  = ( uint8_t ) it->kind;
 	ctx->snap->u.tab.icon_name = it->icon_name;
-	if (it->kind == FLUX_TAB_KIND_CLOSE) snapshot_tab_close(ctx, it);
+	if (it->kind == FLUX_TAB_KIND_CLOSE) {
+		FluxTabViewState const *tv          = it->tv;
+		XentNodeId              owner       = tv->slots [it->index]->tab.tab_node;
+		ctx->snap->u.tab.is_checked         = tv->selected == it->index;
+		ctx->snap->u.tab.tab_peer_hot       = snapshot_tab_node_hot(tv->store, owner);
+		ctx->snap->u.tab.tab_owner_disabled = !xent_sem_enabled(ctx->ctx, owner);
+	}
 	if (it->kind != FLUX_TAB_KIND_TAB) return;
 
 	FluxTabViewState const *tv       = it->tv;
@@ -379,10 +329,22 @@ void flux_snap_fonticon(FluxSnapCtx const *ctx) {
 	ctx->snap->u.font_icon.mirrored_when_rtl = d->mirrored_when_rtl;
 }
 
-void flux_snap_button(FluxSnapCtx const *ctx) { snapshot_button(ctx->snap, ( FluxButtonState const * ) ctx->data); }
+void flux_snap_button(FluxSnapCtx const *ctx) {
+	FluxButtonState const *s = ( FluxButtonState const * ) ctx->data;
+	snapshot_button_fields(
+	  ctx->snap, (SnapshotButtonFields) {s->label, s->icon_name, s->label_color, s->font_size, s->style}
+	);
+	ctx->snap->u.button.picker_flyout_button = s->picker_flyout_button;
+	ctx->snap->u.button.teaching_tip_close   = s->teaching_tip_close;
+	ctx->snap->u.button.suggest_query        = s->suggest_query;
+	ctx->snap->u.button.navigation_back      = s->navigation_back;
+	ctx->snap->u.button.is_checked           = s->is_checked;
+}
 
 void flux_snap_checkboxlike(FluxSnapCtx const *ctx) {
-	snapshot_checkbox_like(ctx->snap, ( FluxCheckboxState const * ) ctx->data);
+	FluxCheckboxState const *s     = ( FluxCheckboxState const * ) ctx->data;
+	ctx->snap->u.check.label       = s->label;
+	ctx->snap->u.check.check_state = s->state;
 }
 
 void flux_snap_switch(FluxSnapCtx const *ctx) { snapshot_switch(ctx->snap, ( FluxCheckboxState const * ) ctx->data); }
@@ -444,7 +406,10 @@ void flux_snap_pickercard(FluxSnapCtx const *ctx) {
 void flux_snap_scroll(FluxSnapCtx const *ctx) { snapshot_scroll(ctx->snap, ( FluxScrollState const * ) ctx->data); }
 
 void flux_snap_progress(FluxSnapCtx const *ctx) {
-	snapshot_progress(ctx->snap, ( FluxProgressCtrl const * ) ctx->data);
+	FluxProgressCtrl const *s = ( FluxProgressCtrl const * ) ctx->data;
+	snapshot_progress_fields(ctx->snap, s->value, s->min_value, s->max_value, s->indeterminate);
+	ctx->snap->u.progress.state   = s->state;
+	ctx->snap->u.progress.padding = s->padding;
 }
 
 void flux_snap_passwordbox(FluxSnapCtx const *ctx) {
@@ -469,19 +434,32 @@ void flux_snap_numberbox(FluxSnapCtx const *ctx) {
 }
 
 void flux_snap_hyperlink(FluxSnapCtx const *ctx) {
-	snapshot_hyperlink(ctx->snap, ( FluxHyperlinkState const * ) ctx->data);
+	FluxHyperlinkState const *s = ( FluxHyperlinkState const * ) ctx->data;
+	snapshot_button_fields(
+	  ctx->snap, (SnapshotButtonFields) {s->label, s->icon_name, s->label_color, s->font_size, FLUX_BUTTON_TEXT}
+	);
 }
 
 void flux_snap_repeatbutton(FluxSnapCtx const *ctx) {
-	snapshot_repeat_button(ctx->snap, ( FluxRepeatButtonState const * ) ctx->data);
+	FluxRepeatButtonState const *s = ( FluxRepeatButtonState const * ) ctx->data;
+	snapshot_button_fields(
+	  ctx->snap, (SnapshotButtonFields) {s->label, s->icon_name, s->label_color, s->font_size, s->style}
+	);
+	ctx->snap->u.button.text_control_button = s->text_control_button;
 }
 
 void flux_snap_progressring(FluxSnapCtx const *ctx) {
-	snapshot_progress_ring(ctx->snap, ( FluxProgressRingState const * ) ctx->data);
+	FluxProgressRingState const *s = ( FluxProgressRingState const * ) ctx->data;
+	snapshot_progress_fields(ctx->snap, s->value, s->min_value, s->max_value, s->indeterminate);
+	ctx->snap->u.progress.inactive = s->inactive;
 }
 
 void flux_snap_infobadge(FluxSnapCtx const *ctx) {
-	snapshot_info_badge(ctx->snap, ( FluxInfoBadgeState const * ) ctx->data);
+	FluxInfoBadgeState const *s       = ( FluxInfoBadgeState const * ) ctx->data;
+	ctx->snap->background             = s->background;
+	ctx->snap->u.info_badge.value     = s->value;
+	ctx->snap->u.info_badge.icon_name = s->icon_name;
+	ctx->snap->u.info_badge.mode      = s->mode;
 }
 
 static bool snapshot_list_item_selected(FluxListItemState const *it) {

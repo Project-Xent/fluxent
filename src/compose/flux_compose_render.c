@@ -221,12 +221,6 @@ static bool content_scroll_poll(
 	return active;
 }
 
-static void content_scroll_push(ContentNode *cn, FluxScrollState const *sd, float scale, float px, float py) {
-	float tx = sd->scroll_x * scale;
-	float ty = sd->scroll_y * scale;
-	if (tx != px || ty != py) flux_interaction_scrollto(cn->tracker, tx, ty);
-}
-
 static void content_scroll_sync(
   FluxComposeRender *r, FluxStore *store, XentNodeId node, XentRect const *rect, float scale, bool *anim_active
 ) {
@@ -245,7 +239,11 @@ static void content_scroll_sync(
 	float px = 0.0f, py = 0.0f;
 	bool  active = content_scroll_poll(cn, sd, scale, anim_active, &px, &py);
 	flux_interaction_setmanual(cn->tracker, !active, sd->scroll_x * scale, sd->scroll_y * scale);
-	if (!active) content_scroll_push(cn, sd, scale, px, py);
+	if (!active) {
+		float tx = sd->scroll_x * scale;
+		float ty = sd->scroll_y * scale;
+		if (tx != px || ty != py) flux_interaction_scrollto(cn->tracker, tx, ty);
+	}
 }
 
 bool flux_compose_redirectscroll(FluxComposeRender *r, XentNodeId node, uint32_t pointer_id) {

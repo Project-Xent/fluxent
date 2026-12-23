@@ -40,10 +40,6 @@ static uint32_t rc_hash(uint64_t key, uint32_t cap) {
 	return ( uint32_t ) (h & ( uint64_t ) (cap - 1));
 }
 
-static bool rc_needs_grow(FluxRenderCache const *cache) {
-	return (cache->count + cache->tombstones) * 4 >= cache->capacity * 3;
-}
-
 static void release_entry_resources(FluxCacheEntry *e) {
 	if (e->bg_brush) {
 		ID2D1SolidColorBrush_Release(e->bg_brush);
@@ -130,7 +126,7 @@ FluxCacheEntry *flux_rcache_get(FluxRenderCache *cache, uint64_t node_id) {
 
 static bool rc_prepare_insert(FluxRenderCache *cache) {
 	if (cache->count >= cache->max_entries) flux_rcache_evict(cache, FLUX_RC_EVICT_AGE_FRAMES);
-	if (!rc_needs_grow(cache)) return true;
+	if ((cache->count + cache->tombstones) * 4 < cache->capacity * 3) return true;
 	return rc_grow(cache);
 }
 
@@ -183,14 +179,6 @@ static void rc_delete_slot(FluxRenderCache *cache, uint32_t idx) {
 	cache->tombstones++;
 }
 
-static void rc_evict_by_age(FluxRenderCache *cache, uint64_t age_threshold) {
-	for (uint32_t i = 0; i < cache->capacity; i++) {
-		if (cache->slots [i].tag != FLUX_RC_OCCUPIED) continue;
-		if (cache->frame - cache->slots [i].entry.last_frame <= age_threshold) continue;
-		rc_delete_slot(cache, i);
-	}
-}
-
 static uint32_t rc_oldest_slot(FluxRenderCache const *cache) {
 	uint64_t oldest_frame = cache->frame;
 	uint32_t oldest_idx   = cache->capacity;
@@ -206,7 +194,11 @@ static uint32_t rc_oldest_slot(FluxRenderCache const *cache) {
 
 void flux_rcache_evict(FluxRenderCache *cache, uint64_t age_threshold) {
 	if (!cache) return;
-	rc_evict_by_age(cache, age_threshold);
+	for (uint32_t i = 0; i < cache->capacity; i++) {
+		if (cache->slots [i].tag != FLUX_RC_OCCUPIED) continue;
+		if (cache->frame - cache->slots [i].entry.last_frame <= age_threshold) continue;
+		rc_delete_slot(cache, i);
+	}
 	while (cache->count > cache->max_entries) {
 		uint32_t oldest_idx = rc_oldest_slot(cache);
 		if (oldest_idx >= cache->capacity) break;

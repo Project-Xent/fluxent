@@ -163,17 +163,14 @@ static FluxHotEvent compat_event(XtkHotCompat compat) {
 	}
 }
 
-static bool module_fits(FluxHot const *hot, XtkHotModule const *desc) {
-	return hot->page_mode ? desc->page_build != NULL : desc->update && desc->view;
-}
-
 static FluxHotEvent hot_swap(void *ctx, void *prev, void *next) {
 	FluxHot            *hot = ( FluxHot * ) ctx;
 	XtkHotModule const *cur = prev ? desc_of(prev) : NULL;
 	XtkHotModule const *nd  = desc_of(next);
 	if (!nd || (prev && !cur)) return FLUX_HOT_LOAD_FAILED;
 	FluxHotEvent event = compat_event(xtk_hot_compat(cur, nd));
-	if (event == FLUX_HOT_RELOADED && !module_fits(hot, nd)) event = FLUX_HOT_LOAD_FAILED;
+	if (event == FLUX_HOT_RELOADED && !(hot->page_mode ? nd->page_build != NULL : nd->update && nd->view))
+		event = FLUX_HOT_LOAD_FAILED;
 	if (event != FLUX_HOT_RELOADED) return event;
 	if (nd->on_load) nd->on_load(hot->app);
 	if (!cur) event = hot_start(hot, nd);

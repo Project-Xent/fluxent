@@ -86,8 +86,6 @@ static DWORD os_build(void) {
 	return build;
 }
 
-static bool os_supports_backdrop(void) { return os_build() >= 22621; }
-
 typedef enum MenuTheme
 {
 	MENU_THEME_DEFAULT = 0,
@@ -338,13 +336,6 @@ window_pointer_base_event(FluxWindow *win, HWND hwnd, LPARAM lp, POINTER_INPUT_T
 	return ev;
 }
 
-static void window_emit_mouse_context_menu(FluxWindow *win, FluxPointerEvent *ev, uint32_t bit) {
-	if (bit != FLUX_POINTER_BUTTON_RIGHT) return;
-	ev->kind           = FLUX_POINTER_CONTEXT_MENU;
-	ev->changed_button = 0;
-	window_emit_pointer(win, ev);
-}
-
 static void
 window_emit_mouse_pointer(FluxWindow *win, HWND hwnd, UINT msg, FluxPointerEvent *ev, uint32_t new_buttons) {
 	uint32_t old_buttons = win->mouse_buttons;
@@ -368,7 +359,11 @@ window_emit_mouse_pointer(FluxWindow *win, HWND hwnd, UINT msg, FluxPointerEvent
 		ev->changed_button = bit;
 		window_emit_pointer(win, ev);
 		old_buttons &= ~bit;
-		window_emit_mouse_context_menu(win, ev, bit);
+		if (bit == FLUX_POINTER_BUTTON_RIGHT) {
+			ev->kind           = FLUX_POINTER_CONTEXT_MENU;
+			ev->changed_button = 0;
+			window_emit_pointer(win, ev);
+		}
 		if (bit == FLUX_POINTER_BUTTON_LEFT && old_buttons == 0) ReleaseCapture();
 	}
 
@@ -641,20 +636,16 @@ static void window_show_first(FluxWindow *win) {
 	UpdateWindow(win->hwnd);
 }
 
-static void window_render_if_requested(FluxWindow *win) {
-	if (!win->render_requested) return;
-
-	win->render_requested = false;
-	if (win->gfx && !flux_gfx_current(win->gfx)) flux_gfx_devicechange(win->gfx);
-	if (win->on_render) win->on_render(win->render_ctx);
-	window_show_first(win);
-}
-
 static bool window_run_iteration(FluxWindow *win, int *exit_code) {
 	if (!window_pump_messages(win, exit_code)) return false;
 
 	bool animating = flux_anim_frame();
-	window_render_if_requested(win);
+	if (win->render_requested) {
+		win->render_requested = false;
+		if (win->gfx && !flux_gfx_current(win->gfx)) flux_gfx_devicechange(win->gfx);
+		if (win->on_render) win->on_render(win->render_ctx);
+		window_show_first(win);
+	}
 	if (!animating && !win->render_requested)
 		MsgWaitForMultipleObjectsEx(0, NULL, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
 	else if (!flux_anim_takepresented()) DwmFlush();
@@ -919,12 +910,6 @@ static bool window_handle_layout(WindowMessage const *m, LRESULT *result) {
 	}
 }
 
-static bool window_is_pointer_contact(UINT msg) {
-	return msg == WM_POINTERDOWN || msg == WM_POINTERUPDATE || msg == WM_POINTERUP;
-}
-
-static bool window_is_pointer_wheel(UINT msg) { return msg == WM_POINTERWHEEL || msg == WM_POINTERHWHEEL; }
-
 static bool window_pointer_is_touch(UINT32 pid) {
 	POINTER_INPUT_TYPE type = PT_POINTER;
 	return !GetPointerType(pid, &type) || type == PT_TOUCH;
@@ -941,8 +926,6 @@ static bool window_handle_capture_change(WindowMessage const *m) {
 	else if (!window_pointer_is_touch(pid)) window_on_capture_changed(m->win, m->hwnd, false);
 	return true;
 }
-
-static bool window_is_mouse_wheel(UINT msg) { return msg == WM_MOUSEWHEEL || msg == WM_MOUSEHWHEEL; }
 
 static bool window_handle_max_button(WindowMessage const *m, LRESULT *result) {
 	if (!m->win->title_bar_extended || m->win->title_bar_native_buttons) return false;
@@ -1040,11 +1023,11 @@ static bool window_handle_pointer(WindowMessage const *m, LRESULT *result) {
 	if (window_handle_hittest(m, result)) return true;
 	if (window_handle_max_button(m, result)) return true;
 	window_forward_nc_hover(m);
-	if (window_is_pointer_contact(m->msg)) {
+	if (m->msg == WM_POINTERDOWN || m->msg == WM_POINTERUPDATE || m->msg == WM_POINTERUP) {
 		*result = window_on_pointer_contact(m->win, m->hwnd, m->msg, m->wp, m->lp);
 		return true;
 	}
-	if (window_is_pointer_wheel(m->msg)) {
+	if (m->msg == WM_POINTERWHEEL || m->msg == WM_POINTERHWHEEL) {
 		*result = window_on_pointer_wheel(m->win, m->hwnd, m->msg, m->wp, m->lp);
 		return true;
 	}
@@ -1064,31 +1047,24 @@ static bool window_handle_pointer(WindowMessage const *m, LRESULT *result) {
 		*result = window_on_touch_hold_timer(m->win, m->hwnd);
 		return true;
 	}
-	if (window_is_mouse_wheel(m->msg)) {
+	if (m->msg == WM_MOUSEWHEEL || m->msg == WM_MOUSEHWHEEL) {
 		*result = window_on_mouse_wheel(m->win, m->hwnd, m->msg, m->wp, m->lp);
 		return true;
 	}
 	return false;
 }
 
-static bool window_is_key_down(UINT msg) { return msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN; }
-
-static bool window_is_key_up(UINT msg) { return msg == WM_KEYUP || msg == WM_SYSKEYUP; }
-
-static bool window_is_context_key(WPARAM vk) {
-	return vk == VK_APPS || (vk == VK_F10 && (GetKeyState(VK_SHIFT) & 0x8000) != 0);
-}
-
 static bool window_handle_text_input(WindowMessage const *m, LRESULT *result) {
-	if (window_is_key_down(m->msg)) {
+	if (m->msg == WM_KEYDOWN || m->msg == WM_SYSKEYDOWN) {
 		*result = window_on_key_message(m->win, m->wp, true, (m->lp & (1l << 30)) != 0);
 		/* DefWindowProc turns Alt+F4 into SC_CLOSE; every other key stays with the app. */
 		if (m->msg == WM_SYSKEYDOWN && m->wp == VK_F4) *result = DefWindowProcW(m->hwnd, m->msg, m->wp, m->lp);
 		return true;
 	}
-	if (window_is_key_up(m->msg)) {
+	if (m->msg == WM_KEYUP || m->msg == WM_SYSKEYUP) {
 		*result = window_on_key_message(m->win, m->wp, false, false);
-		if (window_is_context_key(m->wp)) window_on_context_menu(m->win, m->hwnd, MAKELPARAM(0xffff, 0xffff));
+		if (m->wp == VK_APPS || (m->wp == VK_F10 && (GetKeyState(VK_SHIFT) & 0x8000) != 0))
+			window_on_context_menu(m->win, m->hwnd, MAKELPARAM(0xffff, 0xffff));
 		return true;
 	}
 	if (m->msg == WM_CHAR) {
@@ -1144,14 +1120,11 @@ static bool window_handle_accelerator_command(WindowMessage const *m) {
 	return true;
 }
 
-static bool window_handle_shell_message(WindowMessage const *m) {
-	return window_handle_accelerator_command(m)
-	    || flux_taskbar_message(m->win, m->msg, m->wp)
-	    || flux_tray_message(m->win, m->msg, m->wp, m->lp);
-}
-
 static bool window_handle_message(WindowMessage const *m, LRESULT *result) {
-	if (window_handle_shell_message(m)) return (*result = 0, true);
+	if (window_handle_accelerator_command(m)
+	    || flux_taskbar_message(m->win, m->msg, m->wp)
+	    || flux_tray_message(m->win, m->msg, m->wp, m->lp))
+		return (*result = 0, true);
 	if (window_handle_redraw_timer(m, result)) return true;
 	if (window_handle_backdrop_timer(m, result)) return true;
 	if (window_handle_lifecycle(m, result)) return true;
@@ -1189,13 +1162,6 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 	if (window_handle_native_caption(&message, &result)) return result;
 	if (window_handle_message(&message, &result)) return result;
 	return DefWindowProcW(hwnd, msg, wp, lp);
-}
-
-static void window_apply_config(FluxWindow *win, FluxWindowCfg const *cfg) {
-	if (cfg) win->config = *cfg;
-	if (!win->config.title) win->config.title = L"FluXent";
-	if (win->config.width <= 0) win->config.width = FLUX_WINDOW_DEFAULT_W;
-	if (win->config.height <= 0) win->config.height = FLUX_WINDOW_DEFAULT_H;
 }
 
 static HRESULT window_initialize_ole(FluxWindow *win) {
@@ -1266,7 +1232,10 @@ HRESULT flux_window_create(FluxWindowCfg const *cfg, FluxWindow **out) {
 	FluxWindow *win = ( FluxWindow * ) calloc(1, sizeof(*win));
 	if (!win) return E_OUTOFMEMORY;
 
-	window_apply_config(win, cfg);
+	if (cfg) win->config = *cfg;
+	if (!win->config.title) win->config.title = L"FluXent";
+	if (win->config.width <= 0) win->config.width = FLUX_WINDOW_DEFAULT_W;
+	if (win->config.height <= 0) win->config.height = FLUX_WINDOW_DEFAULT_H;
 
 	HRESULT hr = window_initialize_ole(win);
 	if (FAILED(hr)) {
@@ -1315,7 +1284,7 @@ static void window_apply_backdrop(FluxWindow *win, int backdrop_type) {
  * first and is dropped from DWM later. */
 void flux_window_setbackdrop(FluxWindow *win, int backdrop_type) {
 	if (!win || !win->hwnd) return;
-	if (backdrop_type != 0 && !os_supports_backdrop()) backdrop_type = 0;
+	if (backdrop_type != 0 && os_build() < 22621) backdrop_type = 0;
 	bool was = win->config.backdrop != 0;
 	bool now = backdrop_type != 0;
 	KillTimer(win->hwnd, FLUX_WINDOW_BACKDROP_TIMER);

@@ -73,20 +73,18 @@ static bool watch_arm(Watch *w) {
 	return ReadDirectoryChangesW(w->dir, w->buf, sizeof w->buf, w->source, filter, NULL, &w->ov, NULL);
 }
 
-static int watch_collect(Watch *w) {
-	DWORD bytes = 0;
-	if (!GetOverlappedResult(w->dir, &w->ov, &bytes, FALSE)) return EV_ERROR;
-	bool hit = batch_relevant(w, bytes);
-	if (!watch_arm(w)) return EV_ERROR;
-	return hit ? EV_CHANGE : EV_NOISE;
-}
-
 static int watch_wait(Watch *w, DWORD timeout) {
 	HANDLE handles [3] = {w->hot->stop, w->ov.hEvent, w->proc};
 	DWORD  r           = WaitForMultipleObjects(w->proc ? 3u : 2u, handles, FALSE, timeout);
 	if (r == WAIT_OBJECT_0) return EV_STOP;
 	if (r == WAIT_TIMEOUT) return EV_IDLE;
-	if (r == WAIT_OBJECT_0 + 1) return watch_collect(w);
+	if (r == WAIT_OBJECT_0 + 1) {
+		DWORD bytes = 0;
+		if (!GetOverlappedResult(w->dir, &w->ov, &bytes, FALSE)) return EV_ERROR;
+		bool hit = batch_relevant(w, bytes);
+		if (!watch_arm(w)) return EV_ERROR;
+		return hit ? EV_CHANGE : EV_NOISE;
+	}
 	return r == WAIT_OBJECT_0 + 2 ? EV_BUILT : EV_ERROR;
 }
 

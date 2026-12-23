@@ -1,6 +1,7 @@
 #ifndef FLUX_MENU_FLYOUT_H
 #define FLUX_MENU_FLYOUT_H
 
+#include <xtk/xtk_event.h>
 #include <assert.h>
 
 #include "flux_types.h"
@@ -96,8 +97,8 @@ void                     flux_menu_setplacement(FluxMenu *menu, FluxPlacement pl
 FluxPlacement            flux_menu_placement(FluxMenu const *menu, FluxPlacement fallback);
 void                     flux_menu_setshowmode(FluxMenu *menu, uint32_t show_mode);
 
-/** Stages: 0 opening, 1 opened, 2 closing, 3 closed. Returning false from stage 2 keeps the menu open. */
-typedef bool             (*FluxMenuLifecycleFn)(void *ctx, int stage);
+/** Stages: XTK_EVENT_OPENING, OPENED, CLOSING, CLOSED. Returning false from CLOSING keeps the menu open. */
+typedef bool             (*FluxMenuLifecycleFn)(void *ctx, XtkEventId stage);
 void                     flux_menu_onlifecycle(FluxMenu *menu, FluxMenuLifecycleFn cb, void *ctx);
 
 int                      flux_menu_additem(FluxMenu *menu, FluxMenuItemDef const *item);

@@ -101,24 +101,16 @@ static FluxHostFlyoutState   *host_flyout_data(FluxStore *store, XentNodeId node
 static FluxHostTooltipState  *host_tooltip_data(FluxStore *store, XentNodeId node);
 
 static uint32_t               overlay_route(FluxStore *store, XentNodeId node, XtkEventId id, XtkEventPayload payload) {
-	XtkHost *host = flux_store_host(store);
-	if (!host) return 0u;
-	XtkEvent ev = {
-	  .id             = id,
-	  .target         = ( XtkCtrl ) node,
-	  .source         = ( XtkCtrl ) node,
-	  .current_target = ( XtkCtrl ) node,
-	  .phase          = XTK_EVENT_PHASE_TARGET,
-	  .cause          = XTK_EVENT_CAUSE_USER,
-	  .payload        = payload,
-	};
-	return flux_host_route(host, &ev);
+	return flux_input_routeevent(flux_store_host(store), node, id, payload, XTK_EVENT_CAUSE_USER);
 }
 
-static bool overlay_stage_route(FluxStore *store, XentNodeId node, int stage) {
-	static XtkEventId const kStage [4] = {XTK_EVENT_OPENING, XTK_EVENT_OPENED, XTK_EVENT_CLOSING, XTK_EVENT_CLOSED};
-	uint32_t                flags      = overlay_route(store, node, kStage [stage], (XtkEventPayload) {0});
-	return stage != 2 || (flags & XTK_EVENT_PREVENT_DEFAULT) == 0u;
+static bool overlay_notify(FluxStore *store, XentNodeId node, XtkEventId stage) {
+	uint32_t flags = overlay_route(store, node, stage, (XtkEventPayload) {0});
+	if (stage == XTK_EVENT_OPENED || stage == XTK_EVENT_CLOSED) {
+		XtkEventPayload open = {.kind = XTK_EVENT_PAYLOAD_BOOL, .u.b = stage == XTK_EVENT_OPENED};
+		overlay_route(store, node, XTK_EVENT_OPEN, open);
+	}
+	return stage != XTK_EVENT_CLOSING || (flags & XTK_EVENT_PREVENT_DEFAULT) == 0u;
 }
 
 static void overlay_repaint_window(FluxWindow *window) {
@@ -174,22 +166,15 @@ static XentNodeId resolve_target_by_id(XentCtx *ctx, FluxStore *store, XentNodeI
 	return find_a11y_id_in(ctx, store, root, id);
 }
 
-static bool menu_fly_lifecycle(void *ctx, int stage) {
+static bool menu_fly_lifecycle(void *ctx, XtkEventId stage) {
 	FluxHostMenuFlyState *fly = ( FluxHostMenuFlyState * ) ctx;
 	if (!fly) return true;
-	FluxStore *store = fly->store;
-	XentNodeId node  = fly->node;
-	if (stage == 0 || stage == 3)
+	if (stage == XTK_EVENT_OPENING || stage == XTK_EVENT_CLOSED)
 		overlay_scrim_show(
 		  fly->ctx, fly->store, fly->window, fly->overlay_parent, &fly->scrim,
-		  stage == 0 && fly->overlay_mode == XTK_LIGHT_DISMISS_ON
+		  stage == XTK_EVENT_OPENING && fly->overlay_mode == XTK_LIGHT_DISMISS_ON
 		);
-	bool allowed = overlay_stage_route(store, node, stage);
-	if (stage == 1 || stage == 3)
-		overlay_route(
-		  store, node, XTK_EVENT_OPEN, (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_BOOL, .u.b = stage == 1}
-		);
-	return allowed;
+	return overlay_notify(fly->store, fly->node, stage);
 }
 
 static void menu_fly_apply_config(FluxHostMenuFlyState *fly) {
@@ -603,10 +588,6 @@ static void menu_fill(FluxHostMenuFlyState *fly, FluxMenu *menu, XentNodeId owne
 	flux_menu_enditems(menu);
 }
 
-static void menu_fly_fill(FluxHostMenuFlyState *fly) {
-	if (fly->menu) menu_fill(fly, fly->menu, fly->node);
-}
-
 void flux_host_menusyncfly(FluxStore *store, XentNodeId node) {
 	FluxHostMenuFlyState *fly = menu_fly_data(store, node);
 	if (!fly || !xent_node_valid(fly->ctx, node)) return;
@@ -616,7 +597,7 @@ void flux_host_menusyncfly(FluxStore *store, XentNodeId node) {
 		fly->parent = parent;
 	}
 	if (menu_fly_eager(fly, parent)) menu_fly_ensure(fly);
-	menu_fly_fill(fly);
+	if (fly->menu) menu_fill(fly, fly->menu, fly->node);
 	menu_fly_bind(fly, parent);
 }
 
@@ -680,26 +661,26 @@ static XentNodeId host_flyout_target(FluxHostFlyoutState const *fly) {
 	return fly->parent != XENT_NODE_INVALID ? fly->parent : fly->node;
 }
 
+static void host_flyout_present(FluxHostFlyoutState *fly, XentNodeId target, XentNodeId owner, FluxRect anchor) {
+	bool light_dismiss = fly->overlay_mode == XTK_LIGHT_DISMISS_ON;
+	bool transient
+	  = fly->show_mode == XTK_FLYOUT_SHOW_TRANSIENT || fly->show_mode == XTK_FLYOUT_SHOW_TRANSIENT_DISMISS_ON_MOVE_AWAY;
+	overlay_notify(fly->store, fly->node, XTK_EVENT_OPENING);
+	overlay_scrim_show(fly->ctx, fly->store, fly->window, fly->overlay_parent, &fly->scrim, light_dismiss);
+	flux_popup_setrtl(fly->popup, xent_resolved_dir(fly->ctx, target) == XENT_DIRECTION_RTL);
+	if (fly->input) flux_popup_sethost(fly->popup, fly->input, owner);
+	flux_popup_show(fly->popup, anchor, flux_placement_fromxtk(fly->placement));
+	if (!transient && fly->input) flux_input_focuswithin(fly->input, fly->card, true);
+	overlay_notify(fly->store, fly->node, XTK_EVENT_OPENED);
+}
+
 static void host_flyout_open(FluxHostFlyoutState *fly) {
 	if (!fly || !fly->enabled || !fly->popup || flux_popup_visible(fly->popup)) return;
 	host_flyout_apply_config(fly);
 	host_flyout_measure(fly);
 	XentNodeId target = host_flyout_target(fly);
 	FluxRect   anchor = flux_binding_screenanchor(fly->window, fly->ctx, fly->store, target);
-	overlay_stage_route(fly->store, fly->node, 0);
-	overlay_scrim_show(
-	  fly->ctx, fly->store, fly->window, fly->overlay_parent, &fly->scrim, fly->overlay_mode == XTK_LIGHT_DISMISS_ON
-	);
-	flux_popup_setrtl(fly->popup, xent_resolved_dir(fly->ctx, target) == XENT_DIRECTION_RTL);
-	if (fly->input) flux_popup_sethost(fly->popup, fly->input, target);
-	flux_popup_show(fly->popup, anchor, flux_placement_fromxtk(fly->placement));
-	bool transient
-	  = fly->show_mode == XTK_FLYOUT_SHOW_TRANSIENT || fly->show_mode == XTK_FLYOUT_SHOW_TRANSIENT_DISMISS_ON_MOVE_AWAY;
-	if (!transient && fly->input) flux_input_focuswithin(fly->input, fly->card, true);
-	overlay_stage_route(fly->store, fly->node, 1);
-	overlay_route(
-	  fly->store, fly->node, XTK_EVENT_OPEN, (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_BOOL, .u.b = true}
-	);
+	host_flyout_present(fly, target, target, anchor);
 }
 
 static void host_flyout_close(FluxHostFlyoutState *fly) {
@@ -707,7 +688,7 @@ static void host_flyout_close(FluxHostFlyoutState *fly) {
 	FluxStore *store = fly->store;
 	XentNodeId node  = fly->node;
 	fly->dismissing  = true;
-	bool allowed     = overlay_stage_route(store, node, 2);
+	bool allowed     = overlay_notify(store, node, XTK_EVENT_CLOSING);
 	if (host_flyout_data(store, node) != fly) return;
 	if (allowed) {
 		fly->hiding = true;
@@ -717,8 +698,7 @@ static void host_flyout_close(FluxHostFlyoutState *fly) {
 	}
 	fly->dismissing = false;
 	if (!allowed) return;
-	overlay_stage_route(store, node, 3);
-	overlay_route(store, node, XTK_EVENT_OPEN, (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_BOOL, .u.b = false});
+	overlay_notify(store, node, XTK_EVENT_CLOSED);
 }
 
 static bool host_flyout_closing(void *ctx) {
@@ -1095,18 +1075,5 @@ void flux_host_flyoutshowat(FluxStore *store, XentNodeId node, HWND anchor_hwnd,
 	                                                     : host_flyout_target(fly);
 	HWND       hwnd   = by_id != XENT_NODE_INVALID ? NULL : anchor_hwnd;
 	FluxRect   anchor = hwnd_screen_anchor(hwnd, fly->window, fly->ctx, fly->store, target);
-	overlay_stage_route(fly->store, fly->node, 0);
-	overlay_scrim_show(
-	  fly->ctx, fly->store, fly->window, fly->overlay_parent, &fly->scrim, fly->overlay_mode == XTK_LIGHT_DISMISS_ON
-	);
-	flux_popup_setrtl(fly->popup, xent_resolved_dir(fly->ctx, target) == XENT_DIRECTION_RTL);
-	if (fly->input) flux_popup_sethost(fly->popup, fly->input, fly->parent != XENT_NODE_INVALID ? fly->parent : target);
-	flux_popup_show(fly->popup, anchor, flux_placement_fromxtk(fly->placement));
-	bool transient
-	  = fly->show_mode == XTK_FLYOUT_SHOW_TRANSIENT || fly->show_mode == XTK_FLYOUT_SHOW_TRANSIENT_DISMISS_ON_MOVE_AWAY;
-	if (!transient && fly->input) flux_input_focuswithin(fly->input, fly->card, true);
-	overlay_stage_route(fly->store, fly->node, 1);
-	overlay_route(
-	  fly->store, fly->node, XTK_EVENT_OPEN, (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_BOOL, .u.b = true}
-	);
+	host_flyout_present(fly, target, fly->parent != XENT_NODE_INVALID ? fly->parent : target, anchor);
 }

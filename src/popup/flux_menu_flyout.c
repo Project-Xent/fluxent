@@ -115,7 +115,7 @@ bool _dismiss_internal(FluxMenu *m, bool fire_cb) {
 	m->dismissing = true;
 	if (fire_cb && was_open && !m->parent && m->lifecycle_cb) {
 		uint64_t lifetime = m->lifetime;
-		bool     allowed  = m->lifecycle_cb(m->lifecycle_ctx, 2);
+		bool     allowed  = m->lifecycle_cb(m->lifecycle_ctx, XTK_EVENT_CLOSING);
 		if (!menu_is_live(m, lifetime)) return true;
 		if (!allowed) {
 			m->dismissing = false;
@@ -149,7 +149,7 @@ bool _dismiss_internal(FluxMenu *m, bool fire_cb) {
 	m->dismissing        = false;
 
 	if (fire_cb && m->dismiss_cb) m->dismiss_cb(m->dismiss_ctx);
-	if (fire_cb && was_open && !parent_before && m->lifecycle_cb) m->lifecycle_cb(m->lifecycle_ctx, 3);
+	if (fire_cb && was_open && !parent_before && m->lifecycle_cb) m->lifecycle_cb(m->lifecycle_ctx, XTK_EVENT_CLOSED);
 	return true;
 }
 
@@ -1008,18 +1008,15 @@ void flux_menu_show(FluxMenu *m, FluxRect anchor, FluxPlacement placement) {
 	flux_menu_showinput(m, anchor, placement, FLUX_MENU_INPUT_MOUSE);
 }
 
-static void menu_save_focus(FluxMenu *m) {
-	if (!m->input || flux_popup_visible(m->popup)) return;
-	m->return_focus = flux_input_focus(m->input);
-	if (m->return_focus == XENT_NODE_INVALID && xent_focusable(m->ctx, m->host)) m->return_focus = m->host;
-	FluxNodeRec *nd            = flux_store_find(m->store, m->return_focus);
-	m->return_focus_suppressed = !nd || !nd->state.focused || nd->state.suppress_focus;
-}
-
 void flux_menu_showinput(FluxMenu *m, FluxRect anchor, FluxPlacement placement, FluxMenuInputKind input_kind) {
 	if (!m) return;
 	menu_cancel_activation(m);
-	menu_save_focus(m);
+	if (m->input && !flux_popup_visible(m->popup)) {
+		m->return_focus = flux_input_focus(m->input);
+		if (m->return_focus == XENT_NODE_INVALID && xent_focusable(m->ctx, m->host)) m->return_focus = m->host;
+		FluxNodeRec *nd            = flux_store_find(m->store, m->return_focus);
+		m->return_focus_suppressed = !nd || !nd->state.focused || nd->state.suppress_focus;
+	}
 
 	if (input_kind == FLUX_MENU_INPUT_TOUCH) {
 		m->pad_top = FLUX_MENU_ITEM_PAD_TOP_TOUCH;
@@ -1049,13 +1046,13 @@ void flux_menu_showinput(FluxMenu *m, FluxRect anchor, FluxPlacement placement, 
 	m->keyboard_index = -1;
 	close_submenu(m);
 
-	if (!m->parent && m->lifecycle_cb) m->lifecycle_cb(m->lifecycle_ctx, 0);
+	if (!m->parent && m->lifecycle_cb) m->lifecycle_cb(m->lifecycle_ctx, XTK_EVENT_OPENING);
 	flux_popup_show(m->popup, anchor, placement);
 	if (!m->parent) menu_announce(m, true);
 	if (!m->transient || input_kind == FLUX_MENU_INPUT_KEYBOARD)
 		menu_focus_row(m, first_enabled(m), input_kind == FLUX_MENU_INPUT_KEYBOARD);
 	refresh_active_leaf(root_of(m));
-	if (!m->parent && m->lifecycle_cb) m->lifecycle_cb(m->lifecycle_ctx, 1);
+	if (!m->parent && m->lifecycle_cb) m->lifecycle_cb(m->lifecycle_ctx, XTK_EVENT_OPENED);
 }
 
 bool flux_menu_dismiss(FluxMenu *m) { return _dismiss_internal(m, true); }

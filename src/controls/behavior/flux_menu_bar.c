@@ -98,6 +98,16 @@ void flux_menubar_clearmenus(FluxStore *store, XentNodeId bar) {
 	d->open_index = -1;
 }
 
+void flux_menubar_dropmenu(FluxStore *store, XentNodeId bar, FluxMenu *menu) {
+	FluxMenuBarState *d = menu ? menu_bar_data(store, bar) : NULL;
+	if (!d) return;
+	for (int i = 0; i < d->count; i++) {
+		if (d->items [i].flyout != menu) continue;
+		if (d->open_index == i) d->open_index = -1;
+		menu_bar_release_item(&d->items [i]);
+	}
+}
+
 static void menu_bar_destroy(void *component_data) {
 	FluxMenuBarState *d = ( FluxMenuBarState * ) component_data;
 	if (!d) return;

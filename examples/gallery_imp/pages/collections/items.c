@@ -1,7 +1,7 @@
 #include "app.h"
 
 static void items_cell(GalleryApp *g, XtkTxn *txn, XtkNodeRef item, int index) {
-	XtkNodeRef card = xtk_ref_local(ui_card(txn, item, 0.0f, XENT_FLEX_ALIGN_CENTER, 12.0f));
+	XtkNodeRef card = xtk_ref_local(ui_card(txn, item, 8.0f, XENT_FLEX_ALIGN_CENTER, 12.0f));
 	ui_text(txn, card, gallery_fmt(g, "Item %d", index), 14.0f, FLUX_FONT_SEMI_BOLD);
 	ui_text(txn, card, "Tap to invoke", 11.0f, FLUX_FONT_REGULAR);
 }
@@ -29,12 +29,14 @@ bool        page_items_view_build(PageBuild *b) {
 	             | XTK_ITEMSVIEW_NITEM_MASK
 	             | XTK_ITEMSVIEW_ITEMH_MASK
 	             | XTK_ITEMSVIEW_ITEMW_MASK
+	             | XTK_ITEMSVIEW_GAP_MASK
 	             | XTK_ITEMSVIEW_MODE_MASK
 	             | XTK_ITEMSVIEW_INVOKED_MASK,
 		.h       = 360.0f,
 		.nitem   = 24,
 		.itemh   = 96.0f,
 		.itemw   = 140.0f,
+		.gap     = 8.0f,
 		.mode    = XTK_LIST_SELECT_NONE,
 		.invoked = true,
 	  }

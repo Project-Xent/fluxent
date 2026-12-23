@@ -118,6 +118,11 @@ extern FLUX_DATA FluxControlModule const flux_ctrl_line;
 extern FLUX_DATA FluxControlModule const flux_ctrl_polyline;
 extern FLUX_DATA FluxControlModule const flux_ctrl_polygon;
 extern FLUX_DATA FluxControlModule const flux_ctrl_path;
+extern FLUX_DATA FluxControlModule const flux_ctrl_segmented;
+extern FLUX_DATA FluxControlModule const flux_ctrl_segitem;
+extern FLUX_DATA FluxControlModule const flux_ctrl_settingscard;
+extern FLUX_DATA FluxControlModule const flux_ctrl_settingsexpander;
+extern FLUX_DATA FluxControlModule const flux_ctrl_settingspart;
 
 bool                                     flux_textbox_canundo(FluxStore *store, XentNodeId node);
 bool                                     flux_textbox_canredo(FluxStore *store, XentNodeId node);

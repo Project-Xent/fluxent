@@ -33,7 +33,7 @@ uint32_t   flux_nav_frame(XentCtx *ctx, FluxStore *store, XentNodeId node, FluxN
 
 bool       flux_nav_setchrome(FluxStore *store, XentNodeId nav, uint32_t flags, char const *app_title);
 
-bool       flux_nav_resetitems(FluxStore *store, XentNodeId nav);
+bool       flux_nav_resetitems(FluxStore *store, XentNodeId nav, uint32_t capacity);
 
 int        flux_nav_additem(FluxStore *store, XentNodeId nav, char const *icon_name, char const *label);
 
@@ -156,6 +156,7 @@ XentNodeId flux_menubar_contentnode(FluxStore *store, XentNodeId bar);
 
 FluxMenu  *flux_menubar_addmenu(FluxStore *store, XentNodeId bar, char const *title);
 void       flux_menubar_clearmenus(FluxStore *store, XentNodeId bar);
+void       flux_menubar_dropmenu(FluxStore *store, XentNodeId bar, FluxMenu *menu);
 bool flux_menubar_addmenuref(FluxStore *store, XentNodeId bar, char const *title, FluxMenu *flyout, XentNodeId source);
 char const *flux_menubar_itemaccesskey(FluxStore *store, XentNodeId node);
 XentNodeId  flux_cmdbar_accesssource(FluxStore *store, XentNodeId node);
@@ -204,6 +205,30 @@ void       flux_selector_setitem(
 void flux_selector_setitems(FluxStore *store, XentNodeId bar, XtkSelectorItem const *items, int count, int selected);
 
 void flux_selector_setselected(FluxStore *store, XentNodeId bar, int index);
+
+static bool inline flux_nav_slotstretch(uint32_t slot) {
+	return slot == XTK_NAV_SLOT_SEARCH
+	    || (slot >= XTK_NAV_SLOT_PAGE_HEADER && slot != XTK_SETTINGS_SLOT_HEADER_CONTENT);
+}
+
+typedef struct FluxSegmentedDesc {
+	XentCtx    *ctx;
+	FluxStore  *store;
+	XentNodeId  parent;
+	FluxInput  *input;
+	FluxWindow *window;
+} FluxSegmentedDesc;
+
+XentNodeId flux_segmented_init(FluxSegmentedDesc const *info);
+void       flux_segmented_retarget(FluxStore *store, XentNodeId node);
+void flux_segmented_setitems(FluxStore *store, XentNodeId node, XtkSegmentedItem const *items, int count, int selected);
+void flux_segmented_setselected(FluxStore *store, XentNodeId node, int index);
+bool flux_segmented_setselranges(FluxStore *store, XentNodeId node, void const *data, uint32_t len);
+XtkSelRange const *flux_segmented_selranges(FluxStore *store, XentNodeId node, uint32_t *out_count);
+void               flux_segmented_setselmode(FluxStore *store, XentNodeId node, XtkListSelMode mode);
+void               flux_segmented_setstyle(FluxStore *store, XentNodeId node, XtkSegmentedStyle style);
+void               flux_segmented_setvertical(FluxStore *store, XentNodeId node, bool vertical);
+void               flux_segmented_setenabled(FluxStore *store, XentNodeId node, bool enabled);
 
 typedef struct FluxPagerDesc {
 	XentCtx                     *ctx;

@@ -555,6 +555,13 @@ void flux_colheader_report(FluxStore *store, XentNodeId node) {
 	flux_host_route(host, &event);
 }
 
+void flux_colheader_reportmoved(FluxStore *store, XentNodeId node) {
+	FluxColHeaderState *h = header_data(store, node);
+	if (!h || !h->user_moved) return;
+	h->user_moved = false;
+	flux_colheader_report(store, node);
+}
+
 bool flux_colheader_wheel(FluxStore *store, XentNodeId node, float *remaining_x) {
 	FluxColHeaderState *h = header_data(store, node);
 	if (!h || !remaining_x || *remaining_x == 0.0f || h->max_scroll_x <= 0.0f) return false;

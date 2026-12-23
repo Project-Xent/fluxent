@@ -2,6 +2,7 @@
 #include "controls/draw/flux_control_draw.h"
 
 #include "controls/behavior/flux_refresh_internal.h"
+#include "controls/state/flux_settings_state.h"
 
 #include <math.h>
 
@@ -72,8 +73,16 @@ bool flux_rec_exphead(
 	FluxThemeColors const *t        = flux_rec_theme(rc);
 	float                  radius   = snap->corner_radius > 0.0f ? snap->corner_radius : FLUX_CORNER_RADIUS;
 	bool                   expanded = snap->u.expander.is_checked;
-	if (!expander_header_chrome(b, bounds, radius, expanded, snap->u.expander.up, t, state)) return false;
-	return expander_chevron(b, rc, snap, bounds, state);
+	FluxControlState       shown    = *state;
+	bool                   ok;
+	if (snap->u.expander.settings) {
+		shown.hovered         = snap->u.expander.hovered;
+		FluxSettingsLook look = {shown.hovered, shown.pressed, shown.enabled};
+		ok                    = flux_rec_settingschrome(b, rc, snap, bounds, &look, expanded);
+	}
+	else ok = expander_header_chrome(b, bounds, radius, expanded, snap->u.expander.up, t, state);
+	if (!ok || !expander_chevron(b, rc, snap, bounds, &shown)) return false;
+	return !state->focused || !state->enabled || flux_rec_focusrect(b, t, bounds, radius);
 }
 
 bool flux_rec_expbody(XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds) {

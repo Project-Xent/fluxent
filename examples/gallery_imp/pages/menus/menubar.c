@@ -12,11 +12,14 @@ typedef struct MenuEntry {
 } MenuEntry;
 
 static char const *choice_text(GalleryApp *g) {
-	int choice = g->model.menu_choice >= 0 && g->model.menu_choice <= 9 ? g->model.menu_choice : 0;
 	return gallery_fmt(
-	  g, "Last choice: %s | Wrap: %s | Zoom: %d%%", kChoices [choice], g->model.menu_wrap ? "On" : "Off",
+	  g, "Last choice: %s | Wrap: %s | Zoom: %d%%", kChoices [g->model.menu_choice], g->model.menu_wrap ? "On" : "Off",
 	  100 + g->model.menu_zoom * 25
 	);
+}
+
+static char const *drop_text(GalleryApp *g) {
+	return gallery_fmt(g, "Last choice: %s", kChoices [g->model.drop_choice]);
 }
 
 static char const *flyout_text(GalleryApp *g) {
@@ -29,6 +32,7 @@ static char const *repeat_text(GalleryApp *g) {
 
 static void menus_sync(GalleryApp *g) {
 	gallery_settext(g, g->live_output [MSG_MENU], choice_text(g));
+	gallery_settext(g, g->live_output [MSG_DROPDOWN], drop_text(g));
 	gallery_settext(g, g->live_output [MSG_REPEAT], repeat_text(g));
 	gallery_settext(g, g->live_output [MSG_FLYOUT_OPENED], flyout_text(g));
 	xtk_flyout_setopen(&g->scene, g->live_control [MSG_FLYOUT_OPENED], g->model.flyout_open, (XtkChangeStamp) {0});
@@ -37,7 +41,7 @@ static void menus_sync(GalleryApp *g) {
 		xtk_menuitem_setchecked(&g->scene, g->live_extra [1 + i], g->model.menu_zoom == i, (XtkChangeStamp) {0});
 }
 
-static void menu_entries(PageBuild *b, XtkNodeRef menu, MenuEntry const *entries, int count) {
+static void menu_entries(PageBuild *b, XtkNodeRef menu, int tag, MenuEntry const *entries, int count) {
 	for (int i = 0; i < count; i++) {
 		XtkLocalId item = xtk_menuitem_create(
 		  b->txn, menu,
@@ -51,13 +55,13 @@ static void menu_entries(PageBuild *b, XtkNodeRef menu, MenuEntry const *entries
 		  }
 		);
 		if (entries [i].text)
-			xtk_menuitem_oninvoke(b->txn, xtk_ref_local(item), page_post, page_bind_i(b, MSG_MENU, entries [i].choice));
+			xtk_menuitem_oninvoke(b->txn, xtk_ref_local(item), page_post, page_bind_i(b, tag, entries [i].choice));
 	}
 }
 
 static void menubar_menu(PageBuild *b, XtkNodeRef bar, char const *title, MenuEntry const *entries, int count) {
 	XtkLocalId menu = xtk_menufly_create(b->txn, bar, &(XtkOverlayProps) {.set = XTK_OVERLAY_TEXT_MASK, .text = title});
-	menu_entries(b, xtk_ref_local(menu), entries, count);
+	menu_entries(b, xtk_ref_local(menu), MSG_MENU, entries, count);
 }
 
 static void menubar_example(PageBuild *b, XtkNodeRef parent) {
@@ -75,7 +79,7 @@ static void menubar_example(PageBuild *b, XtkNodeRef parent) {
 	  {"About", NULL, 9, NULL},
 	};
 	XtkNodeRef card = xtk_ref_local(ui_card(
-	  b->txn, page_example(b, parent, "A MenuBar with File / Edit / Help menus."), 0.0f, XENT_FLEX_ALIGN_STRETCH, 16.0f
+	  b->txn, page_example(b, parent, "A MenuBar with File / Edit / Help menus."), 12.0f, XENT_FLEX_ALIGN_STRETCH, 16.0f
 	));
 	XtkNodeRef bar  = xtk_ref_local(xtk_menubar_create(b->txn, card, NULL));
 	menubar_menu(b, bar, "File", kFile, 4);
@@ -114,6 +118,7 @@ static void menubar_example(PageBuild *b, XtkNodeRef parent) {
 		}
 	}
 	menubar_menu(b, bar, "Help", kHelp, 1);
+	page_keepout(b, MSG_MENU, page_note(b, card, choice_text(b->app)));
 }
 
 static void dropdown_example(PageBuild *b, XtkNodeRef parent) {
@@ -126,8 +131,8 @@ static void dropdown_example(PageBuild *b, XtkNodeRef parent) {
 	PageDemo   demo = page_demo(b, page_example(b, parent, "A DropDownButton with a menu."));
 	XtkLocalId drop
 	  = xtk_dropdown_create(b->txn, demo.items, &(XtkButtonProps) {.set = XTK_BUTTON_TEXT_MASK, .text = "Actions"});
-	menu_entries(b, xtk_ref_local(xtk_menufly_create(b->txn, xtk_ref_local(drop), NULL)), kActions, 4);
-	page_keepout(b, MSG_MENU, page_output(b, demo.row, choice_text(b->app)));
+	menu_entries(b, xtk_ref_local(xtk_menufly_create(b->txn, xtk_ref_local(drop), NULL)), MSG_DROPDOWN, kActions, 4);
+	page_keepout(b, MSG_DROPDOWN, page_output(b, demo.row, drop_text(b->app)));
 }
 
 bool page_menus_build(PageBuild *b) {

@@ -15,6 +15,7 @@ void       flux_colitem_retarget(XentCtx *ctx, FluxStore *store, XentNodeId node
 bool       flux_colheader_step(void *ctx, unsigned long now);
 bool       flux_colheader_sync(XentCtx *ctx, FluxNodeRec *nd);
 void       flux_colheader_report(FluxStore *store, XentNodeId node);
+void       flux_colheader_reportmoved(FluxStore *store, XentNodeId node);
 bool       flux_colheader_wheel(FluxStore *store, XentNodeId node, float *remaining_x);
 void       flux_colheader_setscrollx(FluxStore *store, XentNodeId node, float x);
 

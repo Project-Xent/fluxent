@@ -430,6 +430,7 @@ static bool input_buttonbase(FluxControlType ct, bool *accepts_return) {
 	    || ct == FLUX_CONTROL_HYPERLINK
 	    || ct == FLUX_CONTROL_APPBARBUTTON
 	    || ct == FLUX_CONTROL_APPBARTOGGLE
+	    || ct == FLUX_CONTROL_SETTINGS_CARD
 	    || ct == FLUX_CONTROL_DROPDOWN_BUTTON;
 }
 

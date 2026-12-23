@@ -2,7 +2,7 @@
 
 static XtkEl *titlebar_content_demo(XtkUi *ui, bool visible) {
 	XtkEl *left    = visible ? xtk_text(ui, "Left header", (XtkTextDesc) {.size = 12}) : NULL;
-	XtkEl *content = visible ? xtk_button(ui, "Remove slots", (XtkButtonDesc) {.click = xtk_msg(MSG_TB_PANE)}) : NULL;
+	XtkEl *content = visible ? xtk_button(ui, "Remove slots", (XtkButtonDesc) {.click = xtk_msg(MSG_TB_SLOTS)}) : NULL;
 	XtkEl *right   = visible ? xtk_text(ui, "Right header", (XtkTextDesc) {.size = 12}) : NULL;
 	return xtk_titlebar_slots(ui, "FluXent Gallery", (XtkTitleBarDesc) {.subtitle = "Preview"}, left, content, right);
 }
@@ -42,8 +42,8 @@ XtkEl *page_title_bar(XtkUi *ui, Model const *m) {
 		  xtk_column(
 			ui, (XtkStackDesc) {.gap = 8, .align = XENT_FLEX_ALIGN_STRETCH},
 			xtk_kids(
-			  xtk_button(ui, "Toggle title bar slots", (XtkButtonDesc) {.click = xtk_msg(MSG_TB_PANE)}),
-			  titlebar_content_demo(ui, (m->tb_pane_clicks & 1) != 0)
+			  xtk_button(ui, "Toggle title bar slots", (XtkButtonDesc) {.click = xtk_msg(MSG_TB_SLOTS)}),
+			  titlebar_content_demo(ui, m->tb_slots)
 			)
 		  )
 		),

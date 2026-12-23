@@ -69,6 +69,7 @@ XentNodeId flux_itemsview_init(FluxItemsViewDesc const *info) {
 	ld->kind                 = ( XtkListKind ) XTK_LIST_KIND_ITEMS;
 	ld->sel_mode             = info->selection_mode;
 	ld->cols                 = 1;
+	ld->gap                  = info->item_spacing > 0.0f ? info->item_spacing : 0.0f;
 	ld->selected             = -1;
 	ld->realized_last        = -1;
 	ld->focused              = -1;
@@ -83,7 +84,6 @@ XentNodeId flux_itemsview_init(FluxItemsViewDesc const *info) {
 	flux_list_emitrealize(ld);
 
 	d->layout                  = info->layout;
-	d->item_spacing            = info->item_spacing;
 
 	nd->component_data         = d;
 	nd->destroy_component_data = items_view_data_destroy;

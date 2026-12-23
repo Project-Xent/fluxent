@@ -87,6 +87,11 @@ int         flux_tree_uiakind(FluxStore *store, XentNodeId node, int sub, unsign
 void        flux_tree_uianame(FluxStore *store, XentNodeId node, int sub, char *out, size_t size);
 void        flux_tree_uiarealize(FluxStore *store, XentNodeId node, int sub);
 XentNodeId  flux_tree_uiascroller(FluxStore *store, XentNodeId node);
+bool        flux_segmented_uiaselected(FluxStore *store, XentNodeId node);
+bool        flux_segmented_uiaselect(FluxStore *store, XentNodeId node, int op);
+unsigned    flux_segmented_uiamode(FluxStore *store, XentNodeId node);
+void        flux_segmented_uianame(FluxStore *store, XentNodeId node, char *out, size_t size);
+void        flux_settings_uianame(FluxStore *store, XentNodeId node, char *out, size_t size);
 bool        flux_selector_uiaselected(FluxStore *store, XentNodeId node);
 void        flux_selector_uianame(FluxStore *store, XentNodeId node, char *out, size_t size);
 bool        flux_looping_uiaselected(FluxStore *store, XentNodeId node);
@@ -95,6 +100,7 @@ void        flux_avatar_uianame(FluxStore *store, XentNodeId node, char *out, si
 bool        flux_loopitem_uiaconcealed(FluxStore *store, XentNodeId node);
 bool        flux_splitview_uiaadmits(FluxStore *store, XentNodeId node, XentNodeId child);
 int         flux_titlebar_uiaheads(FluxStore *store, XentNodeId node);
+int         flux_titlebar_uiabefore(FluxStore *store, XentNodeId node, XentNodeId child);
 int         flux_titlebar_uiakind(FluxStore *store, XentNodeId node, int sub, unsigned *patterns);
 bool        flux_titlebar_uiarect(FluxStore *store, XentNodeId node, int sub, XentRect *rect);
 void        flux_titlebar_uiasubname(FluxStore *store, XentNodeId node, int sub, char *out, size_t size);
@@ -142,6 +148,7 @@ void        flux_picker_uianame(FluxStore *store, XentNodeId node, char *out, si
 bool        flux_colitem_uiainvoke(FluxStore *store, XentNodeId node);
 unsigned    flux_colitem_uialive(FluxStore *store, XentNodeId node);
 int         flux_infobar_uiaheads(FluxStore *store, XentNodeId node);
+int         flux_infobar_uiabefore(FluxStore *store, XentNodeId node, XentNodeId child);
 int         flux_infobar_uiakind(FluxStore *store, XentNodeId node, int sub, unsigned *patterns);
 bool        flux_infobar_uiarect(FluxStore *store, XentNodeId node, int sub, XentRect *rect);
 void        flux_infobar_uianame(FluxStore *store, XentNodeId node, int sub, char *out, size_t size);

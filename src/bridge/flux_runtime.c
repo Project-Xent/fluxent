@@ -9,10 +9,16 @@ static void be_request_frame(void *ctx) {
 	if (rt->app) flux_app_redraw(rt->app);
 }
 
+static void be_focus(void *ctx, XtkCtrl control) {
+	FluxBackendCtx *rt = ( FluxBackendCtx * ) ctx;
+	if (rt->app) ( void ) flux_app_setfocus(rt->app, control);
+}
+
 XtkRtCfg flux_xtk_runtimeconfig(FluxBackendCtx *bctx) {
 	return (XtkRtCfg) {
 	  .ctx           = bctx,
 	  .request_frame = be_request_frame,
+	  .focus         = be_focus,
 	};
 }
 

@@ -159,6 +159,11 @@ bool flux_rec_buildbreadcrumb(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds,
   FluxControlState const *state
 );
+struct FluxSettingsLook;
+bool flux_rec_settingschrome(
+  XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds,
+  struct FluxSettingsLook const *look, bool open_bottom
+);
 bool flux_rec_selectoritem(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds,
   FluxControlState const *state

@@ -79,7 +79,9 @@ bool page_date_picker_build(PageBuild *b) {
 	}
 	{
 		PageDemo demo = page_demo(b, page_example(b, parent, "A disabled DatePicker."));
-		ui_enable(b->txn, date_picker(b, demo.items, (XtkDatePickerProps) {.header = "Disabled", .date = date}), false);
+		ui_enable(
+		  b->txn, date_picker(b, demo.items, (XtkDatePickerProps) {.header = "Disabled", .date = 20261012}), false
+		);
 	}
 	return true;
 }

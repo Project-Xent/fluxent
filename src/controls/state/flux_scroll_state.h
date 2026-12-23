@@ -54,6 +54,7 @@ typedef struct FluxScrollState {
 	uint8_t            reports;
 	uint8_t            pin_end;
 	uint8_t            user_moved;
+	uint8_t            sent_early;
 	uint8_t            settle_pending;
 	uint8_t            report_scroll;
 	uint8_t            interacting;

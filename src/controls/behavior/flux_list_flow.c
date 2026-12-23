@@ -19,10 +19,12 @@ static float ring_mean(FluxSizeRing const *r, float fallback) {
 	return r->stored > 0 ? ( float ) (r->total / r->stored) : fallback;
 }
 
-float flux_list_pitch(FluxListViewState const *ld) {
+static float flow_item_size(FluxListViewState const *ld) {
 	float fallback = ld->item_height > 0.0f ? ld->item_height : FLOW_ITEM_FALLBACK;
 	return flux_list_measured(ld) ? ring_mean(&ld->item_sizes, fallback) : ld->item_height;
 }
+
+float        flux_list_pitch(FluxListViewState const *ld) { return flow_item_size(ld) + ld->gap; }
 
 static float flow_header_pitch(FluxListViewState const *ld) {
 	return ring_mean(&ld->header_sizes, FLOW_HEADER_FALLBACK);
@@ -36,13 +38,13 @@ static float flow_span(FluxListViewState const *ld, int first, int end) {
 
 float flux_list_itemsize(FluxListViewState const *ld, FluxListItemState const *it) {
 	if (it && it->extent >= 0.0f) return it->extent;
-	return it && it->header ? flow_header_pitch(ld) : flux_list_pitch(ld);
+	return it && it->header ? flow_header_pitch(ld) : flow_item_size(ld);
 }
 
 float flux_list_sizefor(FluxListViewState const *ld, FluxListItemState const *it, int row) {
 	if (it && it->row == row && it->extent >= 0.0f) return it->extent;
 	if (!flux_list_measured(ld)) return ld->item_height;
-	return flux_list_itemofrow(ld, row) < 0 ? flow_header_pitch(ld) : flux_list_pitch(ld);
+	return flux_list_itemofrow(ld, row) < 0 ? flow_header_pitch(ld) : flow_item_size(ld);
 }
 
 static int  flow_first(FluxListViewState const *ld) { return flux_list_lineof(ld, ld->realized_first); }
@@ -60,9 +62,9 @@ static bool flow_block(FluxListViewState const *ld) {
 bool flux_flow_advance(FluxFlowCursor *at, int line, float h) {
 	bool fresh = line != at->line;
 	if (fresh) {
-		at->y    += at->h;
-		at->line  = line;
-		at->h     = 0.0f;
+		if (at->line >= 0) at->y += at->h + at->gap;
+		at->line = line;
+		at->h    = 0.0f;
 	}
 	if (h > at->h) at->h = h;
 	return fresh;
@@ -81,7 +83,7 @@ static int flow_find_y(FluxListViewState const *ld, float y) {
 	for (XentNodeId c = flux_list_nextrow(ld, XENT_NODE_INVALID); c != XENT_NODE_INVALID; c = flux_list_nextrow(ld, c))
 	{
 		FluxListItemState const *it = flux_list_item(ld, c);
-		if (flow_in_block(ld, it) && y >= it->logical_y && y < it->logical_y + it->extent) return it->line;
+		if (flow_in_block(ld, it) && y >= it->logical_y && y < it->logical_y + it->extent + ld->gap) return it->line;
 	}
 	return flow_last(ld);
 }
@@ -89,7 +91,7 @@ static int flow_find_y(FluxListViewState const *ld, float y) {
 float flux_list_rowy(FluxListViewState const *ld, int line) {
 	if (!flow_block(ld)) return ld->header_h + flow_span(ld, 0, line);
 	if (line < flow_first(ld)) return ld->block_top - flow_span(ld, line, flow_first(ld));
-	if (line > flow_last(ld)) return ld->block_bottom + flow_span(ld, flow_last(ld) + 1, line);
+	if (line > flow_last(ld)) return ld->block_bottom + ld->gap + flow_span(ld, flow_last(ld) + 1, line);
 	FluxListItemState const *it = flow_find(ld, line);
 	return it ? it->logical_y : ld->block_top + flow_span(ld, flow_first(ld), line);
 }
@@ -97,7 +99,7 @@ float flux_list_rowy(FluxListViewState const *ld, int line) {
 float flux_list_rowh(FluxListViewState const *ld, int line) {
 	FluxListItemState const *it = flow_block(ld) ? flow_find(ld, line) : NULL;
 	if (it) return flux_list_itemsize(ld, it);
-	return flux_list_lineheader(ld, line) ? flow_header_pitch(ld) : flux_list_pitch(ld);
+	return flux_list_lineheader(ld, line) ? flow_header_pitch(ld) : flow_item_size(ld);
 }
 
 static int flow_search(FluxListViewState const *ld, float y) {
@@ -111,7 +113,7 @@ static int flow_search(FluxListViewState const *ld, float y) {
 }
 
 static int flow_line(FluxListViewState const *ld, float y) {
-	if (!flux_list_measured(ld)) return ( int ) floorf((y - ld->header_h) / ld->item_height);
+	if (!flux_list_measured(ld)) return ( int ) floorf((y - ld->header_h) / flux_list_pitch(ld));
 	if (flow_block(ld) && y >= ld->block_top && y < ld->block_bottom) return flow_find_y(ld, y);
 	return flow_search(ld, y);
 }
@@ -125,7 +127,7 @@ int flux_list_rowat(FluxListViewState const *ld, float y) {
 
 float flux_list_extent(FluxListViewState const *ld) {
 	int lines = flux_list_lines(ld);
-	if (!flow_block(ld)) return ld->header_h + flow_span(ld, 0, lines);
+	if (!flow_block(ld)) return ld->header_h + flow_span(ld, 0, lines) - (lines > 0 ? ld->gap : 0.0f);
 	return ld->block_bottom + flow_span(ld, flow_last(ld) + 1, lines);
 }
 
@@ -138,7 +140,7 @@ void flux_list_flowseed(FluxListViewState *ld, int first, int last) {
 		ld->pinned = true;
 	}
 	float top = ld->pin_y;
-	for (int line = lf; line < ld->pin; line++) top -= flux_list_rowh(ld, line);
+	for (int line = lf; line < ld->pin; line++) top -= flux_list_rowh(ld, line) + ld->gap;
 	ld->block_top = top;
 }
 
@@ -154,7 +156,7 @@ static void flow_register(FluxListViewState *ld, int line, float size) {
 }
 
 static void flow_measure(FluxListViewState *ld) {
-	FluxFlowCursor at    = {-1, 0.0f, 0.0f};
+	FluxFlowCursor at    = {-1, 0.0f, 0.0f, ld->gap};
 	float          above = 0.0f;
 	for (XentNodeId c = flux_list_nextrow(ld, XENT_NODE_INVALID); c != XENT_NODE_INVALID; c = flux_list_nextrow(ld, c))
 	{
@@ -170,7 +172,7 @@ static void flow_measure(FluxListViewState *ld) {
 }
 
 static bool flow_placed(FluxListViewState const *ld) {
-	FluxFlowCursor at = {-1, ld->block_top, 0.0f};
+	FluxFlowCursor at = {-1, ld->block_top, 0.0f, ld->gap};
 	for (XentNodeId c = flux_list_nextrow(ld, XENT_NODE_INVALID); c != XENT_NODE_INVALID; c = flux_list_nextrow(ld, c))
 	{
 		FluxListItemState const *it = flux_list_item(ld, c);

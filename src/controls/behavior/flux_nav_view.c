@@ -25,6 +25,7 @@
 #include "input/flux_input_internal.h"
 #include "host/flux_prop_apply.h"
 
+#include <limits.h>
 #include <math.h>
 #include <stdlib.h>
 #include <windows.h>
@@ -1141,6 +1142,8 @@ static void nav_destroy(void *component_data) {
 		flux_str_free(d->items [i].icon_name);
 		flux_str_free(d->items [i].badge_icon);
 	}
+	free(d->items);
+	free(d->top_at);
 	free(d);
 }
 
@@ -1625,10 +1628,7 @@ static void nav_keep_settings_last(FluxNavViewState *d, XentNodeId host) {
 }
 
 static int nav_add(FluxNavViewState *d, XentNodeId host, char const *icon, char const *label, FluxNavItemKind kind) {
-	if (d->count >= FLUX_NAV_VIEW_MAX_ITEMS) {
-		OutputDebugStringA("fluxent: NavigationView item capacity exceeded; item dropped\n");
-		return -1;
-	}
+	if (d->count >= d->capacity) return -1;
 	XentNodeId node = flux_factory_createnode(d->ctx, d->store, host, FLUX_CONTROL_NAV_VIEW_ITEM);
 	if (node == XENT_NODE_INVALID) return -1;
 	xent_setsize(d->ctx, node, (XentSize) {NAN, nav_item_height(kind)});
@@ -1657,9 +1657,16 @@ static void nav_destroy_item_nodes(FluxNavViewState *d) {
 		if (xent_node_valid(d->ctx, d->items [i].node)) xent_node_destroy(d->ctx, d->items [i].node);
 }
 
-bool flux_nav_resetitems(FluxStore *store, XentNodeId nav) {
+bool flux_nav_resetitems(FluxStore *store, XentNodeId nav, uint32_t capacity) {
 	FluxNavViewState *d = nav_data(store, nav);
-	if (!d) return false;
+	if (!d || capacity > INT_MAX) return false;
+	FluxNavViewItem *items  = ( FluxNavViewItem * ) calloc(capacity ? capacity : 1u, sizeof(*items));
+	int             *top_at = ( int * ) calloc(capacity ? capacity : 1u, 2u * sizeof(*top_at));
+	if (!items || !top_at) {
+		free(items);
+		free(top_at);
+		return false;
+	}
 	flux_nav_flyclose(d);
 	nav_anim_remove(d);
 	nav_destroy_item_nodes(d);
@@ -1668,7 +1675,11 @@ bool flux_nav_resetitems(FluxStore *store, XentNodeId nav) {
 		flux_str_free(d->items [i].icon_name);
 		flux_str_free(d->items [i].badge_icon);
 	}
-	memset(d->items, 0, sizeof(d->items));
+	free(d->items);
+	free(d->top_at);
+	d->items    = items;
+	d->top_at   = top_at;
+	d->capacity = ( int ) capacity;
 	d->count    = 0;
 	d->selected = -1;
 	if (d->settings != XENT_NODE_INVALID) {

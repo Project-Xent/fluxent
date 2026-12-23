@@ -378,6 +378,7 @@ static double nb_wrap(double v, double min, double max) {
 }
 
 void nb_step_value(FluxTextBoxInputState *tb, double change) {
+	if (tb->app) flux_app_redraw(tb->app);
 	double applied;
 	bool   changed = nb_apply_input(tb, &applied);
 

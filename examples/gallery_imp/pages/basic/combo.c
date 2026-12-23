@@ -46,7 +46,10 @@ static char const *submitted(GalleryApp *g) {
 }
 
 static char const *combo_open_text(GalleryApp *g) {
-	return gallery_fmt(g, "Open: %s", g->model.combo_open ? "true" : "false");
+	int sel = g->model.combo_drop_font;
+	return gallery_fmt(
+	  g, "Selected: %s | Open: %s", sel >= 0 ? kFonts [sel] : "none", g->model.combo_open ? "true" : "false"
+	);
 }
 
 static void combo_sync(GalleryApp *g) {
@@ -113,13 +116,13 @@ bool page_combo_build(PageBuild *b) {
 		  &(XtkComboProps) {
 			.set = XTK_COMBO_PLACEHOLDER_MASK | XTK_COMBO_SEL_MASK | XTK_COMBO_MAXDROPDOWNH_MASK | XTK_COMBO_OPEN_MASK,
 			.placeholder  = "Controlled drop-down",
-			.sel          = m->combo_font,
+			.sel          = m->combo_drop_font,
 			.maxdropdownh = 200.0f,
 			.open         = m->combo_open,
 		  }
 		);
 		xtk_txn_setitems(b->txn, xtk_ref_local(cb), kFonts, FONT_COUNT);
-		xtk_combo_onselect(b->txn, xtk_ref_local(cb), page_post, page_bind(b, MSG_COMBO_FONT));
+		xtk_combo_onselect(b->txn, xtk_ref_local(cb), page_post, page_bind(b, MSG_COMBO_DROP_FONT));
 		xtk_combo_onopen(b->txn, xtk_ref_local(cb), page_post, page_bind(b, MSG_COMBO_OPEN));
 		page_keep(b, MSG_COMBO_OPEN_TOGGLE, cb);
 		XtkLocalId btn = xtk_button_create(

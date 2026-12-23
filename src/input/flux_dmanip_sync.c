@@ -1,5 +1,6 @@
 #include "flux_dmanip_sync.h"
 #include "store/flux_node_rec.h"
+#include "controls/flux_module.h"
 #include "controls/state/flux_component_state.h"
 #include "fluxent/flux_input.h"
 
@@ -67,13 +68,13 @@ static void sync_scroll_viewport(DManipSyncContext const *sync, FluxScrollState 
 }
 
 static void sync_scroll_node(DManipSyncContext const *sync, DManipNodeState *state) {
-	if (flux_node_type(sync->store, state->node) != FLUX_CONTROL_SCROLL) return;
-
-	FluxNodeRec     *nd = flux_store_find(sync->store, state->node);
-	FluxScrollState *sd = nd ? ( FluxScrollState * ) nd->component_data : NULL;
+	FluxScrollState *sd = flux_module_pan(sync->store, state->node);
 	if (!sd) return;
 
+	bool scroll = flux_node_type(sync->store, state->node) == FLUX_CONTROL_SCROLL;
+	if (!scroll && !sd->dmanip_viewport && (sd->v_locked || sd->content_h <= state->viewport.h)) return;
 	sync_scroll_viewport(sync, sd, &state->viewport);
+	if (!scroll) return;
 	state->child_ax -= flux_scroll_offx(sd);
 	state->child_ay -= flux_scroll_offy(sd);
 }
@@ -103,8 +104,7 @@ void flux_dmanip_synctree(FluxDManip *dmanip, XentCtx *ctx, FluxStore *store, Xe
 }
 
 static bool dmanip_contact_one(FluxStore *store, XentNodeId node, uint32_t pointer_id) {
-	FluxNodeRec        *nd = flux_store_find(store, node);
-	FluxScrollState    *sd = nd && nd->component_type == FLUX_CONTROL_SCROLL ? nd->component_data : NULL;
+	FluxScrollState    *sd = flux_module_pan(store, node);
 	FluxDManipViewport *vp = sd ? ( FluxDManipViewport * ) sd->dmanip_viewport : NULL;
 	if (!vp) return false;
 	flux_dmanip_vpsync(vp, sd->rtl ? -sd->scroll_x : sd->scroll_x, sd->scroll_y);
@@ -127,21 +127,10 @@ bool flux_dmanip_panhandoff(FluxDManip *dmanip, FluxInput *input, FluxStore *sto
 	return true;
 }
 
-static void cleanup_scroll_node(XentCtx *ctx, FluxStore *store, XentNodeId node) {
-	if (flux_node_type(store, node) != FLUX_CONTROL_SCROLL) return;
-
-	FluxNodeRec     *nd = flux_store_find(store, node);
-	FluxScrollState *sd = nd ? ( FluxScrollState * ) nd->component_data : NULL;
-	if (!sd || !sd->dmanip_viewport) return;
-
-	flux_dmanip_viewportdestroy(( FluxDManipViewport * ) sd->dmanip_viewport);
-	sd->dmanip_viewport = NULL;
-}
-
 static void cleanup_node(XentCtx *ctx, FluxStore *store, XentNodeId node) {
 	if (node == XENT_NODE_INVALID) return;
 
-	cleanup_scroll_node(ctx, store, node);
+	flux_dmanip_vprelease(store, node);
 
 	XentNodeId c = xent_node_first(ctx, node);
 	while (c != XENT_NODE_INVALID) {
@@ -156,11 +145,8 @@ void flux_dmanip_cleanuptree(XentCtx *ctx, FluxStore *store, XentNodeId root) {
 }
 
 void flux_dmanip_vprelease(FluxStore *store, XentNodeId node) {
-	FluxNodeRec *nd = flux_store_find(store, node);
-	if (!nd || nd->component_type != FLUX_CONTROL_SCROLL || !nd->component_data) return;
-
-	FluxScrollState *sd = ( FluxScrollState * ) nd->component_data;
-	if (!sd->dmanip_viewport) return;
+	FluxScrollState *sd = flux_module_pan(store, node);
+	if (!sd || !sd->dmanip_viewport) return;
 	flux_dmanip_viewportdestroy(( FluxDManipViewport * ) sd->dmanip_viewport);
 	sd->dmanip_viewport = NULL;
 }

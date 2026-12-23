@@ -189,11 +189,13 @@ bool flux_scroll_sync(XentCtx *ctx, FluxStore *store, XentNodeId node, FluxNodeR
 	sd->max_y    = max_y;
 	scroll_select_anchor(ctx, store, node, sd, rect);
 	if (!sd->reports) return false;
-	bool settled      = sd->settle_pending && !sd->wheel_active && !sd->interacting;
-	sd->user_moved    = 0;
-	sd->reported_x    = sd->scroll_x;
-	sd->reported_y    = sd->scroll_y;
-	sd->report_scroll = ( uint8_t ) (moved ? 1 : 0);
+	moved             |= sd->sent_early && (sd->scroll_x != sd->reported_x || sd->scroll_y != sd->reported_y);
+	sd->sent_early     = 0;
+	bool settled       = sd->settle_pending && !sd->wheel_active && !sd->interacting;
+	sd->user_moved     = 0;
+	sd->reported_x     = sd->scroll_x;
+	sd->reported_y     = sd->scroll_y;
+	sd->report_scroll  = ( uint8_t ) (moved ? 1 : 0);
 	return moved || settled;
 }
 
@@ -229,6 +231,20 @@ static void scroll_emit_event(XtkHost *host, XtkCtrl target, XtkEventId id, Flux
 	  },
 	};
 	flux_host_route(host, &event);
+}
+
+void flux_scroll_reportmoved(FluxStore *store, XentNodeId node) {
+	FluxScrollState *sd   = reporting_scroll(store, node);
+	XtkHost         *host = flux_store_host(store);
+	if (!sd || !host || !sd->user_moved) return;
+	sd->user_moved = 0;
+	sd->sent_early = 1;
+	sd->pin_end    = 0;
+	sd->scroll_x   = fminf(fmaxf(sd->scroll_x, 0.0f), sd->max_x);
+	sd->scroll_y   = fminf(fmaxf(sd->scroll_y, 0.0f), sd->max_y);
+	sd->reported_x = sd->scroll_x;
+	sd->reported_y = sd->scroll_y;
+	scroll_emit_event(host, ( XtkCtrl ) scroll_report_target(store, node), XTK_EVENT_SCROLL, sd);
 }
 
 void flux_scroll_report(FluxStore *store, XentNodeId node) {

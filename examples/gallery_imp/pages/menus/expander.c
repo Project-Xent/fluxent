@@ -7,7 +7,7 @@ static char const *expander_evts_text(GalleryApp *g) {
 static void expander_sync(GalleryApp *g) {
 	xtk_expander_setexpanded(&g->scene, g->live_control [MSG_EXPAND], g->model.expanded, (XtkChangeStamp) {0});
 	xtk_expander_setexpanded(&g->scene, g->live_control [MSG_EXPAND_UP], g->model.expanded_up, (XtkChangeStamp) {0});
-	xtk_checkbox_setchecked(&g->scene, g->live_control [MSG_CHECK_A], g->model.check_a, (XtkChangeStamp) {0});
+	xtk_checkbox_setchecked(&g->scene, g->live_control [MSG_EXPAND_CHECK], g->model.expand_check, (XtkChangeStamp) {0});
 	gallery_settext(g, g->live_output [MSG_EXPAND_UP], expander_evts_text(g));
 }
 
@@ -26,13 +26,11 @@ bool page_expander_build(PageBuild *b) {
 	);
 	XtkNodeRef ref = xtk_ref_local(exp);
 	xtk_expander_ontoggle(b->txn, ref, page_post, page_bind(b, MSG_EXPAND));
-	xtk_expander_onexpanding(b->txn, ref, page_post, page_bind(b, MSG_EXPAND_EXPANDING));
-	xtk_expander_oncollapsed(b->txn, ref, page_post, page_bind(b, MSG_EXPAND_COLLAPSED));
 	ui_text(b->txn, ref, "Anything can live in here — it is a normal container.", 14.0f, FLUX_FONT_REGULAR);
 	XtkLocalId box
-	  = page_checkbox(b, ref, "Even this checkbox from the CheckBox page", b->app->model.check_a, MSG_CHECK_A);
+	  = page_checkbox(b, ref, "A checkbox inside the Expander", b->app->model.expand_check, MSG_EXPAND_CHECK);
 	page_keep(b, MSG_EXPAND, exp);
-	page_keep(b, MSG_CHECK_A, box);
+	page_keep(b, MSG_EXPAND_CHECK, box);
 	{
 		PageDemo demo
 		  = page_demo(b, page_example(b, parent, "ExpandDirection::Up with separate Expanding / Collapsed events."));

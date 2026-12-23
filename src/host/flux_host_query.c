@@ -1,4 +1,5 @@
 #include "flux_host_internal.h"
+#include <stdlib.h>
 #include <fluxent/flux_app.h>
 #include "controls/factory/flux_init_items.h"
 

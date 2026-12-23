@@ -26,8 +26,8 @@
 #define TOP_CHEVRON_TEXT_INSET -12.0f
 
 typedef struct TopList {
-	int n;
-	int at [FLUX_NAV_VIEW_MAX_ITEMS];
+	int  n;
+	int *at;
 } TopList;
 
 static void top_menu_host_name(FluxStore *store, XentNodeId node, char *out, size_t size) {
@@ -266,9 +266,7 @@ static bool top_contains(TopList const *l, int i) {
 	return false;
 }
 
-static void top_push(TopList *l, int i) {
-	if (l->n < FLUX_NAV_VIEW_MAX_ITEMS) l->at [l->n++] = i;
-}
+static void  top_push(TopList *l, int i) { l->at [l->n++] = i; }
 
 static float top_list_w(FluxNavViewState *d, TopList const *l) {
 	float w = 0.0f;
@@ -302,7 +300,7 @@ static void top_keep_one(FluxNavViewState const *d, TopList *l, bool keep_first)
 }
 
 static TopList top_beyond(FluxNavViewState *d, float avail, int sel) {
-	TopList l        = {0};
+	TopList l        = {.at = d->top_at};
 	float   required = 0.0f;
 	for (int i = 0; i < d->count; i++) {
 		if (!top_entry(&d->items [i]) || d->items [i].in_overflow || i == sel) continue;
@@ -317,7 +315,7 @@ static TopList top_beyond(FluxNavViewState *d, float avail, int sel) {
 }
 
 static TopList top_from_end(FluxNavViewState *d, float at_least, int exclude) {
-	TopList l = {0};
+	TopList l = {.at = d->top_at};
 	for (int i = d->count - 1; i >= 0 && at_least > 0.0f; i--) {
 		if (!top_entry(&d->items [i]) || d->items [i].in_overflow || i == exclude) continue;
 		top_push(&l, i);
@@ -327,7 +325,7 @@ static TopList top_from_end(FluxNavViewState *d, float at_least, int exclude) {
 }
 
 static TopList top_recover(FluxNavViewState *d, float avail, int include) {
-	TopList l = {0};
+	TopList l = {.at = d->top_at + d->capacity};
 	if (include >= 0) {
 		top_push(&l, include);
 		avail -= top_w(d, include);
@@ -391,7 +389,7 @@ static void top_measure_overflow(FluxNavViewState *d, float avail) {
 		return;
 	}
 	if (desired >= avail) return;
-	TopList all = {0};
+	TopList all = {.at = d->top_at};
 	for (int i = 0; i < d->count; i++)
 		if (top_entry(&d->items [i]) && d->items [i].in_overflow) top_push(&all, i);
 	float recover = fmaxf(0.0f, top_list_w(d, &all) - d->top_more_width);

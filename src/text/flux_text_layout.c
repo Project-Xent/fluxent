@@ -15,9 +15,11 @@ DWRITE_WORD_WRAPPING policy_to_dwrite_wrapping(XentLineBreakPolicy policy, XentM
 
 float constraint_for_mode(float width_constraint, XentMeasureMode mode) {
 	switch (mode) {
-	case XENT_MEASURE_AT_MOST :
-	case XENT_MEASURE_EXACTLY : return width_constraint;
-	default                   : return 100000.0f;
+	case XENT_MEASURE_AT_MOST   :
+	case XENT_MEASURE_EXACTLY   : return width_constraint;
+	/* DirectWrite places RTL runs back from maxWidth: 100000 would round the measured width and re-wrap the text. */
+	case XENT_MEASURE_UNDEFINED : return 0.0f;
+	default                     : return 100000.0f;
 	}
 }
 

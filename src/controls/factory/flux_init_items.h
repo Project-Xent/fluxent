@@ -131,6 +131,7 @@ typedef struct FluxItemsViewDesc {
 
 XentNodeId flux_itemsview_init(FluxItemsViewDesc const *info);
 XentNodeId flux_itemsview_contentnode(FluxStore *store, XentNodeId view);
+void       flux_list_setgap(FluxStore *store, XentNodeId list, float gap);
 void       flux_itemsview_setextent(
   FluxStore *store, XentNodeId view, int count, float item_height, float item_width, int columns
 );

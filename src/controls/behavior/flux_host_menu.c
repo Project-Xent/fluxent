@@ -322,7 +322,7 @@ static void menu_fly_unbind(FluxHostMenuFlyState *fly, XentNodeId parent) {
 	}
 	if (nd->component_type == FLUX_CONTROL_SPLIT_BUTTON || nd->component_type == FLUX_CONTROL_TOGGLE_SPLIT_BUTTON)
 		flux_split_clearmenu(fly->store, parent, fly->menu);
-	else if (nd->component_type == FLUX_CONTROL_MENU_BAR) flux_host_menusyncbar(fly->store, parent);
+	else if (nd->component_type == FLUX_CONTROL_MENU_BAR) flux_menubar_dropmenu(fly->store, parent, fly->menu);
 	else if (nd->behavior.on_context_menu_ctx == fly) {
 		nd->behavior.on_context_menu     = fly->prev_ctx_menu;
 		nd->behavior.on_context_menu_ctx = fly->prev_ctx_menu_ctx;

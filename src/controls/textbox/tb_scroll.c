@@ -371,8 +371,9 @@ void tb_clamp_scroll(FluxTextBoxInputState *tb) {
 
 	tb->base.scroll_offset_x = 0.0f;
 
-	float visible_h          = tb_visible_text_height(tb, &rect);
-	float max_y              = tb_measure_active_text_height(tb, tr, &ts, visible_w) - visible_h;
+	float text_h             = tb_measure_active_text_height(tb, tr, &ts, visible_w);
+	float max_y              = text_h - tb_visible_text_height(tb, &rect);
+	tb->pan.content_h        = text_h + FLUX_TEXTBOX_PAD_T + FLUX_TEXTBOX_PAD_B;
 	tb->base.scroll_offset_y = tb_clampf(tb->base.scroll_offset_y, 0.0f, max_y > 0.0f ? max_y : 0.0f);
 }
 
@@ -388,7 +389,24 @@ void flux_textbox_sync(XentCtx *ctx, XentNodeId node, FluxNodeRec *nd) {
 	float visible_w = tb_visible_text_width(tb, &rect);
 	if (visible_w == tb->laid_w) return;
 	tb->laid_w = visible_w;
-	if (tb->base.scroll_offset_x != 0.0f || tb->base.scroll_offset_y != 0.0f) tb_clamp_scroll(tb);
+	if (tb->base.multiline || tb->base.scroll_offset_x != 0.0f) tb_clamp_scroll(tb);
+}
+
+static void tb_pan_changed(void *ctx) {
+	FluxTextBoxInputState *tb = ctx;
+	tb->base.scroll_offset_y  = tb->pan.scroll_y;
+}
+
+FluxScrollState *flux_textbox_pan(FluxStore *store, XentNodeId node) {
+	FluxNodeRec *nd = flux_store_find(store, node);
+	if (!nd || nd->component_type != FLUX_CONTROL_TEXT_INPUT || !nd->component_data) return NULL;
+	FluxTextBoxInputState *tb     = ( FluxTextBoxInputState * ) nd->component_data;
+	tb->pan.h_locked              = 1;
+	tb->pan.v_locked              = !tb->base.multiline;
+	tb->pan.scroll_y              = tb->base.scroll_offset_y;
+	tb->pan.on_offset_changed     = tb_pan_changed;
+	tb->pan.on_offset_changed_ctx = tb;
+	return &tb->pan;
 }
 
 float flux_textbox_wheel(FluxStore *store, XentNodeId node, float delta) {

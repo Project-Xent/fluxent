@@ -19,14 +19,14 @@ XtkEl *page_toggle(XtkUi *ui, Model const *m) {
 			xtk_switch(
 			  ui,
 			  (XtkToggleDesc) {
-				.checked     = m->light_on,
+				.checked     = m->work_on,
 				.header      = "Toggle work",
 				.on_content  = "Working",
 				.off_content = "Do work",
-				.change      = xtk_msg(MSG_LIGHT),
+				.change      = xtk_msg(MSG_TOGGLESWITCH_CUSTOM),
 			  }
 			),
-			m->light_on ? "Working" : "Do work", NULL
+			m->work_on ? "Working" : "Do work", NULL
 		  )
 		)
 	  )

@@ -46,6 +46,7 @@ typedef struct FluxTabViewItem {
 	int               index;
 	bool              closed;
 	bool              closable;
+	bool              close_shown;
 	bool              closing;
 	bool              defer_width_update;
 	float             width;

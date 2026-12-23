@@ -1,8 +1,10 @@
 #include "gallery.h"
 
+static char const *rating_text(XtkUi *ui, double value) {
+	return value >= 0.0 ? xtk_fmt(ui, "Value: %.0f", value) : "Unset (-1). Click a star to rate.";
+}
+
 XtkEl *page_rating(XtkUi *ui, Model const *m) {
-	char const *out
-	  = m->rating_value >= 0.0 ? xtk_fmt(ui, "Value: %.0f", m->rating_value) : "Unset (-1). Click a star to rate.";
 	return xtk_column(
 	  ui, (XtkStackDesc) {.gap = 20, .align = XENT_FLEX_ALIGN_STRETCH},
 	  xtk_kids(
@@ -25,7 +27,7 @@ XtkEl *page_rating(XtkUi *ui, Model const *m) {
 				.change           = xtk_msg(MSG_RATING),
 			  }
 			),
-			out, NULL
+			rating_text(ui, m->rating_value), NULL
 		  )
 		),
 		example(
@@ -42,14 +44,14 @@ XtkEl *page_rating(XtkUi *ui, Model const *m) {
 			xtk_rating(
 			  ui,
 			  (XtkRatingDesc) {
-				.value            = m->rating_value,
+				.value            = m->rating_glyph,
 				.is_clear_enabled = true,
 				.glyph            = "\xEE\xAD\x92",
 				.unset_glyph      = "\xEE\xAD\x91",
-				.change           = xtk_msg(MSG_RATING),
+				.change           = xtk_msg(MSG_RATING_GLYPH),
 			  }
 			),
-			out, NULL
+			rating_text(ui, m->rating_glyph), NULL
 		  )
 		)
 	  )

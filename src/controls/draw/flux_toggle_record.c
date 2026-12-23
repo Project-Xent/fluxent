@@ -267,24 +267,27 @@ bool flux_rec_buildswitch(
 	FluxThemeColors const *t     = flux_rec_theme(rc);
 	float                  cy    = bounds->y + bounds->h * 0.5f;
 	FluxRect               track = {bounds->x, cy - FLUX_TOGGLE_HEIGHT * 0.5f, FLUX_TOGGLE_WIDTH, FLUX_TOGGLE_HEIGHT};
-	bool                   on    = snap->u.sw.check_state == FLUX_CHECK_CHECKED;
-	FluxControlState       look  = *state;
-	look.pressed                 = snap->u.sw.dragging;
-	look.hovered                 = state->hovered || look.pressed;
-	FluxRecStateAnim anim        = flux_rec_animstate(rc, snap, &look, on);
-	anim.knob                    = switch_knob(rc, snap, on);
+	bool                   trailing = snap->u.sw.trailing;
+	if (trailing) track.x += bounds->w - FLUX_TOGGLE_WIDTH;
+	bool             on   = snap->u.sw.check_state == FLUX_CHECK_CHECKED;
+	FluxControlState look = *state;
+	look.pressed          = snap->u.sw.dragging;
+	look.hovered          = state->hovered || look.pressed;
+	FluxRecStateAnim anim = flux_rec_animstate(rc, snap, &look, on);
+	anim.knob             = switch_knob(rc, snap, on);
 	if (!switch_draw(b, &track, t, &look, on, anim)) return false;
 	char const *txt = on ? snap->u.sw.on_text : snap->u.sw.off_text;
 	if (txt && txt [0]) {
 		FluxRect tr = {
-		  bounds->x + FLUX_TOGGLE_WIDTH + 12.0f, bounds->y, flux_maxf(0.0f, bounds->w - (FLUX_TOGGLE_WIDTH + 12.0f)),
-		  bounds->h};
-		XentTextStyle style = {.font_size = 14.0f, .font_weight = 400u, .h_align = 0u, .v_align = 1u};
+		  bounds->x + (trailing ? 0.0f : FLUX_TOGGLE_WIDTH + 12.0f), bounds->y,
+		  flux_maxf(0.0f, bounds->w - (FLUX_TOGGLE_WIDTH + 12.0f)), bounds->h};
+		XentTextStyle style = {.font_size = 14.0f, .font_weight = 400u, .h_align = trailing ? 2u : 0u, .v_align = 1u};
 		FluxColor     fg    = state->enabled ? t->text_primary : t->text_disabled;
 		if (!flux_rec_textex(b, &tr, txt, &style, fg)) return false;
 	}
 	if (!state->focused || !state->enabled) return true;
 	if (t->contrast.active) return toggle_contrast_focus(b, t, bounds);
+	if (trailing) return flux_rec_focusrect(b, t, bounds, FLUX_CORNER_RADIUS);
 	return flux_rec_focusrect(b, t, &track, track.h * 0.5f);
 }
 

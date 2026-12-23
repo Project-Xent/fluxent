@@ -36,9 +36,9 @@ XtkEl *page_pager(XtkUi *ui, Model const *m) {
 			ui,
 			(XtkPagerDesc) {
 			  .nitem        = 32,
-			  .sel          = m->pager_page,
+			  .sel          = m->pager_number,
 			  .display_mode = XTK_PAGER_DISPLAY_NUMBER_BOX,
-			  .select       = xtk_msg(MSG_PAGER_SELECT),
+			  .select       = xtk_msg(MSG_PAGER_NUMBER),
 			}
 		  )
 		),
@@ -47,9 +47,9 @@ XtkEl *page_pager(XtkUi *ui, Model const *m) {
 		  xtk_pager(
 			ui, (XtkPagerDesc) {
 				  .nitem        = 32,
-				  .sel          = m->pager_page,
+				  .sel          = m->pager_combo,
 				  .display_mode = XTK_PAGER_DISPLAY_COMBO_BOX,
-				  .select       = xtk_msg(MSG_PAGER_SELECT),
+				  .select       = xtk_msg(MSG_PAGER_COMBO),
 				}
 		  )
 		)

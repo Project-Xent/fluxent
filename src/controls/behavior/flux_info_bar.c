@@ -368,6 +368,13 @@ int flux_infobar_uiaheads(FluxStore *store, XentNodeId node) {
 	return d ? ib_build_parts(d, parts) : 0;
 }
 
+int flux_infobar_uiabefore(FluxStore *store, XentNodeId node, XentNodeId child) {
+	( void ) child;
+	FluxInfoBarState *d = info_bar_data(store, node);
+	int               parts [5];
+	return d ? ib_build_parts(d, parts) - d->is_closable : 0;
+}
+
 int flux_infobar_uiakind(FluxStore *store, XentNodeId node, int sub, unsigned *patterns) {
 	FluxInfoBarState *d    = info_bar_data(store, node);
 	int               part = d ? ib_part_of(d, sub) : -1;

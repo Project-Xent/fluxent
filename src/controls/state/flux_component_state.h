@@ -27,6 +27,8 @@
 #include "flux_rating_state.h"
 #include "flux_teaching_tip_state.h"
 #include "flux_selector_bar_state.h"
+#include "flux_segmented_state.h"
+#include "flux_settings_state.h"
 #include "flux_person_picture_state.h"
 #include "flux_pager_state.h"
 #include "flux_split_view_state.h"

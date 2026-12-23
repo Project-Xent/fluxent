@@ -278,14 +278,17 @@ static bool dwrite_shape(
 	IDWriteTextLayout *layout = dwrite_acquire_layout(tr, request, &owned, &wlen_i);
 	if (!layout) return false;
 
-	bool              ok       = dwrite_read_metrics(layout, request, out);
-	uint32_t          len      = ( uint32_t ) strlen(request->text);
-	uint32_t          wlen     = wlen_i >= 0 ? ( uint32_t ) wlen_i : flux_utf8_toutf16offset(request->text, len, len);
-	uint32_t         *table    = ok ? flux_utf8_utf16bytetable(request->text, len, wlen) : NULL;
+	bool                ok      = dwrite_read_metrics(layout, request, out);
+	uint32_t            len     = ( uint32_t ) strlen(request->text);
+	uint32_t            wlen    = wlen_i >= 0 ? ( uint32_t ) wlen_i : flux_utf8_toutf16offset(request->text, len, len);
+	uint32_t           *table   = ok ? flux_utf8_utf16bytetable(request->text, len, wlen) : NULL;
 
+	DWRITE_TEXT_METRICS metrics = {0};
+	bool                unbound = request->width_mode == XENT_MEASURE_UNDEFINED;
+	if (unbound) ok = ok && SUCCEEDED(IDWriteTextLayout_GetMetrics(layout, &metrics));
 	FluxShapeRenderer renderer = {&kShapeVtbl, tr, sink, table, wlen, false};
 	if (ok && table)
-		ok = SUCCEEDED(IDWriteTextLayout_Draw(layout, NULL, ( IDWriteTextRenderer * ) &renderer, 0.0f, 0.0f))
+		ok = SUCCEEDED(IDWriteTextLayout_Draw(layout, NULL, ( IDWriteTextRenderer * ) &renderer, -metrics.left, 0.0f))
 		  && !renderer.failed;
 	else ok = false;
 

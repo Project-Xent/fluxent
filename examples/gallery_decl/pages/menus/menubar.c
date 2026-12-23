@@ -5,7 +5,6 @@ XtkEl *page_menus(XtkUi *ui, Model const *m) {
 	static char const *const kChoices [] = {
 	  "(nothing yet)", "Send email", "Open calendar", "Print", "File > New", "File > Open...", "File > Exit",
 	  "Edit > Undo", "Edit > Redo", "Help > About"};
-	int choice = (m->menu_choice >= 0 && m->menu_choice <= 9) ? m->menu_choice : 0;
 	return xtk_column(
 	  ui, (XtkStackDesc) {.gap = 20, .align = XENT_FLEX_ALIGN_STRETCH},
 	  xtk_kids(
@@ -16,7 +15,7 @@ XtkEl *page_menus(XtkUi *ui, Model const *m) {
 		example(
 		  ui, "A MenuBar with File / Edit / Help menus.",
 		  xtk_card(
-			ui, (XtkStackDesc) {.align = XENT_FLEX_ALIGN_STRETCH},
+			ui, (XtkStackDesc) {.gap = 12, .align = XENT_FLEX_ALIGN_STRETCH},
 			xtk_kids(
 			  xtk_menubar(
 				ui,
@@ -54,7 +53,11 @@ XtkEl *page_menus(XtkUi *ui, Model const *m) {
 				       .nitem = 1},
 					},
 				  .nmenu = 4}
-			  ))
+			  ),
+			  xtk_text(ui, xtk_fmt(
+				ui, "Last choice: %s | Wrap: %s | Zoom: %d%%", kChoices [m->menu_choice], m->menu_wrap ? "On" : "Off",
+				100 + m->menu_zoom * 25
+			  ), (XtkTextDesc) {.size = 13}))
 		  )
 		),
 		example(
@@ -66,17 +69,14 @@ XtkEl *page_menus(XtkUi *ui, Model const *m) {
 			  (XtkDropdownDesc) {
 				.items =
 				  (XtkMenuItemDesc []) {
-					{.label = "Send email", .icon = "Mail", .click = xtk_msg_i(MSG_MENU, 1)},
-					{.label = "Open calendar", .icon = "Forward", .click = xtk_msg_i(MSG_MENU, 2)},
+					{.label = "Send email", .icon = "Mail", .click = xtk_msg_i(MSG_DROPDOWN, 1)},
+					{.label = "Open calendar", .icon = "Forward", .click = xtk_msg_i(MSG_DROPDOWN, 2)},
 					{.label = NULL},
-					{.label = "Print", .icon = "Print", .click = xtk_msg_i(MSG_MENU, 3)},
+					{.label = "Print", .icon = "Print", .click = xtk_msg_i(MSG_DROPDOWN, 3)},
 				  },
 				.nitem = 4}
 			),
-			xtk_fmt(
-			  ui, "Last choice: %s | Wrap: %s | Zoom: %d%%", kChoices [choice], m->menu_wrap ? "On" : "Off",
-			  100 + m->menu_zoom * 25
-			),
+			xtk_fmt(ui, "Last choice: %s", kChoices [m->drop_choice]),
 			NULL
 		  )
 		),

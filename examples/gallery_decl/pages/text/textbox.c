@@ -74,16 +74,19 @@ XtkEl *page_textbox(XtkUi *ui, Model const *m) {
 			  ui, (XtkStackDesc) {.gap = 8, .align = XENT_FLEX_ALIGN_START},
 			  xtk_kids(
 				xtk_sized(
-				  xtk_textbox(
-					ui, "Select or paste here",
-					(XtkTextBoxDesc) {
-					  .content    = m->tb_sel_text,
-					  .sel_start  = m->tb_sel_start,
-					  .sel_length = m->tb_sel_len,
-					  .change     = xtk_msg(MSG_TB_SEL_TEXT),
-					  .selection  = xtk_msg(MSG_TB_SEL_CHANGE),
-					  .paste      = xtk_msg(MSG_TB_PASTE),
-					}
+				  xtk_focus(
+					xtk_textbox(
+					  ui, "Select or paste here",
+					  (XtkTextBoxDesc) {
+						.content    = m->tb_sel_text,
+						.sel_start  = m->tb_sel_start,
+						.sel_length = m->tb_sel_len,
+						.change     = xtk_msg(MSG_TB_SEL_TEXT),
+						.selection  = xtk_msg(MSG_TB_SEL_CHANGE),
+						.paste      = xtk_msg(MSG_TB_PASTE),
+					  }
+					),
+					( uint64_t ) m->tb_sel_push
 				  ),
 				  340, NAN
 				),

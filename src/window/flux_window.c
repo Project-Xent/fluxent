@@ -88,6 +88,43 @@ static DWORD os_build(void) {
 
 static bool os_supports_backdrop(void) { return os_build() >= 22621; }
 
+typedef enum MenuTheme
+{
+	MENU_THEME_DEFAULT = 0,
+	MENU_THEME_DARK    = 2,
+	MENU_THEME_LIGHT   = 3,
+} MenuTheme;
+
+typedef int(WINAPI *set_preferred_app_mode_t)(int);
+typedef void(WINAPI *flush_menu_themes_t)(void);
+
+static void menu_set_theme(MenuTheme theme) {
+	static MenuTheme current = MENU_THEME_DEFAULT;
+	/* uxtheme exports these by ordinal only. Before 1903, ordinal 135 is AllowDarkModeForApp, which takes a BOOL. */
+	if (theme == current || os_build() < 18362) return;
+	HMODULE ux = GetModuleHandleW(L"uxtheme.dll");
+	if (!ux) return;
+	set_preferred_app_mode_t set   = ( set_preferred_app_mode_t ) ( void * ) GetProcAddress(ux, MAKEINTRESOURCEA(135));
+	flush_menu_themes_t      flush = ( flush_menu_themes_t ) ( void * ) GetProcAddress(ux, MAKEINTRESOURCEA(136));
+	if (!set || !flush) return;
+	set(theme);
+	flush();
+	current = theme;
+}
+
+static void window_apply_menu_theme(FluxWindow const *win) {
+	if (flux_theme_systemcontrast()) menu_set_theme(MENU_THEME_DEFAULT);
+	else menu_set_theme(win->config.dark_mode ? MENU_THEME_DARK : MENU_THEME_LIGHT);
+}
+
+/* The menu theme is process-wide, so it follows the active window. */
+void flux_window_syncmenutheme(FluxWindow const *win) {
+	HWND  active = GetForegroundWindow();
+	DWORD pid    = 0;
+	if (active) GetWindowThreadProcessId(active, &pid);
+	if (active == win->hwnd || pid != GetCurrentProcessId()) window_apply_menu_theme(win);
+}
+
 static void window_apply_backdrop(FluxWindow *win, int backdrop_type);
 
 char const *flux_icon_fontfamily(void) { return os_build() >= 22000 ? "Segoe Fluent Icons" : "Segoe MDL2 Assets"; }
@@ -820,6 +857,7 @@ static bool window_handle_popup_lifecycle(WindowMessage const *m) {
 			window_set_max_pressed(m->win, false);
 			window_dismiss_popups(m);
 		}
+		else window_apply_menu_theme(m->win);
 		return true;
 	}
 	if (m->msg != WM_MOVE && m->msg != WM_ENTERSIZEMOVE) return false;

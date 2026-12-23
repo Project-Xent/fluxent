@@ -423,7 +423,6 @@ static void nb_repeat_spin(void *ctx) {
 		flux_repeat_timerstop(&tb->nb->spin_timer);
 		return;
 	}
-	if (tb->app) flux_app_redraw(tb->app);
 	nb_step_value(tb, direction * tb->nb->small_change);
 }
 
@@ -783,7 +782,10 @@ void tb_on_context_menu(void *ctx, float x, float y) {
 void tb_on_focus(void *ctx) {
 	FluxTextBoxInputState *tb = ( FluxTextBoxInputState * ) ctx;
 	FluxNodeRec           *nd = flux_store_find(tb->store, tb->node);
-	if (nd) nd->state.focused = 1;
+	if (nd) {
+		nd->state.focused        = 1;
+		nd->state.suppress_focus = 0;
+	}
 	tb->base.typed_from_empty = false;
 	tb_sync_ime_enabled(tb);
 	tb_update_ime_position(tb);

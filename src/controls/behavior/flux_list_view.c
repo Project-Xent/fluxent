@@ -652,17 +652,17 @@ FluxScrollState *flux_list_scroll(FluxListViewState const *ld) {
 	return snd ? ( FluxScrollState * ) snd->component_data : NULL;
 }
 
-static int list_autocolumns(float cross, float itemw, int explicit_columns) {
-	if (explicit_columns > 0) return explicit_columns;
-	if (itemw <= 0.0f || cross <= 0.0f) return 1;
-	int cols = ( int ) floorf(cross / itemw);
+static int list_autocolumns(FluxListViewState const *ld, float cross) {
+	if (ld->columns > 0) return ld->columns;
+	if (ld->item_width <= 0.0f || cross <= 0.0f) return 1;
+	int cols = ( int ) floorf((cross + ld->gap) / (ld->item_width + ld->gap));
 	return cols > 0 ? cols : 1;
 }
 
 static int list_columns(FluxListViewState const *ld) {
 	XentRect rect = {0};
 	float    w    = xent_layout_rect(ld->ctx, ld->scroll, &rect) ? rect.w : 0.0f;
-	return list_autocolumns(w, ld->item_width, ld->columns);
+	return list_autocolumns(ld, w);
 }
 
 static void list_apply_host_extent(FluxListViewState *ld) {
@@ -693,6 +693,14 @@ void flux_list_setextent(
 	ld->item_height = item_height;
 	ld->item_width  = item_width;
 	ld->columns     = columns;
+	list_apply_host_extent(ld);
+}
+
+void flux_list_setgap(FluxStore *store, XentNodeId list, float gap) {
+	FluxListViewState *ld   = list_data(store, list);
+	float              next = isfinite(gap) && gap > 0.0f ? gap : 0.0f;
+	if (!ld || ld->gap == next) return;
+	ld->gap = next;
 	list_apply_host_extent(ld);
 }
 
@@ -836,19 +844,19 @@ static float list_row_y(FluxListViewState const *ld, FluxFlowCursor *at, XentNod
 	int   line = flux_list_lineof(ld, row);
 	float size = flux_list_sizefor(ld, item_data(ld->store, child), row);
 	flux_flow_advance(at, line, size);
-	return flux_list_measured(ld) ? at->y : ld->header_h + ( float ) line * ld->item_height;
+	return flux_list_measured(ld) ? at->y : ld->header_h + ( float ) line * flux_list_pitch(ld);
 }
 
 static float list_place_children(FluxListViewState *ld) {
 	bool           multi = ld->sel_mode == XTK_LIST_SELECT_MULTIPLE && !ld->no_check;
-	FluxFlowCursor at    = {-1, ld->block_top, 0.0f};
+	FluxFlowCursor at    = {-1, ld->block_top, 0.0f, ld->gap};
 	int            row   = ld->realized_first;
 	for (XentNodeId child = list_place_detached(ld); child != XENT_NODE_INVALID && row <= ld->realized_last;
 	  child               = flux_list_nextrow(ld, child), row++)
 	{
 		int   index = flux_list_itemofrow(ld, row);
-		float x     = ld->cols > 1 && index >= 0 ? ( float ) flux_list_colof(ld, row) * ld->item_width : 0.0f;
-		float y     = list_row_y(ld, &at, child, row);
+		float x = ld->cols > 1 && index >= 0 ? ( float ) flux_list_colof(ld, row) * (ld->item_width + ld->gap) : 0.0f;
+		float y = list_row_y(ld, &at, child, row);
 		fluxlistitem_set_place(ld->store, child, row, index, x, y);
 		fluxlistitem_set_state(ld->store, child, index >= 0 && list_row_selected(ld, index), multi);
 	}
@@ -858,8 +866,8 @@ static float list_place_children(FluxListViewState *ld) {
 static void list_uniform_block(FluxListViewState *ld) {
 	int first     = flux_list_lineof(ld, ld->realized_first);
 	int lines     = ld->realized_last >= ld->realized_first ? flux_list_lineof(ld, ld->realized_last) - first + 1 : 0;
-	ld->block_top = ld->header_h + ( float ) first * ld->item_height;
-	ld->block_bottom = ld->block_top + ( float ) lines * ld->item_height;
+	ld->block_top = ld->header_h + ( float ) first * flux_list_pitch(ld);
+	ld->block_bottom = ld->block_top + ( float ) lines * flux_list_pitch(ld) - (lines > 0 ? ld->gap : 0.0f);
 }
 
 void flux_list_layoutblock(FluxListViewState *ld) {
@@ -944,7 +952,7 @@ bool flux_list_windowstale(XentCtx *ctx, struct FluxNodeRec *nd) {
 
 	float offset = 0.0f, extent = 0.0f, cross = 0.0f;
 	if (!flux_list_viewport(ld->store, ld->root, &offset, &extent, &cross) || extent <= 0.0f) return false;
-	if (list_autocolumns(cross, ld->item_width, ld->columns) != ld->cols) return true;
+	if (list_autocolumns(ld, cross) != ld->cols) return true;
 
 	int visible_first = flux_list_linefirst(ld, flux_list_rowat(ld, offset));
 	int visible_last  = flux_list_linelast(ld, flux_list_rowat(ld, offset + extent - 0.5f));
@@ -981,7 +989,7 @@ static XtkEventPayload list_window(FluxListViewState const *ld) {
 static void list_sync_cols(FluxListViewState *ld) {
 	float offset = 0.0f, extent = 0.0f, cross = 0.0f;
 	if (!flux_list_viewport(ld->store, ld->root, &offset, &extent, &cross)) return;
-	int cols = list_autocolumns(cross, ld->item_width, ld->columns);
+	int cols = list_autocolumns(ld, cross);
 	if (cols == ld->cols) return;
 	ld->cols = cols;
 	flux_list_relines(ld);

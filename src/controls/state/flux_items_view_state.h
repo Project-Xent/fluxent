@@ -6,7 +6,6 @@
 typedef struct FluxItemsViewState {
 	FluxListViewState  list;
 	XtkItemsViewLayout layout;
-	float              item_spacing;
 } FluxItemsViewState;
 
 #endif

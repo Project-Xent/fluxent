@@ -6,7 +6,11 @@
 #include "runtime/flux_anim_driver.h"
 
 #include "controls/factory/flux_init_basic.h"
+#include "a11y/flux_uia_app.h"
+#include "a11y/flux_uia_ids.h"
 #include "controls/factory/flux_init_container.h"
+#include "controls/flux_module.h"
+#include "controls/state/flux_settings_state.h"
 #include "host/flux_prop_apply.h"
 #include "fluxent/flux_host.h"
 #include "fluxent/flux_theme.h"
@@ -18,14 +22,20 @@
 #include <stdlib.h>
 #include <windows.h>
 
-#define EXP_MIN_WIDTH   96.0f
-#define EXP_EXPAND_MS   333.0f
-#define EXP_COLLAPSE_MS 167.0f
+#define EXP_MIN_WIDTH       96.0f
+#define EXP_EXPAND_MS       333.0f
+#define EXP_COLLAPSE_MS     167.0f
+#define SETTINGS_CHEVRON    40.0f
+#define SETTINGS_MIN_WIDTH  148.0f
+#define SETTINGS_MIN_HEIGHT 68.0f
 
 static FluxExpanderState *expander_data(FluxStore *store, XentNodeId id) {
 	FluxNodeRec *nd = flux_store_find(store, id);
 	if (!nd) return NULL;
-	if (nd->component_type != FLUX_CONTROL_EXPANDER && nd->component_type != FLUX_CONTROL_EXPANDER_HEADER) return NULL;
+	if (nd->component_type != FLUX_CONTROL_EXPANDER
+	    && nd->component_type != FLUX_CONTROL_EXPANDER_HEADER
+	    && nd->component_type != FLUX_CONTROL_SETTINGS_EXPANDER)
+		return NULL;
 	return ( FluxExpanderState * ) nd->component_data;
 }
 
@@ -165,7 +175,10 @@ static void expander_toggle(void *ctx) {
 }
 
 static void expander_destroy(void *component_data) {
-	expander_anim_remove(( FluxExpanderState * ) component_data);
+	FluxExpanderState *d = ( FluxExpanderState * ) component_data;
+	expander_anim_remove(d);
+	if (d && d->settings) flux_settings_release(d->settings);
+	if (d) free(d->settings);
 	free(component_data);
 }
 
@@ -269,6 +282,109 @@ XentNodeId flux_expander_init(FluxExpanderDesc const *info) {
 	expander_setup_content(d);
 	expander_finalize(d, info);
 	return root;
+}
+
+static int  settings_header_toggled(FluxStore *store, XentNodeId node) { return flux_expander_uiaexpand(store, node); }
+
+static void settings_header_toggle(FluxStore *store, XentNodeId node) { flux_expander_uiatoggle(store, node); }
+
+static void settings_header_name(FluxStore *store, XentNodeId node, char *out, size_t size) {
+	FluxExpanderState *d = expander_data(store, node);
+	if (size) out [0] = '\0';
+	if (d) flux_settings_uianame(store, d->root, out, size);
+}
+
+static FluxUiaHooks const uia_settings_header = {
+  .role         = FLUX_UIA_BUTTON,
+  .patterns     = FLUX_UIA_P_TOGGLE,
+  .toggle_state = settings_header_toggled,
+  .toggle       = settings_header_toggle,
+  .name         = settings_header_name,
+  .klass        = L"ToggleButton"};
+
+static bool settings_hosts(FluxExpanderState *d) {
+	for (int i = 0; i < 3; i++) {
+		XentNodeId host = flux_factory_createnode(d->ctx, d->store, d->content, FLUX_CONTROL_CONTAINER);
+		if (host == XENT_NODE_INVALID) return false;
+		d->hosts [i] = host;
+		xent_setproto(d->ctx, host, XENT_PROTOCOL_FLEX);
+		xent_setflexdir(d->ctx, host, XENT_FLEX_COLUMN);
+		xent_setitems(d->ctx, host, XENT_FLEX_ALIGN_STRETCH);
+		xent_setfit(d->ctx, host, false, true);
+		xent_setshrink(d->ctx, host, 0.0f);
+	}
+	return true;
+}
+
+XentNodeId flux_settingsexpander_init(FluxSettingsCardDesc const *info) {
+	XentCtx   *ctx  = info->ctx;
+	XentNodeId root = flux_factory_createnode(ctx, info->store, info->parent, FLUX_CONTROL_SETTINGS_EXPANDER);
+	if (root == XENT_NODE_INVALID) return root;
+	XentNodeId         header  = flux_factory_createnode(ctx, info->store, root, FLUX_CONTROL_EXPANDER_HEADER);
+	XentNodeId         content = flux_factory_createnode(ctx, info->store, root, FLUX_CONTROL_EXPANDER_CONTENT);
+	FluxExpanderDesc   desc    = {.ctx = ctx, .store = info->store, .window = info->window};
+	FluxExpanderState *d       = expander_make_runtime(&desc, root, header, content);
+	FluxSettingsBody  *body    = d ? ( FluxSettingsBody * ) calloc(1, sizeof(*body)) : NULL;
+	if (!body) return flux_factory_failnode(ctx, info->store, root);
+	d->settings     = body;
+	body->ctx       = ctx;
+	body->store     = info->store;
+	body->input     = info->input;
+	body->window    = info->window;
+	body->owner     = header;
+	body->clickable = true;
+	body->trailing  = SETTINGS_CHEVRON;
+	expander_setup_root(d);
+	expander_setup_header(d);
+	expander_setup_content(d);
+	if (!flux_settings_init(body) || !settings_hosts(d)) return flux_factory_failnode(ctx, info->store, root);
+	expander_finalize(d, &desc);
+	xent_setminsize(ctx, root, (XentSize) {SETTINGS_MIN_WIDTH, SETTINGS_MIN_HEIGHT});
+	xent_setshrink(ctx, root, 0.0f);
+	xent_setfit(ctx, header, false, true);
+	xent_seth(ctx, header, NAN);
+	xent_setfit(ctx, header, false, true);
+	xent_setminsize(ctx, header, (XentSize) {0.0f, SETTINGS_MIN_HEIGHT});
+	xent_setshrink(ctx, header, 0.0f);
+	xent_setp(ctx, header, (XentInsets) {16.0f, 16.0f, SETTINGS_CHEVRON + 4.0f, 16.0f});
+	xent_setminsize(ctx, content, (XentSize) {0.0f, 16.0f});
+	xent_setp(ctx, content, (XentInsets) {1.0f, 0.0f, 1.0f, 1.0f});
+	xent_setm(ctx, d->hosts [0], (XentInsets) {0.0f, -2.0f, 0.0f, 0.0f});
+	FluxNodeRec *nd = flux_store_find(info->store, header);
+	if (nd) nd->uia = &uia_settings_header;
+	FluxNodeRec *cn = flux_store_find(info->store, content);
+	if (cn) cn->clips_children = true;
+	flux_uia_settext(info->store, header, FLUX_A11Y_ID, "ExpanderToggleButton");
+	return root;
+}
+
+uint32_t flux_settingsexpander_frame(XentCtx *ctx, FluxStore *store, XentNodeId node, FluxNodeRec *nd) {
+	XentRect           rect = {0};
+	FluxExpanderState *d    = expander_data(store, node);
+	( void ) nd;
+	if (!d || !d->settings || !xent_layout_rect(ctx, d->header, &rect)) return 0u;
+	return flux_settings_sync(d->settings, rect.w) ? FLUX_FRAME_REDRAW : 0u;
+}
+
+static FluxExpanderState *settings_owner(FluxStore *store, XentNodeId items) {
+	XentCtx           *ctx  = flux_store_ctx(store);
+	XentNodeId         body = items != XENT_NODE_INVALID ? xent_node_parent(ctx, items) : XENT_NODE_INVALID;
+	FluxExpanderState *d    = body != XENT_NODE_INVALID ? expander_data(store, xent_node_parent(ctx, body)) : NULL;
+	return d && d->settings && d->hosts [1] == items ? d : NULL;
+}
+
+bool flux_expander_isitems(FluxStore *store, XentNodeId node) { return settings_owner(store, node) != NULL; }
+
+bool flux_expander_bareedge(FluxStore *store, XentNodeId items, bool last) {
+	FluxExpanderState *d = settings_owner(store, items);
+	return d && xent_node_first(d->ctx, d->hosts [last ? 2 : 0]) == XENT_NODE_INVALID;
+}
+
+XentNodeId flux_expander_itemshost(FluxStore *store, XentNodeId node, uint32_t slot) {
+	FluxExpanderState *d = expander_data(store, node);
+	if (!d || !d->settings) return XENT_NODE_INVALID;
+	if (slot == XTK_SETTINGS_SLOT_ITEMS_HEADER) return d->hosts [0];
+	return d->hosts [slot == XTK_SETTINGS_SLOT_ITEMS_FOOTER ? 2 : 1];
 }
 
 XentNodeId flux_expbody_node(FluxStore *store, XentNodeId id) {

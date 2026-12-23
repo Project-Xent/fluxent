@@ -77,7 +77,10 @@ XtkEl *page_date_picker(XtkUi *ui, Model const *m) {
 		example(
 		  ui, "A disabled DatePicker.",
 		  demo_card(
-			ui, xtk_date_picker(ui, (XtkDatePickerDesc) {.header = "Disabled", .date = m->date_pick, .disabled = true}),
+			ui,
+			xtk_date_picker(
+			  ui, (XtkDatePickerDesc) {.header = "Disabled", .date = xtk_date(2026, 10, 12), .disabled = true}
+			),
 			NULL, NULL
 		  )
 		)

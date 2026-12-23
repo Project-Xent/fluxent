@@ -97,6 +97,18 @@ XentDl *flux_menuitem_record(
 XentDl *flux_crumb_record(
   FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
 );
+XentDl *flux_segmented_record(
+  FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
+);
+XentDl *flux_segitem_record(
+  FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
+);
+XentDl *flux_settingscard_record(
+  FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
+);
+XentDl *flux_settingspart_record(
+  FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
+);
 XentDl *flux_selectoritem_record(
   FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state
 );
@@ -288,6 +300,8 @@ XentDl *flux_flip_overlayrecord(
 #define FLUX_TAB_SCROLL_AMOUNT     50.0f
 #define FLUX_TAB_SEP_MARGIN_V      8.0f
 #define FLUX_TAB_COMPACT_W         (FLUX_TAB_PAD_L + FLUX_TAB_ICON + FLUX_TAB_PAD_R_NOCLOSE)
+#define FLUX_TAB_COMPACT_CLOSE_W                                                                   \
+	(FLUX_TAB_PAD_L + FLUX_TAB_ICON + FLUX_TAB_CLOSE_MARGIN_L + FLUX_TAB_CLOSE_W + FLUX_TAB_PAD_R)
 
 XentDl *flux_tabitem_record(
   FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds, FluxControlState const *state

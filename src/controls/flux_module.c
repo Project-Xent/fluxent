@@ -33,6 +33,14 @@ FluxInputHooks const *flux_module_input(FluxStore *store, XentNodeId node) {
 	return m ? m->input : NULL;
 }
 
+FluxScrollState *flux_module_pan(FluxStore *store, XentNodeId node) {
+	FluxNodeRec *nd = flux_store_find(store, node);
+	if (!nd || !nd->component_data) return NULL;
+	if (nd->component_type == FLUX_CONTROL_SCROLL) return ( FluxScrollState * ) nd->component_data;
+	FluxInputHooks const *h = flux_module_input(store, node);
+	return h && h->pan ? h->pan(store, node) : NULL;
+}
+
 FluxUiaHooks const *flux_module_uia(FluxStore *store, XentNodeId node) {
 	FluxNodeRec const *nd = flux_store_find(store, node);
 	if (nd && nd->uia) return nd->uia;

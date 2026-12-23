@@ -1,6 +1,7 @@
 #ifndef FLUX_INIT_CONTAINER_H
 #define FLUX_INIT_CONTAINER_H
 
+#include "controls/state/flux_settings_state.h"
 #include "fluxent/fluxent.h"
 #include "controls/state/flux_component_state.h"
 #include "store/flux_node_rec.h"
@@ -22,6 +23,7 @@ void       flux_scroll_wheelanimate(FluxScrollState *sd, FluxWindow *window, flo
 void       flux_scroll_request(FluxStore *store, XentNodeId node, float x, float y);
 bool       flux_scroll_sync(XentCtx *ctx, FluxStore *store, XentNodeId node, FluxNodeRec *nd);
 void       flux_scroll_report(FluxStore *store, XentNodeId node);
+void       flux_scroll_reportmoved(FluxStore *store, XentNodeId node);
 
 typedef struct FluxExpanderDesc {
 	XentCtx    *ctx;
@@ -41,6 +43,33 @@ typedef struct FluxExpanderDesc {
 XentNodeId flux_expander_init(FluxExpanderDesc const *info);
 
 XentNodeId flux_expbody_node(FluxStore *store, XentNodeId id);
+
+typedef struct FluxSettingsCardDesc {
+	XentCtx    *ctx;
+	FluxStore  *store;
+	XentNodeId  parent;
+	FluxInput  *input;
+	FluxWindow *window;
+} FluxSettingsCardDesc;
+
+XentNodeId flux_settingscard_init(FluxSettingsCardDesc const *info);
+XentNodeId flux_settingsexpander_init(FluxSettingsCardDesc const *info);
+void       flux_settingscard_retarget(FluxStore *store, XentNodeId node);
+void       flux_settingscard_setclickable(FluxStore *store, XentNodeId node, bool clickable);
+void       flux_settingscard_setaction(FluxStore *store, XentNodeId node, bool visible);
+void       flux_settingscard_settip(FluxStore *store, XentNodeId node, char const *tip);
+void       flux_settingscard_setalign(FluxStore *store, XentNodeId node, XtkSettingsAlign align);
+void       flux_settingscard_placed(FluxStore *store, XentNodeId node);
+struct FluxNodeRec;
+uint32_t          flux_settingscard_frame(XentCtx *ctx, FluxStore *store, XentNodeId node, struct FluxNodeRec *nd);
+FluxSettingsBody *flux_settings_of(FluxStore *store, XentNodeId node);
+void              flux_settings_setpart(FluxStore *store, XentNodeId node, FluxSettingsPartKind kind, char const *text);
+void              flux_settings_enable(FluxStore *store, XentNodeId node, bool enabled);
+void              flux_settings_setwrap(FluxStore *store, XentNodeId node, float width, bool no_icon);
+XentNodeId        flux_settings_slot(FluxStore *store, XentNodeId node, uint32_t slot);
+void              flux_settings_slotchanged(FluxStore *store, XentNodeId node);
+char const       *flux_settings_header(FluxStore *store, XentNodeId node);
+char const       *flux_settings_uiacontent(FluxStore *store, XentNodeId node);
 
 typedef struct FluxSplitViewDesc {
 	XentCtx           *ctx;

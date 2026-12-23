@@ -50,6 +50,7 @@ typedef struct FluxTreeHooks {
 	FluxNodeFn    placed;
 	FluxTouchFn   touch;
 	FluxNodeFn    commit;
+	FluxNodeFn    moved;
 	FluxFrameFn   frame;
 	FluxNodeFn    deferred;
 	FluxNodeFn    focus;
@@ -57,12 +58,13 @@ typedef struct FluxTreeHooks {
 } FluxTreeHooks;
 
 typedef struct FluxInputHooks {
-	bool       (*wheel)(FluxStore *store, XentNodeId node, float delta, float *remaining);
-	bool       (*scroll_wheel)(FluxStore *store, XentNodeId node, float steps);
-	bool       (*accelerator)(FluxStore *store, XentNodeId node, FluxKey key);
-	bool       (*pull)(FluxStore *store, XentNodeId node, float x, float y, float max_x, float max_y);
-	FluxNodeFn release;
-	FluxNodeFn cancel;
+	bool                    (*wheel)(FluxStore *store, XentNodeId node, float delta, float *remaining);
+	bool                    (*scroll_wheel)(FluxStore *store, XentNodeId node, float steps);
+	bool                    (*accelerator)(FluxStore *store, XentNodeId node, FluxKey key);
+	bool                    (*pull)(FluxStore *store, XentNodeId node, float x, float y, float max_x, float max_y);
+	struct FluxScrollState *(*pan)(FluxStore *store, XentNodeId node);
+	FluxNodeFn              release;
+	FluxNodeFn              cancel;
 } FluxInputHooks;
 
 struct FluxUiaTextView;
@@ -78,6 +80,7 @@ typedef struct FluxUiaSub {
 	bool       (*selected)(FluxStore *store, XentNodeId node, int sub);
 	bool       (*select)(FluxStore *store, XentNodeId node, int sub, int op);
 	int        (*heads)(FluxStore *store, XentNodeId node);
+	int        (*before)(FluxStore *store, XentNodeId node, XentNodeId child);
 	bool       (*grid)(FluxStore *store, XentNodeId node, int *rows, int *cols);
 	bool       (*cell)(FluxStore *store, XentNodeId node, int sub, int *row, int *col);
 	int        (*row_head)(FluxStore *store, XentNodeId node, int sub);
@@ -190,6 +193,7 @@ FluxControlModule const *flux_module_get(FluxControlType type);
 FluxControlModule const *flux_module_of(FluxStore *store, XentNodeId node);
 FluxTreeHooks const     *flux_module_tree(FluxStore *store, XentNodeId node);
 FluxInputHooks const    *flux_module_input(FluxStore *store, XentNodeId node);
+struct FluxScrollState  *flux_module_pan(FluxStore *store, XentNodeId node);
 FluxUiaHooks const      *flux_module_uia(FluxStore *store, XentNodeId node);
 FluxPropHandler const   *flux_module_prop(FluxControlType type, XtkPropertyId id, XtkValueKind kind);
 bool                     flux_module_consumes(FluxControlType type, XtkPropertyId id);

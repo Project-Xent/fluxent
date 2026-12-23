@@ -13,6 +13,7 @@ local libs = {
     "cwinrt-bindings-globalization-datetimeformatting",
     "cwinrt-bindings-globalization-numberformatting",
     "cwinrt-bindings-data-text",
+    "cwinrt-bindings-system-userprofile",
     "cwinrt-bindings-ui-input",
 }
 

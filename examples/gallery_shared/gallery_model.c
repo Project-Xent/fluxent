@@ -38,69 +38,71 @@ void gallery_backdrop_apply(FluxWindow *win, int backdrop) {
 #endif
 
 XtkNavItemDesc const kNavItems [PAGE_COUNT] = {
-  [PAGE_HOME]            = {XTK_NAV_ITEM,      "Home",              "Home"                    },
-  [PAGE_SEP_1]           = {XTK_NAV_SEPARATOR, NULL,                NULL                      },
-  [PAGE_CAT_BASIC]       = {XTK_NAV_ITEM,      "CheckboxComposite", "Basic input"             },
-  [PAGE_BUTTON]          = {XTK_NAV_CHILD,     NULL,                "Button"                  },
-  [PAGE_SPLIT]           = {XTK_NAV_CHILD,     NULL,                "SplitButton"             },
-  [PAGE_TOGGLE_SPLIT]    = {XTK_NAV_CHILD,     NULL,                "ToggleSplitButton"       },
-  [PAGE_CHECKBOX]        = {XTK_NAV_CHILD,     NULL,                "CheckBox"                },
-  [PAGE_COLOR_PICKER]    = {XTK_NAV_CHILD,     NULL,                "ColorPicker"             },
-  [PAGE_COMBO]           = {XTK_NAV_CHILD,     NULL,                "ComboBox"                },
-  [PAGE_RADIO]           = {XTK_NAV_CHILD,     NULL,                "RadioButton"             },
-  [PAGE_RADIO_BUTTONS]   = {XTK_NAV_CHILD,     NULL,                "RadioButtons"            },
-  [PAGE_RATING]          = {XTK_NAV_CHILD,     NULL,                "RatingControl"           },
-  [PAGE_SLIDER]          = {XTK_NAV_CHILD,     NULL,                "Slider"                  },
-  [PAGE_TOGGLE]          = {XTK_NAV_CHILD,     NULL,                "ToggleSwitch"            },
-  [PAGE_CAT_COLLECTIONS] = {XTK_NAV_ITEM,      "TiltDown",          "Collections"             },
-  [PAGE_FLIPVIEW]        = {XTK_NAV_CHILD,     NULL,                "FlipView"                },
-  [PAGE_GRIDVIEW]        = {XTK_NAV_CHILD,     NULL,                "GridView"                },
-  [PAGE_ITEMS_VIEW]      = {XTK_NAV_CHILD,     NULL,                "ItemsView"               },
-  [PAGE_LISTVIEW]        = {XTK_NAV_CHILD,     NULL,                "ListView"                },
-  [PAGE_LISTBOX]         = {XTK_NAV_CHILD,     NULL,                "ListBox"                 },
-  [PAGE_PULL_REFRESH]    = {XTK_NAV_CHILD,     NULL,                "PullToRefresh"           },
-  [PAGE_DETAILS]         = {XTK_NAV_CHILD,     NULL,                "Details header"          },
-  [PAGE_TREE_VIEW]       = {XTK_NAV_CHILD,     NULL,                "TreeView"                },
-  [PAGE_CAT_DATETIME]    = {XTK_NAV_ITEM,      "DateTime",          "Date & time"             },
-  [PAGE_CALENDAR]        = {XTK_NAV_CHILD,     NULL,                "CalendarView"            },
-  [PAGE_DATE_PICKER]     = {XTK_NAV_CHILD,     NULL,                "DatePicker"              },
-  [PAGE_TIME_PICKER]     = {XTK_NAV_CHILD,     NULL,                "TimePicker"              },
-  [PAGE_LOOPING]         = {XTK_NAV_CHILD,     NULL,                "LoopingSelector"         },
-  [PAGE_CAT_LAYOUT]      = {XTK_NAV_ITEM,      "PreviewLink",       "Layout & scrolling"      },
-  [PAGE_EXPANDER]        = {XTK_NAV_CHILD,     NULL,                "Expander"                },
-  [PAGE_SPLIT_VIEW]      = {XTK_NAV_CHILD,     NULL,                "SplitView"               },
-  [PAGE_PAGER]           = {XTK_NAV_CHILD,     NULL,                "PagerControl"            },
-  [PAGE_SCROLL_BAR]      = {XTK_NAV_CHILD,     NULL,                "ScrollBar"               },
-  [PAGE_CAT_MEDIA]       = {XTK_NAV_ITEM,      "SlideShow",         "Media & motion"          },
-  [PAGE_IMAGE]           = {XTK_NAV_CHILD,     NULL,                "Image"                   },
-  [PAGE_PERSON_PICTURE]  = {XTK_NAV_CHILD,     NULL,                "PersonPicture"           },
-  [PAGE_SHAPES]          = {XTK_NAV_CHILD,     NULL,                "Shapes & Canvas"         },
-  [PAGE_MOTION]          = {XTK_NAV_CHILD,     NULL,                "Motion"                  },
-  [PAGE_CAT_MENUS]       = {XTK_NAV_ITEM,      "Save",              "Menus, dialogs & flyouts"},
-  [PAGE_COMMANDBAR]      = {XTK_NAV_CHILD,     NULL,                "CommandBar"              },
-  [PAGE_MENUS]           = {XTK_NAV_CHILD,     NULL,                "Menus & links"           },
-  [PAGE_DIALOG]          = {XTK_NAV_CHILD,     NULL,                "ContentDialog"           },
-  [PAGE_TEACHING_TIP]    = {XTK_NAV_CHILD,     NULL,                "TeachingTip"             },
-  [PAGE_CAT_NAVIGATION]  = {XTK_NAV_ITEM,      "GlobalNavButton",   "Navigation"              },
-  [PAGE_BREADCRUMB]      = {XTK_NAV_CHILD,     NULL,                "BreadcrumbBar"           },
-  [PAGE_NAVIGATION_VIEW] = {XTK_NAV_CHILD,     NULL,                "NavigationView"          },
-  [PAGE_SELECTOR_BAR]    = {XTK_NAV_CHILD,     NULL,                "SelectorBar"             },
-  [PAGE_TABVIEW]         = {XTK_NAV_CHILD,     NULL,                "TabView"                 },
-  [PAGE_CAT_STATUS]      = {XTK_NAV_ITEM,      "Info",              "Status & info"           },
-  [PAGE_BADGE]           = {XTK_NAV_CHILD,     NULL,                "InfoBadge"               },
-  [PAGE_INFOBAR]         = {XTK_NAV_CHILD,     NULL,                "InfoBar"                 },
-  [PAGE_PROGRESS]        = {XTK_NAV_CHILD,     NULL,                "Progress"                },
-  [PAGE_TOOLTIP]         = {XTK_NAV_CHILD,     NULL,                "ToolTip"                 },
-  [PAGE_CAT_TEXT]        = {XTK_NAV_ITEM,      "Font",              "Text"                    },
-  [PAGE_AUTOSUGGEST]     = {XTK_NAV_CHILD,     NULL,                "AutoSuggestBox"          },
-  [PAGE_NUMBERBOX]       = {XTK_NAV_CHILD,     NULL,                "NumberBox"               },
-  [PAGE_TYPOGRAPHY]      = {XTK_NAV_CHILD,     NULL,                "Typography"              },
-  [PAGE_TEXTBOX]         = {XTK_NAV_CHILD,     NULL,                "TextBox"                 },
-  [PAGE_CAT_WINDOWING]   = {XTK_NAV_ITEM,      "TaskView",          "Windowing & system"      },
-  [PAGE_TITLE_BAR]       = {XTK_NAV_CHILD,     NULL,                "TitleBar"                },
-  [PAGE_MATERIALS]       = {XTK_NAV_CHILD,     NULL,                "Materials"               },
-  [PAGE_DRAG_DROP]       = {XTK_NAV_CHILD,     NULL,                "Drag and drop"           },
-  [PAGE_SETTINGS]        = {XTK_NAV_FOOTER,    "Settings",          "Settings"                },
+  [PAGE_HOME]              = {XTK_NAV_ITEM,      "Home",              "Home"                    },
+  [PAGE_SEP_1]             = {XTK_NAV_SEPARATOR, NULL,                NULL                      },
+  [PAGE_CAT_BASIC]         = {XTK_NAV_ITEM,      "CheckboxComposite", "Basic input"             },
+  [PAGE_BUTTON]            = {XTK_NAV_CHILD,     NULL,                "Button"                  },
+  [PAGE_SPLIT]             = {XTK_NAV_CHILD,     NULL,                "SplitButton"             },
+  [PAGE_TOGGLE_SPLIT]      = {XTK_NAV_CHILD,     NULL,                "ToggleSplitButton"       },
+  [PAGE_CHECKBOX]          = {XTK_NAV_CHILD,     NULL,                "CheckBox"                },
+  [PAGE_COLOR_PICKER]      = {XTK_NAV_CHILD,     NULL,                "ColorPicker"             },
+  [PAGE_COMBO]             = {XTK_NAV_CHILD,     NULL,                "ComboBox"                },
+  [PAGE_RADIO]             = {XTK_NAV_CHILD,     NULL,                "RadioButton"             },
+  [PAGE_RADIO_BUTTONS]     = {XTK_NAV_CHILD,     NULL,                "RadioButtons"            },
+  [PAGE_RATING]            = {XTK_NAV_CHILD,     NULL,                "RatingControl"           },
+  [PAGE_SLIDER]            = {XTK_NAV_CHILD,     NULL,                "Slider"                  },
+  [PAGE_TOGGLE]            = {XTK_NAV_CHILD,     NULL,                "ToggleSwitch"            },
+  [PAGE_CAT_COLLECTIONS]   = {XTK_NAV_ITEM,      "TiltDown",          "Collections"             },
+  [PAGE_FLIPVIEW]          = {XTK_NAV_CHILD,     NULL,                "FlipView"                },
+  [PAGE_GRIDVIEW]          = {XTK_NAV_CHILD,     NULL,                "GridView"                },
+  [PAGE_ITEMS_VIEW]        = {XTK_NAV_CHILD,     NULL,                "ItemsView"               },
+  [PAGE_LISTVIEW]          = {XTK_NAV_CHILD,     NULL,                "ListView"                },
+  [PAGE_LISTBOX]           = {XTK_NAV_CHILD,     NULL,                "ListBox"                 },
+  [PAGE_PULL_REFRESH]      = {XTK_NAV_CHILD,     NULL,                "PullToRefresh"           },
+  [PAGE_DETAILS]           = {XTK_NAV_CHILD,     NULL,                "Details header"          },
+  [PAGE_TREE_VIEW]         = {XTK_NAV_CHILD,     NULL,                "TreeView"                },
+  [PAGE_CAT_DATETIME]      = {XTK_NAV_ITEM,      "DateTime",          "Date & time"             },
+  [PAGE_CALENDAR]          = {XTK_NAV_CHILD,     NULL,                "CalendarView"            },
+  [PAGE_DATE_PICKER]       = {XTK_NAV_CHILD,     NULL,                "DatePicker"              },
+  [PAGE_TIME_PICKER]       = {XTK_NAV_CHILD,     NULL,                "TimePicker"              },
+  [PAGE_LOOPING]           = {XTK_NAV_CHILD,     NULL,                "LoopingSelector"         },
+  [PAGE_CAT_LAYOUT]        = {XTK_NAV_ITEM,      "PreviewLink",       "Layout & scrolling"      },
+  [PAGE_EXPANDER]          = {XTK_NAV_CHILD,     NULL,                "Expander"                },
+  [PAGE_SETTINGS_CONTROLS] = {XTK_NAV_CHILD,     NULL,                "SettingsCard & Expander" },
+  [PAGE_SPLIT_VIEW]        = {XTK_NAV_CHILD,     NULL,                "SplitView"               },
+  [PAGE_PAGER]             = {XTK_NAV_CHILD,     NULL,                "PagerControl"            },
+  [PAGE_SCROLL_BAR]        = {XTK_NAV_CHILD,     NULL,                "ScrollBar"               },
+  [PAGE_CAT_MEDIA]         = {XTK_NAV_ITEM,      "SlideShow",         "Media & motion"          },
+  [PAGE_IMAGE]             = {XTK_NAV_CHILD,     NULL,                "Image"                   },
+  [PAGE_PERSON_PICTURE]    = {XTK_NAV_CHILD,     NULL,                "PersonPicture"           },
+  [PAGE_SHAPES]            = {XTK_NAV_CHILD,     NULL,                "Shapes & Canvas"         },
+  [PAGE_MOTION]            = {XTK_NAV_CHILD,     NULL,                "Motion"                  },
+  [PAGE_CAT_MENUS]         = {XTK_NAV_ITEM,      "Save",              "Menus, dialogs & flyouts"},
+  [PAGE_COMMANDBAR]        = {XTK_NAV_CHILD,     NULL,                "CommandBar"              },
+  [PAGE_MENUS]             = {XTK_NAV_CHILD,     NULL,                "Menus & links"           },
+  [PAGE_DIALOG]            = {XTK_NAV_CHILD,     NULL,                "ContentDialog"           },
+  [PAGE_TEACHING_TIP]      = {XTK_NAV_CHILD,     NULL,                "TeachingTip"             },
+  [PAGE_CAT_NAVIGATION]    = {XTK_NAV_ITEM,      "GlobalNavButton",   "Navigation"              },
+  [PAGE_BREADCRUMB]        = {XTK_NAV_CHILD,     NULL,                "BreadcrumbBar"           },
+  [PAGE_NAVIGATION_VIEW]   = {XTK_NAV_CHILD,     NULL,                "NavigationView"          },
+  [PAGE_SEGMENTED]         = {XTK_NAV_CHILD,     NULL,                "Segmented"               },
+  [PAGE_SELECTOR_BAR]      = {XTK_NAV_CHILD,     NULL,                "SelectorBar"             },
+  [PAGE_TABVIEW]           = {XTK_NAV_CHILD,     NULL,                "TabView"                 },
+  [PAGE_CAT_STATUS]        = {XTK_NAV_ITEM,      "Info",              "Status & info"           },
+  [PAGE_BADGE]             = {XTK_NAV_CHILD,     NULL,                "InfoBadge"               },
+  [PAGE_INFOBAR]           = {XTK_NAV_CHILD,     NULL,                "InfoBar"                 },
+  [PAGE_PROGRESS]          = {XTK_NAV_CHILD,     NULL,                "Progress"                },
+  [PAGE_TOOLTIP]           = {XTK_NAV_CHILD,     NULL,                "ToolTip"                 },
+  [PAGE_CAT_TEXT]          = {XTK_NAV_ITEM,      "Font",              "Text"                    },
+  [PAGE_AUTOSUGGEST]       = {XTK_NAV_CHILD,     NULL,                "AutoSuggestBox"          },
+  [PAGE_NUMBERBOX]         = {XTK_NAV_CHILD,     NULL,                "NumberBox"               },
+  [PAGE_TYPOGRAPHY]        = {XTK_NAV_CHILD,     NULL,                "Typography"              },
+  [PAGE_TEXTBOX]           = {XTK_NAV_CHILD,     NULL,                "TextBox"                 },
+  [PAGE_CAT_WINDOWING]     = {XTK_NAV_ITEM,      "TaskView",          "Windowing & system"      },
+  [PAGE_TITLE_BAR]         = {XTK_NAV_CHILD,     NULL,                "TitleBar"                },
+  [PAGE_MATERIALS]         = {XTK_NAV_CHILD,     NULL,                "Materials"               },
+  [PAGE_DRAG_DROP]         = {XTK_NAV_CHILD,     NULL,                "Drag and drop"           },
+  [PAGE_SETTINGS]          = {XTK_NAV_FOOTER,    "Settings",          "Settings"                },
 };
 
 char const *const kCategoryBlurbs [PAGE_COUNT] = {
@@ -108,10 +110,10 @@ char const *const kCategoryBlurbs [PAGE_COUNT] = {
   [PAGE_CAT_COLLECTIONS]
   = "FlipView, GridView, ItemsView, ListView, ListBox, PullToRefresh, details header, and TreeView.",
   [PAGE_CAT_DATETIME]   = "CalendarView, DatePicker, TimePicker, and the LoopingSelector beneath the pickers.",
-  [PAGE_CAT_LAYOUT]     = "Expander, SplitView, PagerControl, and ScrollBar.",
+  [PAGE_CAT_LAYOUT]     = "Expander, SettingsCard, SplitView, PagerControl, and ScrollBar.",
   [PAGE_CAT_MEDIA]      = "Images decoded through WIC, PersonPicture, vector shapes, Canvas, and motion.",
   [PAGE_CAT_MENUS]      = "CommandBar, menus and links, ContentDialog, and TeachingTip.",
-  [PAGE_CAT_NAVIGATION] = "BreadcrumbBar, NavigationView, SelectorBar, and TabView.",
+  [PAGE_CAT_NAVIGATION] = "BreadcrumbBar, NavigationView, Segmented, SelectorBar, and TabView.",
   [PAGE_CAT_STATUS]     = "InfoBadge, InfoBar, progress, and tooltips.",
   [PAGE_CAT_TEXT]       = "AutoSuggestBox, NumberBox, typography, and TextBox.",
   [PAGE_CAT_WINDOWING]  = "TitleBar, window materials, and drag and drop.",
@@ -128,14 +130,15 @@ static struct {
 	int         page;
 	char const *label;
 } const search_aliases [] = {
-  {PAGE_TEXTBOX,      "PasswordBox"     },
-  {PAGE_PROGRESS,     "ProgressBar"     },
-  {PAGE_PROGRESS,     "ProgressRing"    },
-  {PAGE_FLIPVIEW,     "PipsPager"       },
-  {PAGE_MENUS,        "HyperlinkButton" },
-  {PAGE_MENUS,        "MenuBar"         },
-  {PAGE_MENUS,        "MenuFlyout"      },
-  {PAGE_PULL_REFRESH, "RefreshContainer"},
+  {PAGE_TEXTBOX,           "PasswordBox"     },
+  {PAGE_PROGRESS,          "ProgressBar"     },
+  {PAGE_PROGRESS,          "ProgressRing"    },
+  {PAGE_FLIPVIEW,          "PipsPager"       },
+  {PAGE_MENUS,             "HyperlinkButton" },
+  {PAGE_MENUS,             "MenuBar"         },
+  {PAGE_MENUS,             "MenuFlyout"      },
+  {PAGE_PULL_REFRESH,      "RefreshContainer"},
+  {PAGE_SETTINGS_CONTROLS, "SettingsExpander"},
 };
 
 static bool search_key(char out [128], char const *text) {
@@ -200,24 +203,25 @@ static int search_page(char const *query) {
 
 void gallery_model_init(Model *m) {
 	memset(m, 0, sizeof(*m));
-	m->combo_sel    = -1;
-	m->nav_demo_sel = GALLERY_NAV_DEMO_HOME;
-	m->backdrop     = 1;
-	m->combo_font   = -1;
-	m->slider_basic = 50.0f;
-	m->scrollbar_v  = 200.0;
-	m->scrollbar_h  = 0.0;
-	m->looping_sel  = 3;
-	m->date_pick    = 20261012;
-	m->time_pick    = 14 * 60 + 30;
-	m->time_pick_24 = 9 * 60;
-	m->cal_date     = 20261014;
-	m->color_pick   = 0x0078d4ffu;
-	m->color_alpha  = 0xe81123c0u;
-	m->slider_step  = 800.0f;
-	m->slider_tick  = 40.0f;
-	m->slider_rev   = 30.0f;
-	m->quantity     = 1.0;
+	m->combo_sel       = -1;
+	m->nav_demo_sel    = GALLERY_NAV_DEMO_HOME;
+	m->backdrop        = 1;
+	m->combo_font      = -1;
+	m->combo_drop_font = -1;
+	m->slider_basic    = 50.0f;
+	m->scrollbar_v     = 200.0;
+	m->scrollbar_h     = 0.0;
+	m->looping_sel     = 3;
+	m->date_pick       = 20261012;
+	m->time_pick       = 14 * 60 + 30;
+	m->time_pick_24    = 9 * 60;
+	m->cal_date        = 20261014;
+	m->color_pick      = 0x0078d4ffu;
+	m->color_alpha     = 0xe81123c0u;
+	m->slider_step     = 800.0f;
+	m->slider_tick     = 40.0f;
+	m->slider_rev      = 30.0f;
+	m->quantity        = 1.0;
 	m->bar_open [0] = m->bar_open [1] = m->bar_open [2] = m->bar_open [3] = true;
 	m->tab_ids [0]                                                        = 1;
 	m->tab_ids [1]                                                        = 2;
@@ -234,17 +238,23 @@ void gallery_model_init(Model *m) {
 	m->badge_value                                                        = 5;
 	m->progress                                                           = 60.0f;
 	m->radio_buttons_sel                                                  = 0;
+	m->rating_glyph                                                       = -1.0;
 	m->rating_value                                                       = -1.0;
 	m->selector_sel                                                       = 0;
-	m->tree_sel                                                           = 0;
-	m->tree_invoke                                                        = -1;
-	m->tree_docs_expanded                                                 = true;
-	m->items_sel                                                          = -1;
-	m->items_invoke                                                       = -1;
-	m->breadcrumb_click                                                   = -1;
-	m->tip_close_reason                                                   = -1;
-	m->check_state                                                        = XTK_CHECK_INDETERMINATE;
-	m->slider_vert                                                        = 40.0f;
+	m->segmented_sel [GALLERY_SEG_LABELED]                                = -1;
+	for (int i = 0; i < SETTINGS_SWITCHES; i++) m->settings_switch [i] = true;
+	m->settings_expanded  = true;
+	m->settings_combo     = 2;
+	m->tree_sel           = 0;
+	m->tree_invoke        = -1;
+	m->tree_docs_expanded = true;
+	m->items_sel          = -1;
+	m->items_invoke       = -1;
+	m->breadcrumb_deep    = -1;
+	m->breadcrumb_click   = -1;
+	m->tip_close_reason   = -1;
+	m->check_state        = XTK_CHECK_INDETERMINATE;
+	m->slider_vert        = 40.0f;
 	for (int i = 0; i < DET_COLS; i++) m->det_order [i] = i;
 	m->cb_last = -1;
 	m->dd_done = -1;
@@ -331,15 +341,28 @@ static void tab_add(Model *m) {
 
 typedef void (*GalleryMsgFn)(Model *m, XtkMsg msg);
 
-static void  msg_nav(Model *m, XtkMsg msg) {
-	if (msg.i == m->page) return;
-	m->prev_page = m->page;
-	m->page      = msg.i;
+static void  go_page(Model *m, int page) {
+	if (page == m->page) return;
+	m->prev_page   = m->page;
+	m->page        = page;
+	m->tb_sel_push = 0;
 }
+
+static void msg_nav(Model *m, XtkMsg msg) { go_page(m, msg.i); }
 
 static void msg_click(Model *m, XtkMsg msg) {
 	( void ) msg;
 	m->clicks++;
+}
+
+static void msg_click_press(Model *m, XtkMsg msg) {
+	( void ) msg;
+	m->clicks_press++;
+}
+
+static void msg_click_hover(Model *m, XtkMsg msg) {
+	( void ) msg;
+	m->clicks_hover++;
 }
 
 static void msg_button_disable(Model *m, XtkMsg msg) { m->button_disabled = msg.b; }
@@ -355,6 +378,8 @@ static void msg_radio(Model *m, XtkMsg msg) {
 static void msg_combo(Model *m, XtkMsg msg) { m->combo_sel = msg.i; }
 
 static void msg_combo_font(Model *m, XtkMsg msg) { m->combo_font = msg.i; }
+
+static void msg_combo_drop_font(Model *m, XtkMsg msg) { m->combo_drop_font = msg.i; }
 
 static void msg_slider_basic(Model *m, XtkMsg msg) { m->slider_basic = msg.f; }
 
@@ -395,6 +420,8 @@ static void msg_color_picker(Model *m, XtkMsg msg) { m->color_pick = ( unsigned 
 static void msg_color_alpha(Model *m, XtkMsg msg) { m->color_alpha = ( unsigned ) msg.i; }
 
 static void msg_light(Model *m, XtkMsg msg) { m->light_on = msg.b; }
+
+static void msg_toggle_work(Model *m, XtkMsg msg) { m->work_on = msg.b; }
 
 static void msg_name(Model *m, XtkMsg msg) {
 	free(m->name);
@@ -443,6 +470,8 @@ static void msg_progress(Model *m, XtkMsg msg) { m->progress = msg.f; }
 static void msg_indeterminate(Model *m, XtkMsg msg) { m->indeterminate = msg.b; }
 
 static void msg_menu(Model *m, XtkMsg msg) { m->menu_choice = msg.i; }
+
+static void msg_dropdown(Model *m, XtkMsg msg) { m->drop_choice = msg.i; }
 
 static void msg_repeat(Model *m, XtkMsg msg) {
 	( void ) msg;
@@ -691,6 +720,8 @@ static void msg_radio_buttons(Model *m, XtkMsg msg) { m->radio_buttons_sel = msg
 
 static void msg_rating(Model *m, XtkMsg msg) { m->rating_value = msg.d; }
 
+static void msg_rating_glyph(Model *m, XtkMsg msg) { m->rating_glyph = msg.d; }
+
 static void msg_toggle_split(Model *m, XtkMsg msg) { m->toggle_split_checked = msg.b; }
 
 static void msg_toggle_split_click(Model *m, XtkMsg msg) {
@@ -702,7 +733,49 @@ static void msg_toggle_split_menu(Model *m, XtkMsg msg) { m->toggle_split_menu =
 
 static void msg_breadcrumb(Model *m, XtkMsg msg) { m->breadcrumb_click = msg.i; }
 
+static void msg_breadcrumb_deep(Model *m, XtkMsg msg) { m->breadcrumb_deep = msg.i; }
+
 static void msg_selector_bar(Model *m, XtkMsg msg) { m->selector_sel = msg.i; }
+
+static void msg_segmented_labeled(Model *m, XtkMsg msg) { m->segmented_sel [GALLERY_SEG_LABELED] = msg.i; }
+
+static void msg_segmented_icons(Model *m, XtkMsg msg) { m->segmented_sel [GALLERY_SEG_ICONS] = msg.i; }
+
+static void msg_segmented_plain(Model *m, XtkMsg msg) { m->segmented_sel [GALLERY_SEG_PLAIN] = msg.i; }
+
+static void msg_segmented_vertical(Model *m, XtkMsg msg) { m->segmented_sel [GALLERY_SEG_VERTICAL] = msg.i; }
+
+static void msg_segmented_pivot(Model *m, XtkMsg msg) { m->segmented_sel [GALLERY_SEG_PIVOT] = msg.i; }
+
+static void msg_segmented_button(Model *m, XtkMsg msg) { m->segmented_sel [GALLERY_SEG_BUTTON] = msg.i; }
+
+static void msg_segmented_ranges(Model *m, XtkMsg msg) {
+	int limit           = ( int ) (sizeof(m->segmented_ranges) / sizeof(m->segmented_ranges [0]));
+	m->segmented_nrange = msg.ptr && msg.i > 0 ? (msg.i < limit ? msg.i : limit) : 0;
+	if (m->segmented_nrange > 0)
+		memcpy(m->segmented_ranges, msg.ptr, ( size_t ) m->segmented_nrange * sizeof(m->segmented_ranges [0]));
+}
+
+static void msg_settings_switch(Model *m, XtkMsg msg) {
+	if (msg.i >= 0 && msg.i < SETTINGS_SWITCHES) m->settings_switch [msg.i] = msg.b;
+}
+
+static void msg_settings_combo(Model *m, XtkMsg msg) { m->settings_combo = msg.i; }
+
+static void msg_settings_click(Model *m, XtkMsg msg) {
+	if (msg.i >= 0 && msg.i < SETTINGS_CLICKS) m->settings_clicks [msg.i]++;
+}
+
+static void msg_settings_expand(Model *m, XtkMsg msg) { m->settings_expanded = msg.b; }
+
+static void msg_settings_check(Model *m, XtkMsg msg) { m->settings_check = msg.b; }
+
+static void msg_settings_reset(Model *m, XtkMsg msg) {
+	( void ) msg;
+	m->settings_clicks [2] = 0;
+	m->settings_clicks [3] = 0;
+	m->settings_check      = false;
+}
 
 static void msg_tip_open(Model *m, XtkMsg msg) {
 	( void ) msg;
@@ -756,6 +829,10 @@ static void msg_pp_group(Model *m, XtkMsg msg) { m->pp_group = msg.b; }
 
 static void msg_pager_select(Model *m, XtkMsg msg) { m->pager_page = msg.i; }
 
+static void msg_pager_number(Model *m, XtkMsg msg) { m->pager_number = msg.i; }
+
+static void msg_pager_combo(Model *m, XtkMsg msg) { m->pager_combo = msg.i; }
+
 static void msg_split_toggle(Model *m, XtkMsg msg) {
 	( void ) msg;
 	m->split_open = !m->split_open;
@@ -781,6 +858,11 @@ static void msg_tb_back(Model *m, XtkMsg msg) {
 static void msg_tb_pane(Model *m, XtkMsg msg) {
 	( void ) msg;
 	m->tb_pane_clicks++;
+}
+
+static void msg_tb_slots(Model *m, XtkMsg msg) {
+	( void ) msg;
+	m->tb_slots = !m->tb_slots;
 }
 
 static void msg_check_tri(Model *m, XtkMsg msg) { m->check_state = msg.i; }
@@ -818,10 +900,19 @@ static void msg_rtl(Model *m, XtkMsg msg) { m->rtl = msg.b; }
 
 static void msg_nav_style(Model *m, XtkMsg msg) { m->nav_style = msg.i > 0 || msg.b; }
 
+static int  nav_demo_page(Model const *m, int index) {
+	return !m->nav_demo_lazy_loaded && index >= GALLERY_NAV_DEMO_CHILDREN ? index + GALLERY_NAV_DEMO_CHILD_COUNT
+	                                                                      : index;
+}
+
+static int nav_demo_index(Model const *m, int page) {
+	return !m->nav_demo_lazy_loaded && page >= GALLERY_NAV_DEMO_CHILDREN ? page - GALLERY_NAV_DEMO_CHILD_COUNT : page;
+}
+
 static void nav_demo_push(Model *m, int next) {
 	if (next == m->nav_demo_sel) return;
 	XtkNavTransitionKind tr = xtk_nav_transition(m->nav_demo_sel, next, kNavDemoPaneModes [m->nav_demo_mode]);
-	xtk_framestack_navigate(&m->nav_frame, next, tr);
+	xtk_framestack_navigate(&m->nav_frame, nav_demo_page(m, next), tr);
 	m->nav_demo_sel = next;
 }
 
@@ -842,12 +933,14 @@ static void msg_nav_demo_pick(Model *m, XtkMsg msg) {
 
 static void msg_nav_demo_back(Model *m, XtkMsg msg) {
 	( void ) msg;
-	if (xtk_framestack_goback(&m->nav_frame)) m->nav_demo_sel = xtk_framestack_desc(&m->nav_frame).page_key;
+	if (xtk_framestack_goback(&m->nav_frame))
+		m->nav_demo_sel = nav_demo_index(m, xtk_framestack_desc(&m->nav_frame).page_key);
 }
 
 static void msg_nav_demo_fwd(Model *m, XtkMsg msg) {
 	( void ) msg;
-	if (xtk_framestack_goforward(&m->nav_frame)) m->nav_demo_sel = xtk_framestack_desc(&m->nav_frame).page_key;
+	if (xtk_framestack_goforward(&m->nav_frame))
+		m->nav_demo_sel = nav_demo_index(m, xtk_framestack_desc(&m->nav_frame).page_key);
 }
 
 static void msg_nav_demo_hide_toggle(Model *m, XtkMsg msg) { m->nav_demo_hide_toggle = msg.b || msg.i > 0; }
@@ -860,8 +953,8 @@ static void msg_nav_demo_expand(Model *m, XtkMsg msg) {
 	if (msg.i != 2) return;
 	m->nav_demo_lazy_expanded = msg.b;
 	if (msg.b && !m->nav_demo_lazy_loaded) {
+		m->nav_demo_sel         = nav_demo_page(m, m->nav_demo_sel);
 		m->nav_demo_lazy_loaded = true;
-		if (m->nav_demo_sel >= 3) m->nav_demo_sel += 2;
 	}
 }
 
@@ -931,6 +1024,8 @@ static void msg_bar_action(Model *m, XtkMsg msg) {
 
 static void msg_expand_up(Model *m, XtkMsg msg) { m->expanded_up = msg.b; }
 
+static void msg_expand_check(Model *m, XtkMsg msg) { m->expand_check = msg.b; }
+
 static void msg_expand_expanding(Model *m, XtkMsg msg) {
 	( void ) msg;
 	m->expand_expanding++;
@@ -955,10 +1050,7 @@ static void msg_control_search_text(Model *m, XtkMsg msg) {
 static void msg_control_search_query(Model *m, XtkMsg msg) {
 	int page = search_page(msg.ptr);
 	if (page < 0) return;
-	if (page != m->page) {
-		m->prev_page = m->page;
-		m->page      = page;
-	}
+	go_page(m, page);
 	m->control_query [0] = '\0';
 }
 
@@ -1148,6 +1240,7 @@ static GalleryMsgFn const k_msg_fn [] = {
   [MSG_PROGRESS]              = msg_progress,
   [MSG_INDETERMINATE]         = msg_indeterminate,
   [MSG_MENU]                  = msg_menu,
+  [MSG_DROPDOWN]              = msg_dropdown,
   [MSG_REPEAT]                = msg_repeat,
   [MSG_EXPAND]                = msg_expand,
   [MSG_SPLIT_PRIMARY]         = msg_split_primary,
@@ -1183,6 +1276,29 @@ static GalleryMsgFn const k_msg_fn [] = {
   [MSG_TOGGLE_SPLIT_MENU]     = msg_toggle_split_menu,
   [MSG_BREADCRUMB]            = msg_breadcrumb,
   [MSG_SELECTOR_BAR]          = msg_selector_bar,
+  [MSG_SEGMENTED_LABELED]     = msg_segmented_labeled,
+  [MSG_SEGMENTED_ICONS]       = msg_segmented_icons,
+  [MSG_SEGMENTED_PLAIN]       = msg_segmented_plain,
+  [MSG_SEGMENTED_VERTICAL]    = msg_segmented_vertical,
+  [MSG_SEGMENTED_PIVOT]       = msg_segmented_pivot,
+  [MSG_SEGMENTED_BUTTON]      = msg_segmented_button,
+  [MSG_SEGMENTED_RANGES]      = msg_segmented_ranges,
+  [MSG_SETTINGS_SWITCH]       = msg_settings_switch,
+  [MSG_SETTINGS_COMBO]        = msg_settings_combo,
+  [MSG_SETTINGS_CLICK]        = msg_settings_click,
+  [MSG_SETTINGS_EXPAND]       = msg_settings_expand,
+  [MSG_SETTINGS_CHECK]        = msg_settings_check,
+  [MSG_CLICK_PRESS]           = msg_click_press,
+  [MSG_CLICK_HOVER]           = msg_click_hover,
+  [MSG_COMBO_DROP_FONT]       = msg_combo_drop_font,
+  [MSG_RATING_GLYPH]          = msg_rating_glyph,
+  [MSG_PAGER_NUMBER]          = msg_pager_number,
+  [MSG_PAGER_COMBO]           = msg_pager_combo,
+  [MSG_BREADCRUMB_DEEP]       = msg_breadcrumb_deep,
+  [MSG_EXPAND_CHECK]          = msg_expand_check,
+  [MSG_TB_SLOTS]              = msg_tb_slots,
+  [MSG_TOGGLESWITCH_CUSTOM]   = msg_toggle_work,
+  [MSG_SETTINGS_RESET]        = msg_settings_reset,
   [MSG_TIP_OPEN]              = msg_tip_open,
   [MSG_TIP_CLOSE]             = msg_tip_close,
   [MSG_TIP_ACTION]            = msg_tip_action,

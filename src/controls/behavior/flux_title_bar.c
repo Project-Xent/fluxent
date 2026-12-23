@@ -492,6 +492,18 @@ int flux_titlebar_uiaheads(FluxStore *store, XentNodeId node) {
 	return d ? tb_uia_parts(d, parts) : 0;
 }
 
+int flux_titlebar_uiabefore(FluxStore *store, XentNodeId node, XentNodeId child) {
+	FluxTitleBarState *d    = titlebar_data(store, node);
+	FluxNodeRec const *slot = flux_store_find(store, child);
+	if (!d) return 0;
+	int buttons = d->show_back + d->show_pane_toggle;
+	if (slot && slot->nav_slot == XTK_TITLE_BAR_SLOT_LEFT_HEADER) return buttons;
+	int parts [TB_UIA_MAX_PARTS];
+	int n = tb_uia_parts(d, parts);
+	while (n > buttons && parts [n - 1] <= FLUX_TB_REGION_CLOSE) n--;
+	return n;
+}
+
 int flux_titlebar_uiakind(FluxStore *store, XentNodeId node, int sub, unsigned *patterns) {
 	FluxTitleBarState *d    = NULL;
 	int                part = tb_uia_part(store, node, sub, &d);

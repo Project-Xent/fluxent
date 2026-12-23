@@ -188,6 +188,8 @@ bool       page_tabview_build(PageBuild *b);
 bool       page_expander_build(PageBuild *b);
 bool       page_breadcrumb_build(PageBuild *b);
 bool       page_selector_bar_build(PageBuild *b);
+bool       page_segmented_build(PageBuild *b);
+bool       page_settings_controls_build(PageBuild *b);
 bool       page_listview_build(PageBuild *b);
 bool       page_gridview_build(PageBuild *b);
 bool       page_listbox_build(PageBuild *b);

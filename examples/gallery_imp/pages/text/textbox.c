@@ -174,8 +174,10 @@ static void page_textbox_sync(GalleryApp *g) {
 	  &g->scene, ( XtkCtrl ) g->live_output [MSG_TB_SEL_CHANGE], sel, ( uint32_t ) strlen(sel), (XtkChangeStamp) {0}
 	);
 	static int seen_push;
-	if (seen_push != g->model.tb_sel_push) {
-		seen_push = g->model.tb_sel_push;
+	bool       push = g->model.tb_sel_push && seen_push != g->model.tb_sel_push;
+	seen_push       = g->model.tb_sel_push;
+	if (push) {
+		flux_app_setfocus(g->flux, ( XtkCtrl ) g->live_control [MSG_TB_SEL_TEXT]);
 		xtk_textbox_setselstart(
 		  &g->scene, ( XtkCtrl ) g->live_control [MSG_TB_SEL_TEXT], g->model.tb_sel_start, (XtkChangeStamp) {0}
 		);

@@ -4,6 +4,7 @@
 #include "a11y/flux_uia_tree.h"
 #include "controls/flux_module.h"
 #include "controls/factory/flux_init_nav.h"
+#include "controls/factory/flux_init_container.h"
 #include "popup/flux_menu_internal.h"
 #include "store/flux_node_rec.h"
 
@@ -264,6 +265,9 @@ static char const *prop_name_text(FluxUia *self, char *text, size_t size, UiaNam
 	FluxUiaHooks const *h = prop_hooks(self);
 	if (h && h->name) h->name(self->info.store, self->node, text, size);
 	if (!text [0] && prop_content_role(h)) prop_content_text(self, text, size);
+	char const *header
+	  = !text [0] && self->node != self->info.root ? flux_settings_uiacontent(self->info.store, self->node) : NULL;
+	if (header) return header;
 	return text;
 }
 

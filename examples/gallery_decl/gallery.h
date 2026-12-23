@@ -32,6 +32,8 @@ XtkEl *page_rating(XtkUi *ui, Model const *m);
 XtkEl *page_toggle_split(XtkUi *ui, Model const *m);
 XtkEl *page_breadcrumb(XtkUi *ui, Model const *m);
 XtkEl *page_selector_bar(XtkUi *ui, Model const *m);
+XtkEl *page_segmented(XtkUi *ui, Model const *m);
+XtkEl *page_settings_controls(XtkUi *ui, Model const *m);
 XtkEl *page_teaching_tip(XtkUi *ui, Model const *m);
 XtkEl *page_textbox(XtkUi *ui, Model const *m);
 XtkEl *page_numberbox(XtkUi *ui, Model const *m);

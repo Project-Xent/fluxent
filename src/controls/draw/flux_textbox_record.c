@@ -282,6 +282,31 @@ static bool tb_draw_selection_rects(
 	return true;
 }
 
+static bool tb_draw_selected_newlines(
+  XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, TextboxTextDraw const *draw,
+  FluxTextSelectionQuery const *q
+) {
+	if (!snap->u.textbox.edit.multiline) return true;
+	FluxTextLine  stack [16];
+	uint32_t      total = flux_text_lines(&q->layout, stack, 16);
+	FluxTextLine *lines = total > 16 ? calloc(total, sizeof(*lines)) : NULL;
+	if (lines) flux_text_lines(&q->layout, lines, total);
+	else if (total > 16) total = 16;
+	FluxTextLine const *line  = lines ? lines : stack;
+	float               width = flux_text_measure(rc->text, " ", q->layout.style, 0.0f).w;
+	bool                ok    = true;
+	for (uint32_t i = 0; ok && i < total; i++) {
+		int end = ( int ) (line [i].start + line [i].length - line [i].newline);
+		if (!line [i].newline || end < q->start || end >= q->end) continue;
+		FluxRect rect = flux_text_caret(&(FluxTextCaretQuery) {q->layout, end});
+		rect.w        = width;
+		if (snap->rtl) rect.x -= width;
+		ok = tb_draw_selection_rects(b, rc, snap, draw, &rect, 1);
+	}
+	free(lines);
+	return ok;
+}
+
 static bool tb_draw_selection(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, TextboxTextDraw const *draw,
   FluxControlState const *state
@@ -296,6 +321,8 @@ static bool tb_draw_selection(
       0, 0, stack, 16
     };
 	tb_selection_range(&q, snap, draw->content);
+
+	if (!tb_draw_selected_newlines(b, rc, snap, draw, &q)) return false;
 
 	uint32_t total;
 	uint32_t count = flux_text_selectionforheight(&q, draw->bounds.h, &total);

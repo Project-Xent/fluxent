@@ -27,6 +27,7 @@ typedef struct FluxCheckboxState {
 	bool           is_radio;
 	bool           on_set;
 	bool           off_set;
+	bool           trailing;
 	bool           dragging;
 	bool           dragged;
 	FluxPoint      drag_origin;

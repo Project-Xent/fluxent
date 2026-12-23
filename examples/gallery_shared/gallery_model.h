@@ -4,7 +4,7 @@
 #include <xtk/xtk.h>
 #include <stdbool.h>
 
-#define GALLERY_MODEL_VERSION 2u
+#define GALLERY_MODEL_VERSION 3u
 
 enum
 {
@@ -38,6 +38,7 @@ enum
 	PAGE_LOOPING,
 	PAGE_CAT_LAYOUT,
 	PAGE_EXPANDER,
+	PAGE_SETTINGS_CONTROLS,
 	PAGE_SPLIT_VIEW,
 	PAGE_PAGER,
 	PAGE_SCROLL_BAR,
@@ -54,6 +55,7 @@ enum
 	PAGE_CAT_NAVIGATION,
 	PAGE_BREADCRUMB,
 	PAGE_NAVIGATION_VIEW,
+	PAGE_SEGMENTED,
 	PAGE_SELECTOR_BAR,
 	PAGE_TABVIEW,
 	PAGE_CAT_STATUS,
@@ -79,10 +81,23 @@ extern char const *const    kCategoryBlurbs [PAGE_COUNT];
 
 enum
 {
-	GALLERY_NAV_DEMO_MODES      = 5,
-	GALLERY_NAV_DEMO_ITEMS      = 6,
-	GALLERY_NAV_DEMO_ITEMS_LAZY = 8,
-	GALLERY_NAV_DEMO_HOME       = 1,
+	GALLERY_NAV_DEMO_MODES       = 5,
+	GALLERY_NAV_DEMO_ITEMS       = 6,
+	GALLERY_NAV_DEMO_ITEMS_LAZY  = 8,
+	GALLERY_NAV_DEMO_HOME        = 1,
+	GALLERY_NAV_DEMO_CHILDREN    = 3,
+	GALLERY_NAV_DEMO_CHILD_COUNT = GALLERY_NAV_DEMO_ITEMS_LAZY - GALLERY_NAV_DEMO_ITEMS,
+};
+
+enum
+{
+	GALLERY_SEG_LABELED = 0,
+	GALLERY_SEG_ICONS,
+	GALLERY_SEG_PLAIN,
+	GALLERY_SEG_VERTICAL,
+	GALLERY_SEG_PIVOT,
+	GALLERY_SEG_BUTTON,
+	GALLERY_SEG_COUNT,
 };
 
 extern char const *const    kNavDemoModes [GALLERY_NAV_DEMO_MODES];
@@ -288,10 +303,35 @@ enum
 	MSG_CB_FILTER,
 	MSG_DET_TOGGLE_COL,
 	MSG_DET_FIT_ALL,
+	MSG_SEGMENTED_LABELED,
+	MSG_SEGMENTED_ICONS,
+	MSG_SEGMENTED_PLAIN,
+	MSG_SEGMENTED_VERTICAL,
+	MSG_SEGMENTED_PIVOT,
+	MSG_SEGMENTED_BUTTON,
+	MSG_SEGMENTED_RANGES,
+	MSG_SETTINGS_SWITCH,
+	MSG_SETTINGS_COMBO,
+	MSG_SETTINGS_CLICK,
+	MSG_SETTINGS_EXPAND,
+	MSG_SETTINGS_CHECK,
+	MSG_SETTINGS_RESET,
+	MSG_CLICK_PRESS,
+	MSG_CLICK_HOVER,
+	MSG_COMBO_DROP_FONT,
+	MSG_RATING_GLYPH,
+	MSG_PAGER_NUMBER,
+	MSG_PAGER_COMBO,
+	MSG_BREADCRUMB_DEEP,
+	MSG_EXPAND_CHECK,
+	MSG_TB_SLOTS,
+	MSG_DROPDOWN,
 	MSG_COUNT,
 };
 
 #define BAR_COUNT            4
+#define SETTINGS_SWITCHES    5
+#define SETTINGS_CLICKS      4
 #define DET_COLS             4
 #define DET_ROWS             12
 #define CB_COUNT             10
@@ -304,12 +344,15 @@ typedef struct Model {
 	bool          rtl;
 	int           nav_style;
 	int           clicks;
+	int           clicks_press;
+	int           clicks_hover;
 	bool          button_disabled;
 	bool          check_a;
 	bool          check_b;
 	int           radio;
 	int           combo_sel;
 	int           combo_font;
+	int           combo_drop_font;
 	float         slider_basic;
 	float         slider_step;
 	float         slider_tick;
@@ -325,6 +368,7 @@ typedef struct Model {
 	unsigned      color_pick;
 	unsigned      color_alpha;
 	bool          light_on;
+	bool          work_on;
 	char         *name;
 	char         *password;
 	int           pass_chars;
@@ -337,6 +381,7 @@ typedef struct Model {
 	float         progress;
 	bool          indeterminate;
 	int           menu_choice;
+	int           drop_choice;
 	int           repeats;
 	bool          expanded;
 	int           split_action;
@@ -361,9 +406,11 @@ typedef struct Model {
 	char         *asb_query;
 	int           radio_buttons_sel;
 	double        rating_value;
+	double        rating_glyph;
 	bool          toggle_split_checked;
 	int           toggle_split_menu;
 	int           breadcrumb_click;
+	int           breadcrumb_deep;
 	int           selector_sel;
 	bool          tip_open;
 	int           tip_actions;
@@ -379,6 +426,8 @@ typedef struct Model {
 	int           pp_badge;
 	bool          pp_group;
 	int           pager_page;
+	int           pager_number;
+	int           pager_combo;
 	bool          split_open;
 	int           split_mode;
 	bool          split_right;
@@ -387,6 +436,7 @@ typedef struct Model {
 	int           split_nav;
 	int           tb_back_clicks;
 	int           tb_pane_clicks;
+	bool          tb_slots;
 	int           check_state;
 	float         slider_vert;
 	float         slider_range_lo;
@@ -467,6 +517,7 @@ typedef struct Model {
 	bool          bar_icon_vis;
 	int           bar_actions;
 	bool          expanded_up;
+	bool          expand_check;
 	int           expand_expanding;
 	int           expand_collapsed;
 	bool          split_scrim;
@@ -487,6 +538,14 @@ typedef struct Model {
 	int           cb_flyout_choice;
 	char         *cb_filter;
 	bool          det_hidden [DET_COLS];
+	int           segmented_sel [GALLERY_SEG_COUNT];
+	XtkSelRange   segmented_ranges [4];
+	int           segmented_nrange;
+	bool          settings_switch [SETTINGS_SWITCHES];
+	int           settings_combo;
+	int           settings_clicks [SETTINGS_CLICKS];
+	bool          settings_expanded;
+	bool          settings_check;
 } Model;
 
 void                     gallery_model_init(Model *m);

@@ -326,6 +326,16 @@ static void retarget_selector(XentCtx *ctx, FluxStore *store, XentNodeId dst) {
 	(( FluxSelectorBarState * ) d->component_data)->root = dst;
 }
 
+static void retarget_segmented(XentCtx *ctx, FluxStore *store, XentNodeId dst) {
+	( void ) ctx;
+	flux_segmented_retarget(store, dst);
+}
+
+static void retarget_settings_card(XentCtx *ctx, FluxStore *store, XentNodeId dst) {
+	( void ) ctx;
+	flux_settingscard_retarget(store, dst);
+}
+
 static void retarget_breadcrumb(XentCtx *ctx, FluxStore *store, XentNodeId dst) {
 	( void ) ctx;
 	FluxNodeRec *d = flux_store_find(store, dst);
@@ -603,6 +613,21 @@ static XentNodeId seed_selector(XentCtx *ctx, FluxStore *store, FluxControlMount
 	  .ctx = ctx, .store = store, .parent = SEED_NONE, .window = m->env->window, .input = m->env->input});
 }
 
+static XentNodeId seed_segmented(XentCtx *ctx, FluxStore *store, FluxControlMount const *m) {
+	return flux_segmented_init(&(FluxSegmentedDesc) {
+	  .ctx = ctx, .store = store, .parent = SEED_NONE, .window = m->env->window, .input = m->env->input});
+}
+
+static XentNodeId seed_settings_card(XentCtx *ctx, FluxStore *store, FluxControlMount const *m) {
+	return flux_settingscard_init(&(FluxSettingsCardDesc) {
+	  .ctx = ctx, .store = store, .parent = SEED_NONE, .window = m->env->window, .input = m->env->input});
+}
+
+static XentNodeId seed_settings_expander(XentCtx *ctx, FluxStore *store, FluxControlMount const *m) {
+	return flux_settingsexpander_init(&(FluxSettingsCardDesc) {
+	  .ctx = ctx, .store = store, .parent = SEED_NONE, .window = m->env->window, .input = m->env->input});
+}
+
 static XentNodeId seed_breadcrumb(XentCtx *ctx, FluxStore *store, FluxControlMount const *m) {
 	return flux_breadcrumb_init(&(FluxBreadcrumbBarDesc) {
 	  .ctx    = ctx,
@@ -720,22 +745,21 @@ static XentNodeId mount_repeat(XentCtx *ctx, FluxStore *store, FluxControlMount 
 
 static XentNodeId mount_dropdown(XentCtx *ctx, FluxStore *store, FluxControlMount const *m) {
 	return flux_dropdown_init(&(FluxDropDownButtonDesc) {
-	  ctx, store, SEED_NONE, mount_string(m, XTK_PROP_TEXT, NULL), mount_string(m, XTK_PROP_ICON, NULL)});
+	  ctx, store, SEED_NONE, mount_string(m, XTK_PROP_TEXT, NULL), NULL});
 }
 
 static XentNodeId mount_split(XentCtx *ctx, FluxStore *store, FluxControlMount const *m) {
 	return flux_split_init(&(FluxSplitButtonDesc) {
-	  ctx, store, SEED_NONE, mount_string(m, XTK_PROP_TEXT, NULL), mount_string(m, XTK_PROP_ICON, NULL), NULL, NULL});
+	  ctx, store, SEED_NONE, mount_string(m, XTK_PROP_TEXT, NULL), NULL, NULL, NULL});
 }
 
 static XentNodeId mount_toggle_split(XentCtx *ctx, FluxStore *store, FluxControlMount const *m) {
 	return flux_togglesplit_init(&(FluxToggleSplitButtonDesc) {
-	  .ctx       = ctx,
-	  .store     = store,
-	  .parent    = SEED_NONE,
-	  .label     = mount_string(m, XTK_PROP_TEXT, NULL),
-	  .icon_name = mount_string(m, XTK_PROP_ICON, NULL),
-	  .checked   = mount_bool(m, XTK_PROP_CHECKED, false)});
+	  .ctx     = ctx,
+	  .store   = store,
+	  .parent  = SEED_NONE,
+	  .label   = mount_string(m, XTK_PROP_TEXT, NULL),
+	  .checked = mount_bool(m, XTK_PROP_CHECKED, false)});
 }
 
 static XentNodeId mount_hyperlink(XentCtx *ctx, FluxStore *store, FluxControlMount const *m) {
@@ -1190,10 +1214,15 @@ static FluxTreeHooks const tree_treeview = {
 };
 static FluxTreeHooks const tree_treeitem = {.placed = flux_treeitem_bindowner, .touch = touch_treeitem};
 static FluxTreeHooks const tree_progress = {.frame = frame_progress};
-static FluxTreeHooks const tree_scroll   = {.frame = frame_scroll, .deferred = flux_scroll_report};
+static FluxTreeHooks const tree_scroll
+  = {.moved = flux_scroll_reportmoved, .frame = frame_scroll, .deferred = flux_scroll_report};
 static FluxTreeHooks const tree_nav
   = {.content = flux_nav_contentnode, .slot_value = flux_nav_slot, .frame = flux_nav_frame};
-static FluxTreeHooks const tree_expander   = {.content = flux_expbody_node, .collect = flux_expander_collect};
+static FluxTreeHooks const tree_expander = {.content = flux_expbody_node, .collect = flux_expander_collect};
+static FluxTreeHooks const tree_settingscard
+  = {.slot_value = flux_settings_slot, .placed = flux_settingscard_placed, .frame = flux_settingscard_frame};
+static FluxTreeHooks const tree_settingsexpander
+  = {.slot_value = flux_settings_slot, .frame = flux_settingsexpander_frame, .collect = flux_expander_collect};
 static FluxTreeHooks const tree_dialog     = {.content = flux_dialogbody_node};
 static FluxTreeHooks const tree_dialogbody = {.frame = flux_dialog_frame};
 static FluxTreeHooks const tree_flip       = {.content = flux_flip_contentnode, .frame = frame_flip};
@@ -1235,6 +1264,7 @@ static uint32_t            frame_colheader(XentCtx *ctx, FluxStore *store, XentN
 
 static FluxTreeHooks const tree_colheader = {
   .content  = flux_colheader_content,
+  .moved    = flux_colheader_reportmoved,
   .frame    = frame_colheader,
   .deferred = flux_colheader_report,
 };
@@ -1258,14 +1288,14 @@ WHEEL(wheel_calendar, flux_calendar_handlewheel)
 
 static bool wheel_textbox(FluxStore *store, XentNodeId node, float delta, float *remaining) {
 	( void ) delta;
-	*remaining -= flux_textbox_wheel(store, node, *remaining);
+	if (flux_textbox_wheel(store, node, *remaining) != 0.0f) *remaining = 0.0f;
 	return *remaining == 0.0f;
 }
 
 static FluxInputHooks const input_combo    = {.wheel = wheel_combo};
 static FluxInputHooks const input_flip     = {.wheel = wheel_flip};
 static FluxInputHooks const input_calendar = {.wheel = wheel_calendar};
-static FluxInputHooks const input_textbox  = {.wheel = wheel_textbox};
+static FluxInputHooks const input_textbox  = {.wheel = wheel_textbox, .pan = flux_textbox_pan};
 static FluxInputHooks const input_tabs     = {.accelerator = flux_tabs_accelerator};
 static FluxInputHooks const input_looping  = {.scroll_wheel = flux_looping_handlewheel};
 static FluxInputHooks const input_refresh
@@ -1352,7 +1382,8 @@ static FluxUiaSub const   uia_infobar_parts = {
   .focused = flux_infobar_uiafocused,
   .invoke  = flux_infobar_uiainvoke,
   .text    = flux_infobar_uiatext,
-  .heads   = flux_infobar_uiaheads};
+  .heads   = flux_infobar_uiaheads,
+  .before  = flux_infobar_uiabefore};
 static FluxUiaHooks const uia_statusbar = {
   .role = FLUX_UIA_STATUSBAR, .concealed = flux_infobar_uiaconcealed, .sub = &uia_infobar_parts, .lmtype = L"InfoBar"};
 static FluxUiaHooks const uia_tab      = {.role = FLUX_UIA_TAB, .patterns = 0};
@@ -1369,7 +1400,8 @@ static FluxUiaSub const   uia_titlebar_parts = {
   .focused   = flux_titlebar_uiafocused,
   .focus     = flux_titlebar_uiafocus,
   .invoke    = flux_titlebar_uiainvoke,
-  .heads     = flux_titlebar_uiaheads};
+  .heads     = flux_titlebar_uiaheads,
+  .before    = flux_titlebar_uiabefore};
 static FluxUiaHooks const uia_titlebar = {
   .role  = FLUX_UIA_TITLEBAR,
   .sub   = &uia_titlebar_parts,
@@ -1502,7 +1534,22 @@ static FluxUiaHooks const uia_navitem_sel = {
   .toggle_expand = flux_nav_uiatoggle,
   .live          = flux_nav_uialive,
   .setinfo       = flux_navitem_uiasetinfo};
-static FluxUiaHooks const uia_selector_sel     = {.role = FLUX_UIA_LIST, .patterns = FLUX_UIA_P_SELECTION};
+static FluxUiaHooks const uia_selector_sel = {.role = FLUX_UIA_LIST, .patterns = FLUX_UIA_P_SELECTION};
+static FluxUiaHooks const uia_segmented
+  = {.role = FLUX_UIA_LIST, .patterns = FLUX_UIA_P_SELECTION, .select_mode = flux_segmented_uiamode};
+static FluxUiaHooks const uia_segitem = {
+  .role     = FLUX_UIA_LISTITEM,
+  .patterns = FLUX_UIA_P_SELECTION_ITEM,
+  .selected = flux_segmented_uiaselected,
+  .select   = flux_segmented_uiaselect,
+  .name     = flux_segmented_uianame};
+static FluxUiaHooks const uia_settingscard     = {.role = FLUX_UIA_GROUP, .name = flux_settings_uianame};
+static FluxUiaHooks const uia_settingsexpander = {
+  .role          = FLUX_UIA_GROUP,
+  .patterns      = FLUX_UIA_P_EXPAND,
+  .expand        = flux_expander_uiaexpand,
+  .toggle_expand = flux_expander_uiatoggle,
+  .name          = flux_settings_uianame};
 static FluxUiaHooks const uia_selectoritem_sel = {
   .role     = FLUX_UIA_LISTITEM,
   .patterns = FLUX_UIA_P_SELECTION_ITEM,
@@ -1675,8 +1722,7 @@ CONSUMES(placeholder, XTK_PROP_PLACEHOLDER);
 CONSUMES(number, XTK_PROP_MIN_F64, XTK_PROP_MAX_F64, XTK_PROP_STEP_F64);
 CONSUMES(link, XTK_PROP_TEXT, XTK_PROP_URL);
 CONSUMES(badge, XTK_PROP_BADGE_MODE, XTK_PROP_BADGE_VALUE);
-CONSUMES(labelicon, XTK_PROP_TEXT, XTK_PROP_ICON);
-CONSUMES(togglesplit, XTK_PROP_TEXT, XTK_PROP_ICON, XTK_PROP_CHECKED);
+CONSUMES(togglesplit, XTK_PROP_TEXT, XTK_PROP_CHECKED);
 CONSUMES(combo, XTK_PROP_ITEMS, XTK_PROP_SELECTED_INDEX, XTK_PROP_PLACEHOLDER);
 CONSUMES(expander, XTK_PROP_TEXT, XTK_PROP_EXPANDED, XTK_PROP_WIDTH, XTK_PROP_CONTENT_HEIGHT);
 CONSUMES(
@@ -1729,6 +1775,9 @@ DEPS(tabs, &flux_ctrl_tabitem, &flux_ctrl_scroll);
 DEPS(radiogroup, &flux_ctrl_radio, &flux_ctrl_text);
 DEPS(selector, &flux_ctrl_selectoritem, &flux_ctrl_scroll);
 DEPS(breadcrumb, &flux_ctrl_crumb);
+DEPS(segmented, &flux_ctrl_segitem);
+DEPS(settingscard, &flux_ctrl_settingspart, &flux_ctrl_navslot);
+DEPS(settingsexpander, &flux_ctrl_settingscard, &flux_ctrl_exphead, &flux_ctrl_expbody);
 DEPS(refresh, &flux_ctrl_scroll);
 DEPS(splitview, &flux_ctrl_splitpane, &flux_ctrl_splitbody);
 DEPS(looping, &flux_ctrl_scroll, &flux_ctrl_loopitem);
@@ -1950,7 +1999,7 @@ MODULE(dropdown) = {
   .props    = flux_props_button,
   .seed     = mount_dropdown,
   .retarget = retarget_dropdown,
-  .consumed = labelicon_consumed,
+  .consumed = label_consumed,
   .record   = flux_dropdown_record,
   .uia      = &uia_dropdown};
 MODULE(split) = {
@@ -1959,7 +2008,7 @@ MODULE(split) = {
   .props    = flux_props_button,
   .seed     = mount_split,
   .retarget = retarget_split,
-  .consumed = labelicon_consumed,
+  .consumed = label_consumed,
   .record   = flux_split_record,
   .uia      = &uia_split};
 MODULE(combo) = {
@@ -2048,9 +2097,9 @@ MODULE(navitem) = {
   .uia      = &uia_navitem_sel};
 
 static void navslot_placed(FluxStore *store, XentNodeId node) {
-	XentCtx           *ctx = flux_store_ctx(store);
-	FluxNodeRec const *nd  = flux_store_find(store, node);
-	bool stretch           = nd && (nd->nav_slot == XTK_NAV_SLOT_SEARCH || nd->nav_slot >= XTK_NAV_SLOT_PAGE_HEADER);
+	XentCtx           *ctx     = flux_store_ctx(store);
+	FluxNodeRec const *nd      = flux_store_find(store, node);
+	bool               stretch = nd && flux_nav_slotstretch(nd->nav_slot);
 	xent_setproto(ctx, node, XENT_PROTOCOL_FLEX);
 	xent_setflexdir(ctx, node, XENT_FLEX_COLUMN);
 	xent_setfit(ctx, node, !stretch, true);
@@ -2200,6 +2249,43 @@ MODULE(selectoritem) = {
   .snapshot = flux_snap_selectoritem,
   .record   = flux_selectoritem_record,
   .uia      = &uia_selectoritem_sel};
+MODULE(segmented) = {
+  .type     = FLUX_CONTROL_SEGMENTED,
+  .props    = flux_props_segmented,
+  .deps     = segmented_deps,
+  .seed     = seed_segmented,
+  .retarget = retarget_segmented,
+  .snapshot = flux_snap_segmented,
+  .record   = flux_segmented_record,
+  .uia      = &uia_segmented};
+MODULE(segitem) = {
+  .type     = FLUX_CONTROL_SEGMENTED_ITEM,
+  .snapshot = flux_snap_segitem,
+  .record   = flux_segitem_record,
+  .uia      = &uia_segitem};
+MODULE(settingscard) = {
+  .type     = FLUX_CONTROL_SETTINGS_CARD,
+  .tree     = &tree_settingscard,
+  .props    = flux_props_settingscard,
+  .deps     = settingscard_deps,
+  .seed     = seed_settings_card,
+  .retarget = retarget_settings_card,
+  .snapshot = flux_snap_settingscard,
+  .record   = flux_settingscard_record,
+  .uia      = &uia_settingscard};
+MODULE(settingsexpander) = {
+  .type     = FLUX_CONTROL_SETTINGS_EXPANDER,
+  .tree     = &tree_settingsexpander,
+  .props    = flux_props_settingsexpander,
+  .deps     = settingsexpander_deps,
+  .seed     = seed_settings_expander,
+  .retarget = retarget_expander,
+  .uia      = &uia_settingsexpander};
+MODULE(settingspart) = {
+  .type     = FLUX_CONTROL_SETTINGS_PART,
+  .snapshot = flux_snap_settingspart,
+  .record   = flux_settingspart_record,
+  .uia      = &uia_hidden};
 MODULE(breadcrumb) = {
   .type     = FLUX_CONTROL_BREADCRUMB_BAR,
   .tree     = &tree_breadcrumb,

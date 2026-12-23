@@ -222,7 +222,7 @@ void flux_store_destroy(FluxStore *store) {
 	}
 	if (store->ctx && store->observer != XENT_NODE_OBSERVER_INVALID) xent_node_delobs(store->ctx, store->observer);
 	for (uint32_t i = 0; i < store->capacity; i++)
-		if (store->slots [i].tag == FLUX_NS_OCCUPIED) node_rec_free(store->slots [i].rec);
+		if (store->slots [i].tag == FLUX_NS_OCCUPIED) flux_store_del(store, store->slots [i].key);
 	free(store->slots);
 	free(store->lifted);
 	free(store->frame_nodes);
@@ -286,6 +286,8 @@ void flux_store_del(FluxStore *store, XentNodeId id) {
 	( void ) id_list_set(&store->frame_nodes, &store->nframe, &store->frame_cap, id, false);
 	( void ) id_list_set(&store->field_nodes, &store->nfield, &store->field_cap, id, false);
 	node_rec_free(s->rec);
+	/* Component destructors can insert or remove other nodes, which may rehash the table. */
+	s  = ns_find(store, id);
 	*s = (FluxNodeSlot) {.tag = FLUX_NS_DELETED};
 	store->count--;
 	store->tombstones++;

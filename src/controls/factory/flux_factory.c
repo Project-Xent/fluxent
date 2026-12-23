@@ -340,24 +340,26 @@ static float switch_measure_width(XentCtx *ctx, char const *text) {
 void flux_switch_updatemetrics(FluxStore *store, XentNodeId node) {
 	FluxNodeRec *nd = flux_store_find(store, node);
 	if (!nd || nd->component_type != FLUX_CONTROL_SWITCH || !nd->component_data) return;
-	FluxCheckboxState const *cd  = ( FluxCheckboxState const * ) nd->component_data;
-	XentCtx                 *ctx = flux_store_ctx(store);
-	char const              *on  = flux_switch_text(cd, true);
-	char const              *off = flux_switch_text(cd, false);
+	FluxCheckboxState const *cd     = ( FluxCheckboxState const * ) nd->component_data;
+	XentCtx                 *ctx    = flux_store_ctx(store);
+	char const              *on     = flux_switch_text(cd, true);
+	char const              *off    = flux_switch_text(cd, false);
+	float                    height = cd->trailing ? 36.0f : 32.0f;
 	if (!on && !off) {
 		xent_settext(ctx, node, NULL);
 		xent_setp(ctx, node, (XentInsets) {0});
-		xent_setsize(ctx, node, (XentSize) {FLUX_TOGGLE_WIDTH, 32.0f});
-		xent_setminsize(ctx, node, (XentSize) {FLUX_TOGGLE_WIDTH, 32.0f});
+		xent_setsize(ctx, node, (XentSize) {FLUX_TOGGLE_WIDTH, height});
+		xent_setminsize(ctx, node, (XentSize) {FLUX_TOGGLE_WIDTH, height});
 		return;
 	}
 	char const *wider = switch_measure_width(ctx, on) >= switch_measure_width(ctx, off) ? (on ? on : off) : off;
 	xent_settext(ctx, node, wider);
 	xent_setlinebreak(ctx, node, XENT_LINEBREAK_NOWRAP);
 	xent_setfontsize(ctx, node, 14.0f);
-	xent_setp(ctx, node, (XentInsets) {FLUX_TOGGLE_WIDTH + 12.0f, 5.0f, 0.0f, 5.0f});
-	xent_setsize(ctx, node, (XentSize) {NAN, 32.0f});
-	xent_setminsize(ctx, node, (XentSize) {FLUX_TOGGLE_WIDTH, 32.0f});
+	float room = FLUX_TOGGLE_WIDTH + 12.0f;
+	xent_setp(ctx, node, (XentInsets) {cd->trailing ? 0.0f : room, 5.0f, cd->trailing ? room : 0.0f, 5.0f});
+	xent_setsize(ctx, node, (XentSize) {NAN, height});
+	xent_setminsize(ctx, node, (XentSize) {FLUX_TOGGLE_WIDTH, height});
 }
 
 void flux_toggle_applymetrics(XentCtx *ctx, XentNodeId node, FluxControlType type, char const *label) {

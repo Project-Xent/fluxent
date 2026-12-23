@@ -22,6 +22,7 @@
 #include "controls/behavior/flux_tree_internal.h"
 #include "controls/behavior/flux_colheader.h"
 #include "controls/behavior/flux_cmdbar.h"
+#include "host/flux_host_content.h"
 #include "host/flux_prop_apply.h"
 #include "controls/textbox/tb_internal.h"
 #include "controls/flux_field.h"
@@ -164,7 +165,8 @@ static_assert(( int ) FLUX_KEY_GRAVE == ( int ) XTK_KEY_CODE_GRAVE, "FluxKey mat
 static XentNodeId focus_primary_target(FluxHostState *R, XentNodeId node, XtkCtrlId type) {
 	XentNodeId sub = XENT_NODE_INVALID;
 	if (type == XTK_CTRL_SUGGEST) sub = flux_suggest_focustextbox(R->store, node);
-	else if (type == XTK_CTRL_EXPANDER) sub = flux_expander_focusheader(R->store, node);
+	else if (type == XTK_CTRL_EXPANDER || type == XTK_CTRL_SETTINGSEXPANDER)
+		sub = flux_expander_focusheader(R->store, node);
 	return sub != XENT_NODE_INVALID ? sub : node;
 }
 
@@ -1155,6 +1157,7 @@ SETTER(list_content_w, flux_list_setcontentw, v->u.f32)
 SETTER(list_multicheck, flux_list_setmulticheck, v->u.b)
 SETTER(list_followfocus, flux_list_setfollowfocus, v->u.b)
 SETTER(list_cachelen, flux_list_setcachelen, v->u.f32)
+SETTER(list_gap, flux_list_setgap, v->u.f32)
 
 HANDLER(list_scroll_x) {
 	( void ) control;
@@ -1193,6 +1196,7 @@ FluxPropHandler const flux_props_itemsview [] = {
   ON(ITEM_COUNT, I32, list_count),
   ON(ITEM_HEIGHT, F32, list_height),
   ON(ITEM_WIDTH, F32, list_width),
+  ON(GAP, F32, list_gap),
   ON(SELECTED_INDEX, I32, list_selected),
   ON(SELECTED_RANGES, BYTES, list_selranges),
   ON(REALIZED_FIRST, I32, list_first),
@@ -1294,12 +1298,29 @@ static void selector_items(FluxHostState *R, XtkCtrl control, XentNodeId node, F
 	free(items);
 }
 
+static void segmented_items(FluxHostState *R, XtkCtrl control, XentNodeId node, FluxWireItems const *wire) {
+	if (wire->count % 4 != 0) return;
+	int               count = wire->count / 4;
+	XtkSegmentedItem *items = count ? ( XtkSegmentedItem * ) malloc(sizeof(*items) * ( size_t ) count) : NULL;
+	if (count && !items) return;
+	for (int i = 0; i < count; i++)
+		items [i] = (XtkSegmentedItem) {
+		  .icon     = wire->items [i * 4],
+		  .text     = wire->items [i * 4 + 1],
+		  .tip      = wire->items [i * 4 + 2],
+		  .disabled = wire->items [i * 4 + 3][0] == '1',
+		};
+	flux_segmented_setitems(R->store, node, items, count, stored_selected(R, control));
+	free(items);
+}
+
 WIRE_ITEMS(combo_items_prop, combo_items)
 WIRE_ITEMS(looping_items_prop, looping_items)
 WIRE_ITEMS(suggest_items_prop, suggest_items)
 WIRE_ITEMS(breadcrumb_items_prop, breadcrumb_items)
 WIRE_ITEMS(tabs_items_prop, tabs_items)
 WIRE_ITEMS(selector_items_prop, selector_items)
+WIRE_ITEMS(segmented_items_prop, segmented_items)
 
 SETTER(combo_text, flux_prop_combotext, str_or_empty(v))
 SETTER(combo_placeholder, flux_prop_comboplaceholder, str_or_empty(v))
@@ -1398,6 +1419,72 @@ SETTER(selector_selected, flux_selector_setselected, v->u.i32)
 FluxPropHandler const flux_props_selector [] = {
   ON(ITEMS, BYTES, selector_items_prop),
   ON(SELECTED_INDEX, I32, selector_selected),
+  END,
+};
+
+SETTER(segmented_selected, flux_segmented_setselected, v->u.i32)
+SETTER(segmented_mode, flux_segmented_setselmode, ( XtkListSelMode ) v->u.u32)
+SETTER(segmented_style, flux_segmented_setstyle, ( XtkSegmentedStyle ) v->u.u32)
+SETTER(segmented_dir, flux_segmented_setvertical, v->u.u32 == XTK_STACK_COLUMN)
+SETTER(segmented_enabled, flux_segmented_setenabled, v->u.b)
+
+HANDLER(segmented_ranges) {
+	( void ) control;
+	return flux_segmented_setselranges(R->store, node, v->u.bytes.data, v->u.bytes.len);
+}
+
+FluxPropHandler const flux_props_segmented [] = {
+  ON(ITEMS, BYTES, segmented_items_prop),
+  ON(SELECTED_INDEX, I32, segmented_selected),
+  ON(SELECTED_RANGES, BYTES, segmented_ranges),
+  ON(SELECTION_MODE, ENUM, segmented_mode),
+  ON(SEGMENTED_STYLE, ENUM, segmented_style),
+  ON(ORIENTATION, ENUM, segmented_dir),
+  ON(ENABLED, BOOL, segmented_enabled),
+  END,
+};
+
+#define SETTINGS_TEXT(name, kind)                                     \
+	HANDLER(name) {                                                   \
+		( void ) control;                                             \
+		flux_settings_setpart(R->store, node, kind, str_or_empty(v)); \
+		return true;                                                  \
+	}
+
+SETTINGS_TEXT(settings_title, FLUX_SETTINGS_TITLE)
+SETTINGS_TEXT(settings_desc, FLUX_SETTINGS_DESCRIPTION)
+SETTINGS_TEXT(settings_icon, FLUX_SETTINGS_ICON)
+SETTINGS_TEXT(settings_action, FLUX_SETTINGS_ACTION)
+SETTER(settings_enabled, flux_settings_enable, v->u.b)
+SETTER(settings_clickable, flux_settingscard_setclickable, v->u.b)
+SETTER(settings_action_visible, flux_settingscard_setaction, v->u.b)
+SETTER(settings_action_tip, flux_settingscard_settip, str_or_empty(v))
+SETTER(settings_align, flux_settingscard_setalign, ( XtkSettingsAlign ) v->u.u32)
+
+HANDLER(settings_wrap) {
+	( void ) control;
+	flux_settings_setwrap(R->store, node, v->u.f32, false);
+	return true;
+}
+
+HANDLER(settings_wrap_no_icon) {
+	( void ) control;
+	flux_settings_setwrap(R->store, node, v->u.f32, true);
+	return true;
+}
+
+FluxPropHandler const flux_props_settingscard [] = {
+  ON(TEXT, STRING, settings_title),
+  ON(DESCRIPTION, STRING, settings_desc),
+  ON(ICON, STRING, settings_icon),
+  ON(ENABLED, BOOL, settings_enabled),
+  ON(CLICK_ENABLED, BOOL, settings_clickable),
+  ON(ACTION_ICON, STRING, settings_action),
+  ON(ACTION_TOOLTIP, STRING, settings_action_tip),
+  ON(ACTION_VISIBLE, BOOL, settings_action_visible),
+  ON(CONTENT_ALIGN, ENUM, settings_align),
+  ON(WRAP_THRESHOLD, F32, settings_wrap),
+  ON(WRAP_NO_ICON_THRESHOLD, F32, settings_wrap_no_icon),
   END,
 };
 
@@ -1537,6 +1624,17 @@ FluxPropHandler const flux_props_expander [] = {
   ON(EXPANDED, BOOL, expander_expanded),
   ON(CONTENT_HEIGHT, F32, expander_content_height),
   ON(EXPAND_DIRECTION, ENUM, expander_direction),
+  END,
+};
+
+FluxPropHandler const flux_props_settingsexpander [] = {
+  ON(TEXT, STRING, settings_title),
+  ON(DESCRIPTION, STRING, settings_desc),
+  ON(ICON, STRING, settings_icon),
+  ON(ENABLED, BOOL, settings_enabled),
+  ON(EXPANDED, BOOL, expander_expanded),
+  ON(WRAP_THRESHOLD, F32, settings_wrap),
+  ON(WRAP_NO_ICON_THRESHOLD, F32, settings_wrap_no_icon),
   END,
 };
 
@@ -1766,7 +1864,7 @@ static int nav_append(FluxHostState *R, XentNodeId node, XtkNavModelItemView con
 }
 
 static bool nav_load(FluxHostState *R, XentNodeId node, XtkNavModelView const *model) {
-	if (model->count > FLUX_NAV_VIEW_MAX_ITEMS || !flux_nav_resetitems(R->store, node)) return false;
+	if (!flux_nav_resetitems(R->store, node, model->count)) return false;
 	if (!flux_nav_setchrome(R->store, node, model->flags, model->app_title)) return false;
 	for (uint32_t i = 0; i < model->count; i++) {
 		XtkNavModelItemView item;
@@ -1811,14 +1909,15 @@ HANDLER(navslot_slot) {
 	( void ) control;
 	FluxNodeRec *nd = flux_store_find(R->store, node);
 	if (!nd) return false;
-	nd->nav_slot = v->u.u32 <= XTK_TIP_SLOT_HERO ? ( uint8_t ) v->u.u32 : XTK_NAV_SLOT_CONTENT;
+	nd->nav_slot = v->u.u32 <= XTK_SETTINGS_SLOT_ITEMS_FOOTER ? ( uint8_t ) v->u.u32 : XTK_NAV_SLOT_CONTENT;
 	if (nd->component_type == FLUX_CONTROL_NAV_SLOT) {
-		bool stretch = nd->nav_slot == XTK_NAV_SLOT_SEARCH || nd->nav_slot >= XTK_NAV_SLOT_PAGE_HEADER;
+		bool stretch = flux_nav_slotstretch(nd->nav_slot);
 		xent_setfit(R->ctx, node, !stretch, true);
 		xent_setself(R->ctx, node, stretch ? XENT_FLEX_ALIGN_STRETCH : XENT_FLEX_ALIGN_START);
 	}
 	flux_nav_slotchanged(R->store, node);
 	flux_teachtip_slotchanged(R->store, node);
+	flux_settings_slotchanged(R->store, node);
 	return true;
 }
 
@@ -2755,6 +2854,14 @@ static FluxPropHandler const core_props [] = {
   ON(MAX_SATURATION, I32, prop_none),
   ON(MIN_VALUE, I32, prop_none),
   ON(MAX_VALUE, I32, prop_none),
+  ON(SEGMENTED_STYLE, ENUM, prop_none),
+  ON(CONTENT_ALIGN, ENUM, prop_none),
+  ON(CLICK_ENABLED, BOOL, prop_none),
+  ON(ACTION_ICON, STRING, prop_none),
+  ON(ACTION_TOOLTIP, STRING, prop_none),
+  ON(ACTION_VISIBLE, BOOL, prop_none),
+  ON(WRAP_THRESHOLD, F32, prop_none),
+  ON(WRAP_NO_ICON_THRESHOLD, F32, prop_none),
   END,
 };
 
@@ -2783,4 +2890,26 @@ bool flux_host_applynative(FluxHostState *R, XtkCtrl control, XtkPropPatch const
 	if (applied)
 		flux_uia_markdirty(R->store, node, FLUX_UIA_DIRTY_PROPS | FLUX_UIA_DIRTY_PATTERN | FLUX_UIA_DIRTY_TREE);
 	return applied;
+}
+
+bool flux_host_enablecontent(FluxStore *store, XentNodeId root, bool enabled) {
+	FluxHostState *R       = flux_host_state(flux_store_host(store));
+	bool           changed = false;
+	if (!R) return false;
+	for (XentNodeId child = xent_node_first(R->ctx, root); child != XENT_NODE_INVALID;
+	  child               = xent_node_next(R->ctx, child))
+	{
+		XtkCtrl                control = flux_host_ascontrol(child);
+		FluxPropHandler const *handler
+		  = flux_module_prop(flux_node_type(store, child), XTK_PROP_ENABLED, XTK_VALUE_BOOL);
+		if (!handler) {
+			changed |= flux_host_enablecontent(store, child, enabled);
+			continue;
+		}
+		PropEntry const *own  = flux_host_propfindc(R, control, XTK_PROP_ENABLED);
+		XtkValue         want = {.kind = XTK_VALUE_BOOL, .u.b = enabled && (!own || own->value.u.b)};
+		if (xent_sem_enabled(R->ctx, child) == want.u.b) continue;
+		changed |= handler->fn(R, control, child, &want);
+	}
+	return changed;
 }

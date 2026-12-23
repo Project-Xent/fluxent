@@ -124,6 +124,7 @@ static void snapshot_switch(FluxRenderSnap *snap, FluxCheckboxState const *c) {
 	snap->u.sw.on_text     = flux_switch_text(c, true);
 	snap->u.sw.off_text    = flux_switch_text(c, false);
 	snap->u.sw.check_state = c->state;
+	snap->u.sw.trailing    = c->trailing;
 	snap->u.sw.dragging    = c->dragging;
 	snap->u.sw.knob        = c->drag_knob;
 }
@@ -229,6 +230,8 @@ void flux_snap_expanderheader(FluxSnapCtx const *ctx) {
 	FluxExpanderState const *d       = ( FluxExpanderState const * ) ctx->data;
 	ctx->snap->u.expander.is_checked = d->expanded;
 	ctx->snap->u.expander.up         = d->direction == XTK_EXPAND_UP;
+	ctx->snap->u.expander.settings   = d->settings != NULL;
+	ctx->snap->u.expander.hovered    = d->settings && flux_settings_look(d->settings).hovered;
 }
 
 static void snapshot_image(FluxRenderSnap *snap, FluxImageState const *im) {
@@ -337,7 +340,7 @@ static void snapshot_tab_close(FluxSnapCtx const *ctx, FluxTabViewItem const *it
 	FluxTabViewState const *tv          = it->tv;
 	XentNodeId              owner       = tv->slots [it->index]->tab.tab_node;
 	ctx->snap->u.tab.is_checked         = tv->selected == it->index;
-	ctx->snap->u.tab.tab_owner_hot      = snapshot_tab_node_hot(tv->store, owner);
+	ctx->snap->u.tab.tab_peer_hot       = snapshot_tab_node_hot(tv->store, owner);
 	ctx->snap->u.tab.tab_owner_disabled = !xent_sem_enabled(ctx->ctx, owner);
 }
 
@@ -356,6 +359,7 @@ void flux_snap_tabviewitem(FluxSnapCtx const *ctx) {
 	ctx->snap->u.tab.tab_dragging    = tv->drag_active && tv->drag_slot == it->index;
 	ctx->snap->u.tab.tab_closable    = it->closable;
 	ctx->snap->u.tab.tab_separator   = snapshot_tab_separator(it);
+	ctx->snap->u.tab.tab_peer_hot    = snapshot_tab_node_hot(tv->store, it->close_node);
 }
 
 void flux_snap_text(FluxSnapCtx const *ctx) {
@@ -507,6 +511,46 @@ void flux_snap_selectoritem(FluxSnapCtx const *ctx) {
 	ctx->snap->u.selector.icon_glyph   = it->icon_glyph;
 	ctx->snap->u.selector.selected     = it->selected;
 	ctx->snap->u.selector.pill_t       = it->pill_t;
+}
+
+void flux_snap_segmented(FluxSnapCtx const *ctx) {
+	ctx->snap->u.segmented.style = ( uint8_t ) (( FluxSegmentedState const * ) ctx->data)->style;
+}
+
+void flux_snap_segitem(FluxSnapCtx const *ctx) {
+	FluxSegmentedItemState const *it = ( FluxSegmentedItemState const * ) ctx->data;
+	ctx->snap->u.segmented           = (FluxSegmentedItemSnap) {
+	  .text     = it->text,
+	  .icon     = it->icon,
+	  .text_w   = it->text_w,
+	  .style    = ( uint8_t ) it->owner->style,
+	  .layout   = ( uint8_t ) flux_segmented_layout(it),
+	  .vertical = it->owner->vertical,
+	  .selected = it->selected,
+	  .first    = it->index == 0,
+	  .last     = it->index == it->owner->count - 1};
+}
+
+void flux_snap_settingscard(FluxSnapCtx const *ctx) {
+	FluxSettingsBody const *body = ( FluxSettingsBody const * ) ctx->data;
+	FluxSettingsLook        look = flux_settings_look(body);
+	FluxSettingsCardSnap   *s    = &ctx->snap->u.settings_card;
+	s->hovered                   = look.hovered;
+	s->pressed                   = look.pressed;
+	s->enabled                   = look.enabled;
+	s->item                      = flux_settings_edges(body, &s->first, &s->last);
+}
+
+void flux_snap_settingspart(FluxSnapCtx const *ctx) {
+	FluxSettingsPart const *part = ( FluxSettingsPart const * ) ctx->data;
+	FluxSettingsLook        look = flux_settings_look(part->body);
+	bool                    card = part->body->trailing <= 0.0f;
+	ctx->snap->u.settings_part   = (FluxSettingsPartSnap) {
+	  .text    = part->text,
+	  .kind    = ( uint8_t ) part->kind,
+	  .hovered = card && look.hovered,
+	  .pressed = card && look.pressed,
+	  .enabled = look.enabled};
 }
 
 static void snapshot_rating_icons(FluxRenderSnap *snap, FluxRatingState const *r) {
@@ -787,6 +831,8 @@ static uint64_t snap_hash_strings_at(uint64_t h, FluxRenderSnap const *snap) {
 	  [FLUX_CONTROL_NAV_VIEW_ITEM]     = {STR_OFF(nav.label), STR_OFF(nav.icon_name), STR_OFF(nav.badge_icon)},
 	  [FLUX_CONTROL_MENU_BAR_ITEM]     = {STR_OFF(menu.label)},
 	  [FLUX_CONTROL_SELECTOR_BAR_ITEM] = {STR_OFF(selector.text)},
+	  [FLUX_CONTROL_SEGMENTED_ITEM]    = {STR_OFF(segmented.text), STR_OFF(segmented.icon)},
+	  [FLUX_CONTROL_SETTINGS_PART]     = {STR_OFF(settings_part.text)},
 	  [FLUX_CONTROL_BREADCRUMB_ITEM]   = {STR_OFF(breadcrumb.label)},
 	  [FLUX_CONTROL_RATING]            = {STR_OFF(rating.caption), IMG_OFF(rating.image [0]), IMG_OFF(rating.image [1]), IMG_OFF(rating.image [2]), IMG_OFF(rating.image [3]), IMG_OFF(rating.image [4]), IMG_OFF(rating.image [5])},
 	  [FLUX_CONTROL_TREE_ITEM]         = {STR_OFF(tree_item.label)},

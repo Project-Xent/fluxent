@@ -11,16 +11,14 @@ XtkEl *page_expander(XtkUi *ui, Model const *m) {
 		  xtk_expander(
 			ui, "This Expander is bound to the model",
 			(XtkExpanderDesc) {
-			  .expanded  = m->expanded,
-			  .toggle    = xtk_msg(MSG_EXPAND),
-			  .expanding = xtk_msg(MSG_EXPAND_EXPANDING),
-			  .collapsed = xtk_msg(MSG_EXPAND_COLLAPSED),
+			  .expanded = m->expanded,
+			  .toggle   = xtk_msg(MSG_EXPAND),
 			},
 			xtk_kids(
 			  xtk_text(ui, "Anything can live in here — it is a normal container.", (XtkTextDesc) {0}),
 			  xtk_checkbox(
-				ui, "Even this checkbox from the CheckBox page",
-				(XtkToggleDesc) {.checked = m->check_a, .change = xtk_msg(MSG_CHECK_A)}
+				ui, "A checkbox inside the Expander",
+				(XtkToggleDesc) {.checked = m->expand_check, .change = xtk_msg(MSG_EXPAND_CHECK)}
 			  )
 			)
 		  )

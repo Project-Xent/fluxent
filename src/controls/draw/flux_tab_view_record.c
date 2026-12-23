@@ -48,7 +48,7 @@ tab_close_contrast(FluxContrastColors const *p, FluxControlState const *state, F
 	if (state->pressed || state->hovered)
 		return (FluxRecButtonColors) {.fill = p->button_face, .stroke = p->button_text, .text = p->button_text};
 	if (s->is_checked) return (FluxRecButtonColors) {.text = p->highlight};
-	if (s->tab_owner_hot) return (FluxRecButtonColors) {.text = p->highlight_text};
+	if (s->tab_peer_hot) return (FluxRecButtonColors) {.text = p->highlight_text};
 	return (FluxRecButtonColors) {.fill = p->button_face, .text = p->button_text};
 }
 
@@ -174,10 +174,13 @@ static bool tab_item_separator(XentDlBuilder *b, FluxRect const *box, FluxThemeC
 
 static bool tab_rec_header(
   XentDlBuilder *b, FluxRenderCtx const *rc, FluxRenderSnap const *snap, FluxRect const *bounds,
-  FluxControlState const *state
+  FluxControlState const *own
 ) {
-	FluxThemeColors const *t        = flux_rec_theme(rc);
-	bool                   selected = snap->u.tab.is_checked;
+	FluxThemeColors const  *t        = flux_rec_theme(rc);
+	bool                    selected = snap->u.tab.is_checked;
+	FluxControlState        eff      = *own;
+	FluxControlState const *state    = &eff;
+	if (snap->u.tab.tab_peer_hot) eff.hovered = 1;
 	if (!selected && !xent_dl_pushcliprect(b, flux_rec_xrect(bounds))) return false;
 	bool ok = tab_rec_item_fill(b, bounds, state, &snap->u.tab, t);
 	ok      = ok && tab_rec_icon_label(b, bounds, snap, tab_item_fg(t, state, selected), selected);

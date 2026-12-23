@@ -293,16 +293,17 @@ static bool button_draw_icon_label(
 	if (flux_color_af(snap->u.button.text_color) > 0.0f) text_color = snap->u.button.text_color;
 
 	float    font_size = snap->font_size > 0.0f ? snap->font_size : FLUX_FONT_SIZE_DEFAULT;
-	float    icon_size = font_size * FLUX_BTN_ICON_SIZE_MUL;
+	bool     unpadded  = snap->u.button.text_control_button;
+	float    icon_size = unpadded ? font_size : font_size * FLUX_BTN_ICON_SIZE_MUL;
 	float    icon_w    = content.has_icon
 	                     ? flux_maxf(icon_size, measure_w(tr, content.icon_utf8, icon_size, flux_icon_fontfamily()))
 	                     : 0.0f;
 	float    text_w    = measure_w(tr, content.label, font_size, NULL);
 	float    gap       = (content.has_icon && content.has_text) ? FLUX_BTN_CONTENT_GAP : 0.0f;
-	FluxRect area      = button_content_area(bounds);
+	FluxRect area      = unpadded ? *bounds : button_content_area(bounds);
 	float    total_w   = icon_w + text_w + gap;
 	float    cur_x     = area.x + (area.w - total_w) * 0.5f;
-	if (cur_x < area.x) cur_x = area.x;
+	if (content.has_text && cur_x < area.x) cur_x = area.x;
 	FluxRect clip = content.has_text ? (FluxRect) {area.x, bounds->y, area.w, bounds->h} : *bounds;
 	if (!xent_dl_pushcliprect(b, flux_rec_xrect(&clip))) return false;
 	FluxRect ir  = {cur_x, area.y, icon_w, area.h};

@@ -55,9 +55,7 @@ static float input_clampf(float value, float min_value, float max_value) {
 }
 
 static FluxScrollState *input_scroll_data(FluxInput const *input, XentNodeId node) {
-	FluxNodeRec *nd = flux_store_find(input->store, node);
-	if (!nd || !nd->component_data) return NULL;
-	return ( FluxScrollState * ) nd->component_data;
+	return flux_module_pan(input->store, node);
 }
 
 static void input_scroll_changed(FluxScrollState *sd, float old_x, float old_y) {
@@ -69,9 +67,8 @@ static void input_scroll_changed(FluxScrollState *sd, float old_x, float old_y) 
 
 XentNodeId input_scrollable_ancestor(FluxInput *input, XentNodeId node) {
 	for (; node != XENT_NODE_INVALID; node = xent_node_parent(input->ctx, node)) {
-		FluxScrollState *sd
-		  = flux_node_type(input->store, node) == FLUX_CONTROL_SCROLL ? input_scroll_data(input, node) : NULL;
-		XentRect rect = {0};
+		FluxScrollState *sd   = input_scroll_data(input, node);
+		XentRect         rect = {0};
 		if (!sd || (sd->h_locked && sd->v_locked) || !xent_layout_rect(input->ctx, node, &rect)) continue;
 		if ((!sd->v_locked && sd->content_h > rect.h) || (!sd->h_locked && sd->content_w > rect.w)) return node;
 	}
@@ -384,7 +381,7 @@ bool input_drive_touch_pan(FluxInput *input, float px, float py) {
 	if (input->pointer_type != FLUX_POINTER_TOUCH || input->touch.target == XENT_NODE_INVALID) return false;
 
 	input_promote_touch_pan(input, px, py);
-	if (!input->touch.active) return false;
+	if (!input->touch.active) return input->pressed == input->touch.target;
 
 	FluxScrollState *sd = input_scroll_data(input, input->touch.target);
 	if (!sd) return true;
@@ -532,6 +529,8 @@ bool input_setup_touch_pan(FluxInput *input, FluxHitResult const *hit, float px,
 	XentNodeId node = hit->node;
 	while (node != XENT_NODE_INVALID) {
 		FluxControlType ct = flux_node_type(input->store, node);
+		if (ct == FLUX_CONTROL_TEXT_INPUT && input_scrollable_ancestor(input, node) == node)
+			return input_assign_touch_pan_target(input, node);
 		if (input_touch_pan_blocked_by_control(ct)) return false;
 		if (ct == FLUX_CONTROL_SCROLL && input_assign_touch_pan_target(input, node)) return true;
 		node = xent_node_parent(input->ctx, node);

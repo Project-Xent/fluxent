@@ -84,6 +84,7 @@ typedef struct FluxSwitchSnap {
 	char const    *on_text;
 	char const    *off_text;
 	FluxCheckState check_state;
+	bool           trailing;
 	bool           dragging;
 	float          knob;
 } FluxSwitchSnap;
@@ -211,7 +212,7 @@ typedef struct FluxTabSnap {
 	bool        is_checked;
 	bool        tab_separator;
 	bool        tab_closable;
-	bool        tab_owner_hot;
+	bool        tab_peer_hot;
 	bool        tab_owner_disabled;
 	bool        tab_dragging;
 } FluxTabSnap;
@@ -251,7 +252,38 @@ typedef struct FluxMenuSnap {
 typedef struct FluxExpanderSnap {
 	bool is_checked;
 	bool up;
+	bool settings;
+	bool hovered;
 } FluxExpanderSnap;
+
+typedef struct FluxSegmentedItemSnap {
+	char const *text;
+	char const *icon;
+	float       text_w;
+	uint8_t     style;
+	uint8_t     layout;
+	bool        vertical;
+	bool        selected;
+	bool        first;
+	bool        last;
+} FluxSegmentedItemSnap;
+
+typedef struct FluxSettingsCardSnap {
+	bool hovered;
+	bool pressed;
+	bool enabled;
+	bool item;
+	bool first;
+	bool last;
+} FluxSettingsCardSnap;
+
+typedef struct FluxSettingsPartSnap {
+	char const *text;
+	uint8_t     kind;
+	bool        hovered;
+	bool        pressed;
+	bool        enabled;
+} FluxSettingsPartSnap;
 
 typedef struct FluxSelectorItemSnap {
 	char const *text;
@@ -481,53 +513,56 @@ typedef struct FluxRenderSnap {
 
 	union
 	{
-		FluxTextSnap         text;
-		FluxFontIconSnap     font_icon;
-		FluxButtonSnap       button;
-		FluxCheckSnap        check;
-		FluxSwitchSnap       sw;
-		FluxSliderSnap       slider;
-		FluxTextBoxSnap      textbox;
-		FluxProgressSnap     progress;
-		FluxImageSnap        image;
-		FluxInfoBadgeSnap    info_badge;
-		FluxInfoBarSnap      info_bar;
-		FluxComboSnap        combo;
-		FluxScrollSnap       scroll;
-		FluxScrollBarSnap    scroll_bar;
-		FluxLoopingSnap      looping;
-		FluxLoopingItemSnap  loop_item;
-		FluxCalendarSnap     calendar;
-		FluxColorPickerSnap  color_picker;
-		FluxPickerSnap       picker;
-		FluxPickerCardSnap   picker_card;
-		FluxTabSnap          tab;
-		FluxNavSnap          nav;
-		FluxMenuSnap         menu;
-		FluxExpanderSnap     expander;
-		FluxRatingSnap       rating;
-		FluxSelectorItemSnap selector;
-		FluxBreadcrumbSnap   breadcrumb;
-		FluxListItemSnap     list_item;
-		FluxTreeItemSnap     tree_item;
-		FluxFlipSnap         flip;
-		FluxPipsSnap         pips;
-		FluxRefreshSnap      refresh;
-		FluxPersonSnap       person;
-		FluxPagerSnap        pager;
-		FluxSplitPaneSnap    split_pane;
-		FluxTitleBarSnap     title_bar;
-		FluxColItemSnap      col_item;
-		FluxColHeaderSnap    col_header;
-		FluxAppBarSnap       app_bar;
-		FluxCmdBarSnap       cmd_bar;
-		FluxListSnap         list;
-		FluxTeachTipSnap     teach_tip;
-		FluxComboItemSnap    combo_item;
-		FluxSuggestItemSnap  suggest_item;
-		FluxPartSnap         part;
-		FluxCanvasSnap       canvas;
-		FluxShapeSnap        shape;
+		FluxTextSnap          text;
+		FluxFontIconSnap      font_icon;
+		FluxButtonSnap        button;
+		FluxCheckSnap         check;
+		FluxSwitchSnap        sw;
+		FluxSliderSnap        slider;
+		FluxTextBoxSnap       textbox;
+		FluxProgressSnap      progress;
+		FluxImageSnap         image;
+		FluxInfoBadgeSnap     info_badge;
+		FluxInfoBarSnap       info_bar;
+		FluxComboSnap         combo;
+		FluxScrollSnap        scroll;
+		FluxScrollBarSnap     scroll_bar;
+		FluxLoopingSnap       looping;
+		FluxLoopingItemSnap   loop_item;
+		FluxCalendarSnap      calendar;
+		FluxColorPickerSnap   color_picker;
+		FluxPickerSnap        picker;
+		FluxPickerCardSnap    picker_card;
+		FluxTabSnap           tab;
+		FluxNavSnap           nav;
+		FluxMenuSnap          menu;
+		FluxExpanderSnap      expander;
+		FluxRatingSnap        rating;
+		FluxSelectorItemSnap  selector;
+		FluxSegmentedItemSnap segmented;
+		FluxSettingsCardSnap  settings_card;
+		FluxSettingsPartSnap  settings_part;
+		FluxBreadcrumbSnap    breadcrumb;
+		FluxListItemSnap      list_item;
+		FluxTreeItemSnap      tree_item;
+		FluxFlipSnap          flip;
+		FluxPipsSnap          pips;
+		FluxRefreshSnap       refresh;
+		FluxPersonSnap        person;
+		FluxPagerSnap         pager;
+		FluxSplitPaneSnap     split_pane;
+		FluxTitleBarSnap      title_bar;
+		FluxColItemSnap       col_item;
+		FluxColHeaderSnap     col_header;
+		FluxAppBarSnap        app_bar;
+		FluxCmdBarSnap        cmd_bar;
+		FluxListSnap          list;
+		FluxTeachTipSnap      teach_tip;
+		FluxComboItemSnap     combo_item;
+		FluxSuggestItemSnap   suggest_item;
+		FluxPartSnap          part;
+		FluxCanvasSnap        canvas;
+		FluxShapeSnap         shape;
 	} u;
 } FluxRenderSnap;
 
@@ -579,6 +614,10 @@ void                            flux_snap_repeatbutton(FluxSnapCtx const *ctx);
 void                            flux_snap_scroll(FluxSnapCtx const *ctx);
 void                            flux_snap_scrollbar(FluxSnapCtx const *ctx);
 void                            flux_snap_selectoritem(FluxSnapCtx const *ctx);
+void                            flux_snap_segmented(FluxSnapCtx const *ctx);
+void                            flux_snap_segitem(FluxSnapCtx const *ctx);
+void                            flux_snap_settingscard(FluxSnapCtx const *ctx);
+void                            flux_snap_settingspart(FluxSnapCtx const *ctx);
 void                            flux_snap_slider(FluxSnapCtx const *ctx);
 void                            flux_snap_splitpane(FluxSnapCtx const *ctx);
 void                            flux_snap_splitbody(FluxSnapCtx const *ctx);

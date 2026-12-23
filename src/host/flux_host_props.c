@@ -1,4 +1,5 @@
 #include "flux_host_internal.h"
+#include "controls/factory/flux_init_nav.h"
 #include "controls/behavior/flux_list_internal.h"
 
 enum
@@ -175,9 +176,18 @@ static PropEntry *prop_entry(FluxHostState *R, XtkCtrl control, XtkPropertyId id
 	return flux_host_propput(R, control, id);
 }
 
+static bool target_subscribed(FluxHostState const *R, XtkEvent const *event) {
+	for (uint32_t i = 0; i < R->sub_count; i++) {
+		SubEntry const *s = &R->subs [i];
+		if (s->live && s->target == event->target && s->event == event->id) return true;
+	}
+	return false;
+}
+
 void flux_host_markuser(FluxHostState *R, XtkEvent *event) {
 	if (event->cause != XTK_EVENT_CAUSE_USER || event->change.source != XTK_SOURCE_INVALID) return;
 	event->change = (XtkChangeStamp) {.source = ( XtkSourceId ) event->target, .revision = ++R->user_revision};
+	if (!target_subscribed(R, event)) return;
 	XtkPropertyId ids [XTK_MIRROR_MAX];
 	uint32_t      n = xtk_catalog_mirrors(flux_host_typesget(R, flux_host_asnode(event->target)), event->id, ids);
 	for (uint32_t i = 0; i < n; i++) {
@@ -236,9 +246,11 @@ bool flux_host_property(
 	}
 	if (property == XTK_PROP_SELECTED_RANGES) {
 		XtkCtrlId type = flux_host_typesget(( FluxHostState * ) R, flux_host_asnode(control));
-		if (xtk_ctrl_islist(type)) {
+		if (xtk_ctrl_islist(type) || type == XTK_CTRL_SEGMENTED) {
 			uint32_t           count  = 0u;
-			XtkSelRange const *ranges = flux_list_selranges(R->store, flux_host_asnode(control), &count);
+			XentNodeId         node   = flux_host_asnode(control);
+			XtkSelRange const *ranges = type == XTK_CTRL_SEGMENTED ? flux_segmented_selranges(R->store, node, &count)
+			                                                       : flux_list_selranges(R->store, node, &count);
 			if (out_change) *out_change = (XtkChangeStamp) {0};
 			*out_value = (XtkValueView) {
 			  .kind    = XTK_VALUE_BYTES,

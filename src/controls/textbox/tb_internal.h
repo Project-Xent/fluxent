@@ -3,6 +3,7 @@
 
 #include "controls/factory/flux_init_textbox.h"
 #include "controls/behavior/flux_repeat_timer.h"
+#include "controls/state/flux_scroll_state.h"
 #include "store/flux_node_rec.h"
 #include "text/flux_utf.h"
 #include "fluxent/flux_text.h"
@@ -103,6 +104,7 @@ typedef struct FluxTextBoxInputState {
 	bool             password_show_plain;
 	bool             peeking;
 	float            laid_w;
+	FluxScrollState  pan;
 	uint32_t         sel_seen_start;
 	uint32_t         sel_seen_end;
 	bool             sel_seen_init;

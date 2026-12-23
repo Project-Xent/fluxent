@@ -9,6 +9,7 @@ typedef struct FluxFlowCursor {
 	int   line;
 	float y;
 	float h;
+	float gap;
 } FluxFlowCursor;
 
 FluxScrollState   *flux_list_scroll(FluxListViewState const *ld);

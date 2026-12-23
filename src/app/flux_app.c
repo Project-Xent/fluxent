@@ -300,7 +300,6 @@ static void app_prepare_layout_tree(FluxApp *app, FluxDpi dpi) {
 	XentNodeId root  = app_root(app);
 	float      scale = app_dpi_scale(dpi);
 
-	if (app->dmanip && flux_dmanip_tick(app->dmanip)) flux_app_redraw(app);
 	xent_layout(ctx, root, dips.w, dips.h);
 	app_sync_layout_controls(app, ctx, store, root);
 	flux_field_syncall(store, ctx);
@@ -558,11 +557,22 @@ static void app_pump_uia_events(FluxApp *app) {
 	flux_uiawatch_pump(app->uia_watch, &info);
 }
 
+static void app_report_moved(FluxApp *app) {
+	FluxStore *store = app_store(app);
+	for (uint32_t i = 0u; i < flux_store_nframe(store); i++) {
+		XentNodeId           node = flux_store_frame(store, i);
+		FluxTreeHooks const *t    = flux_module_tree(store, node);
+		if (t && t->moved) t->moved(store, node);
+	}
+}
+
 static void app_render(void *ctx) {
 	FluxApp *app = ( FluxApp * ) ctx;
 	if (!app || !app_ctx(app) || app_root(app) == XENT_NODE_INVALID) return;
 
 	app_flush_uia_notes(app);
+	if (app->dmanip && flux_dmanip_tick(app->dmanip)) flux_app_redraw(app);
+	app_report_moved(app);
 	if (app->frame_cb) app->frame_cb(app->frame_cb_ctx);
 	app_pump_uia_focus(app);
 

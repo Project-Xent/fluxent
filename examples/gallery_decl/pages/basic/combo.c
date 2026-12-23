@@ -96,14 +96,17 @@ XtkEl *page_combo(XtkUi *ui, Model const *m) {
 			  (XtkComboDesc) {
 				.items          = kFonts,
 				.nitem          = font_count,
-				.sel            = m->combo_font,
+				.sel            = m->combo_drop_font,
 				.max_dropdown_h = 200.0f,
 				.open           = m->combo_open,
-				.select         = xtk_msg(MSG_COMBO_FONT),
+				.select         = xtk_msg(MSG_COMBO_DROP_FONT),
 				.on_open        = xtk_msg(MSG_COMBO_OPEN),
 			  }
 			),
-			xtk_fmt(ui, "Open: %s", m->combo_open ? "true" : "false"),
+			xtk_fmt(
+			  ui, "Selected: %s | Open: %s", m->combo_drop_font >= 0 ? kFonts [m->combo_drop_font] : "none",
+			  m->combo_open ? "true" : "false"
+			),
 			xtk_button(ui, "Toggle drop-down", (XtkButtonDesc) {.click = xtk_msg(MSG_COMBO_OPEN_TOGGLE)})
 		  )
 		)

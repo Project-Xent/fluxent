@@ -104,6 +104,11 @@ void flux_controls_all(void) {
 	  &flux_ctrl_polyline,
 	  &flux_ctrl_polygon,
 	  &flux_ctrl_path,
+	  &flux_ctrl_segmented,
+	  &flux_ctrl_segitem,
+	  &flux_ctrl_settingscard,
+	  &flux_ctrl_settingsexpander,
+	  &flux_ctrl_settingspart,
 	};
 	for (unsigned i = 0; i < sizeof(all) / sizeof(all [0]); i++) flux_controls_use(all [i]);
 }

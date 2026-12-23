@@ -24,8 +24,6 @@ typedef struct FluxText         FluxText;
 typedef struct FluxNavViewState FluxNavViewState;
 struct FluxScrollState;
 
-#define FLUX_NAV_VIEW_MAX_ITEMS 64
-
 typedef enum FluxNavDisplayMode
 {
 	FLUX_NAV_EXPANDED = 0,
@@ -146,7 +144,9 @@ struct FluxNavViewState {
 	struct FluxScrollState *items_scroll_data;
 
 	FluxNavViewItem         toggle_item;
-	FluxNavViewItem         items [FLUX_NAV_VIEW_MAX_ITEMS];
+	FluxNavViewItem        *items;
+	int                    *top_at;
+	int                     capacity;
 	int                     count;
 	int                     selected;
 	uint64_t                selection_revision;

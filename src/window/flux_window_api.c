@@ -123,6 +123,7 @@ void flux_window_setdark(FluxWindow *win, bool enabled) {
 	BOOL dark = enabled && !flux_theme_systemcontrast();
 	DwmSetWindowAttribute(win->hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
 	win->config.dark_mode = enabled;
+	flux_window_syncmenutheme(win);
 }
 
 void flux_window_settitle(FluxWindow *win, wchar_t const *title) {

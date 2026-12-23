@@ -122,8 +122,12 @@ FluxSize flux_text_measure(FluxText *tr, char const *text, FluxTextStyle const *
 
 	tr->cache_tick++;
 
-	float              mw     = text_effective_max_width(max_width);
-	TextLayoutRequest  req    = {tr, text, style, mw, FLUX_TEXT_UNBOUNDED};
+	/* DirectWrite places RTL runs back from maxWidth, so a huge one costs the metrics float precision. */
+	FluxTextStyle flat        = *style;
+	bool          exact       = style->rtl && max_width <= 0.0f;
+	flat.word_wrap            = !exact && style->word_wrap;
+	float              mw     = exact ? 0.0f : text_effective_max_width(max_width);
+	TextLayoutRequest  req    = {tr, text, &flat, mw, FLUX_TEXT_UNBOUNDED};
 	IDWriteTextLayout *layout = text_layout_from_utf8(&req, NULL);
 	if (!layout) return result;
 

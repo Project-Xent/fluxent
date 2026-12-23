@@ -55,6 +55,7 @@ static void msg_toggle_rtl(InboxState *s, XtkMsg msg) { s->rtl_workspace = msg.b
 static void msg_toggle_theme(InboxState *s, XtkMsg msg) {
 	s->dark_theme = msg.b;
 	flux_theme_setmode(flux_app_theme(s->app), s->dark_theme ? FLUX_THEME_DARK : FLUX_THEME_LIGHT);
+	flux_window_setdark(flux_app_window(s->app), s->dark_theme);
 }
 
 static void msg_reply_primary(InboxState *s, XtkMsg msg) {

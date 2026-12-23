@@ -251,7 +251,8 @@ static float tv_avail_base(FluxTabViewState *tv) {
 
 static float tv_mode_width(FluxTabViewState const *tv, FluxTabViewItem const *it, float equal_w) {
 	if (tv->width_mode == FLUX_TAB_WIDTH_EQUAL) return equal_w;
-	if (tv->width_mode == FLUX_TAB_WIDTH_COMPACT && tv->selected != it->index) return FLUX_TAB_COMPACT_W;
+	if (tv->width_mode == FLUX_TAB_WIDTH_COMPACT && tv->selected != it->index)
+		return it->close_shown ? FLUX_TAB_COMPACT_CLOSE_W : FLUX_TAB_COMPACT_W;
 	return it->width;
 }
 
@@ -278,14 +279,21 @@ static void tv_sync_close(FluxTabViewState *tv, FluxTabViewItem *it) {
 	bool show = it->closable && !it->closing;
 	if (show && tv->close_overlay == FLUX_TAB_CLOSE_OVERLAY_ON_HOVER)
 		show = tv->selected == it->index || tv_node_hot(tv, it->tab_node) || tv_node_hot(tv, it->close_node);
+	it->close_shown = show;
 	xent_setsize(tv->ctx, it->close_node, (XentSize) {show ? FLUX_TAB_CLOSE_W : 0.0f, show ? FLUX_TAB_CLOSE_H : 0.0f});
 }
 
 static void tv_hover_changed(void *ctx, bool hovered) {
 	( void ) hovered;
-	FluxTabViewItem *it = ( FluxTabViewItem * ) ctx;
-	tv_sync_close(it->tv, it);
-	tv_repaint(it->tv);
+	FluxTabViewItem  *it    = ( FluxTabViewItem * ) ctx;
+	FluxTabViewState *tv    = it->tv;
+	bool              shown = it->close_shown;
+	tv_sync_close(tv, it);
+	if (it->close_shown != shown && tv->width_mode == FLUX_TAB_WIDTH_COMPACT && tv->selected != it->index) {
+		it->disp_w = tv_mode_width(tv, it, 0.0f);
+		tv_update_widths(tv, true);
+	}
+	tv_repaint(tv);
 }
 
 static void tv_sync_scroll_enabled(FluxTabViewState *tv) {
@@ -1387,6 +1395,7 @@ void flux_tabs_setcloseoverlay(FluxStore *store, XentNodeId tabview, int overlay
 	tv->close_overlay = ( FluxTabCloseOverlayMode ) overlay;
 	for (int i = 0; i < tv->count; i++)
 		if (tv_slot_open(tv, i)) tv_sync_close(tv, &tv->slots [i]->tab);
+	if (tv->width_mode == FLUX_TAB_WIDTH_COMPACT) tv_update_widths(tv, true);
 	tv_repaint(tv);
 }
 

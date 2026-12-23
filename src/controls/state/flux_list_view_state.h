@@ -38,6 +38,7 @@ typedef struct FluxListViewState {
 	int               count;
 	float             item_height;
 	float             item_width;
+	float             gap;
 	int               columns;
 	int               cols;
 

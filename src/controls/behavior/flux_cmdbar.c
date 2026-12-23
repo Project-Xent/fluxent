@@ -765,7 +765,7 @@ static bool               init_appbarelement_box(FluxAppBarItemState *d) {
 	xent_setproto(d->ctx, d->node, XENT_PROTOCOL_ABSOLUTE);
 	xent_setproto(d->ctx, d->content_box, XENT_PROTOCOL_FLEX);
 	xent_setflexdir(d->ctx, d->content_box, XENT_FLEX_ROW);
-	xent_setitems(d->ctx, d->content_box, XENT_FLEX_ALIGN_CENTER);
+	xent_setitems(d->ctx, d->content_box, XENT_FLEX_ALIGN_START);
 	xent_setfit(d->ctx, d->content_box, true, true);
 	xent_setminsize(d->ctx, d->content_box, (XentSize) {0.0f, FLUX_APPBAR_COMPACT_H});
 	return true;

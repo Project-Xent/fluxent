@@ -1,4 +1,5 @@
 #include "a11y/flux_uia_ids.h"
+#include "bridge/flux_internal.h"
 #include "controls/flux_module.h"
 #include "controls/behavior/flux_uia_part.h"
 #include "controls/factory/flux_factory.h"
@@ -52,31 +53,21 @@ static bool tv_host_owned(FluxTabViewState const *tv) {
 static void tv_route(FluxTabViewState *tv, XtkEventId event_id, int index) {
 	XtkHost *host = flux_store_host(tv->store);
 	if (!host || !tv_host_owned(tv)) return;
-	XtkEvent event = {
-	  .id             = event_id,
-	  .target         = ( XtkCtrl ) tv->root,
-	  .source         = ( XtkCtrl ) tv->root,
-	  .current_target = ( XtkCtrl ) tv->root,
-	  .phase          = XTK_EVENT_PHASE_TARGET,
-	  .cause          = XTK_EVENT_CAUSE_USER,
-	  .payload        = {.kind = XTK_EVENT_PAYLOAD_I32, .u.i32 = index},
-	};
-	flux_host_route(host, &event);
+	flux_input_routeevent(
+	  host, tv->root, event_id, (XtkEventPayload) {.kind = XTK_EVENT_PAYLOAD_I32, .u.i32 = index}, XTK_EVENT_CAUSE_USER
+	);
 }
 
 static void tv_route_move(FluxTabViewState *tv, int from, int to) {
 	XtkHost *host = flux_store_host(tv->store);
 	if (!host || !tv_host_owned(tv)) return;
-	XtkEvent event = {
-	  .id             = XTK_EVENT_MOVE,
-	  .target         = ( XtkCtrl ) tv->root,
-	  .source         = ( XtkCtrl ) tv->root,
-	  .current_target = ( XtkCtrl ) tv->root,
-	  .phase          = XTK_EVENT_PHASE_TARGET,
-	  .cause          = XTK_EVENT_CAUSE_USER,
-	  .payload        = {.kind = XTK_EVENT_PAYLOAD_MOVE, .u.move = {.from = from, .to = to}},
-	};
-	flux_host_route(host, &event);
+	flux_input_routeevent(
+	  host, tv->root, XTK_EVENT_MOVE,
+	  (XtkEventPayload) {
+		.kind = XTK_EVENT_PAYLOAD_MOVE, .u.move = {.from = from, .to = to}
+    },
+	  XTK_EVENT_CAUSE_USER
+	);
 }
 
 static bool tv_slot_open(FluxTabViewState const *tv, int slot) {
@@ -400,12 +391,6 @@ static bool tv_pointer_in_strip(FluxTabViewState const *tv) {
 	return tv->input && flux_input_pointerinside(tv->input, tv->strip);
 }
 
-static void tv_queue_width_update(FluxTabViewState *tv, bool defer) {
-	if (tv->width_update_pending) defer = tv->width_update_deferred && defer;
-	tv->width_update_pending  = true;
-	tv->width_update_deferred = defer;
-}
-
 static void tv_anim_remove(FluxTabViewState *tv) {
 	tv->anim_active = false;
 	flux_anim_unregister(tv);
@@ -459,7 +444,10 @@ static TvCloseEvent tv_finalize_close(FluxTabViewState *tv, int idx) {
 		if (next < 0) next = tv_open_from(tv, pos, -1);
 		if (next >= 0 && !tv_select_apply(tv, next)) next = -1;
 	}
-	tv_queue_width_update(tv, it->defer_width_update);
+	bool defer = it->defer_width_update;
+	if (tv->width_update_pending) defer = tv->width_update_deferred && defer;
+	tv->width_update_pending  = true;
+	tv->width_update_deferred = defer;
 
 	return (TvCloseEvent) {
 	  .closed   = closed,
@@ -538,13 +526,6 @@ static void tv_rebuild_tab_order(FluxTabViewState *tv) {
 	}
 }
 
-static void tv_drag_swap(FluxTabViewState *tv, int pos_a, int pos_b) {
-	int tmp           = tv->order [pos_a];
-	tv->order [pos_a] = tv->order [pos_b];
-	tv->order [pos_b] = tmp;
-	tv_rebuild_tab_order(tv);
-}
-
 static float tv_drag_reorder_step(FluxTabViewState *tv, FluxTabViewItem *it, float dx) {
 	for (;;) {
 		int dir      = dx > 0.0f ? +1 : -1;
@@ -553,7 +534,11 @@ static float tv_drag_reorder_step(FluxTabViewState *tv, FluxTabViewItem *it, flo
 		if (neighbor < 0) return dx;
 		float nw = tv->slots [neighbor]->tab.cur_w;
 		if (fabsf(dx) <= nw * 0.5f) return dx;
-		tv_drag_swap(tv, pos, tv_order_pos(tv, neighbor));
+		int pos_b         = tv_order_pos(tv, neighbor);
+		int tmp           = tv->order [pos];
+		tv->order [pos]   = tv->order [pos_b];
+		tv->order [pos_b] = tmp;
+		tv_rebuild_tab_order(tv);
 		FluxTabViewItem *nb  = &tv->slots [neighbor]->tab;
 		nb->slide_x0         = (dx > 0.0f) ? it->disp_w : -it->disp_w;
 		nb->slide_start      = flux_anim_now();

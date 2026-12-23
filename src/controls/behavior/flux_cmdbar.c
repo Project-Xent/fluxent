@@ -67,8 +67,7 @@ void flux_cmdbar_repaint(FluxCmdBarState const *b) {
 }
 
 static void route(FluxStore *store, XentNodeId node, XtkEventId id, XtkEventPayload payload) {
-	XtkHost *host = flux_store_host(store);
-	if (host) flux_input_routeevent(host, node, id, payload, XTK_EVENT_CAUSE_USER);
+	flux_input_routeevent(flux_store_host(store), node, id, payload, XTK_EVENT_CAUSE_USER);
 }
 
 bool flux_cmdbar_moved(FluxCmdBarState const *b, XentNodeId node) {
@@ -113,20 +112,18 @@ static float right_width(FluxAppBarItemState const *d) {
 	     + chev;
 }
 
-static void measure_full(FluxAppBarItemState *d, float w) {
-	float lh   = ceilf(text_size(d->text, d->label, FLUX_ABB_LABEL_SIZE, w - 2.0f * FLUX_ABB_LABEL_PAD_H, true).h);
-	d->label_h = lh > 0.0f ? lh : FLUX_ABB_LABEL_LINE;
-	d->height  = fmaxf(
-	  FLUX_APPBAR_MIN_H,
-	  FLUX_ABB_ICON_TOP + FLUX_ABB_ICON + FLUX_ABB_ICON_BOTTOM + d->label_h + FLUX_ABB_LABEL_PAD_BOTTOM
-	);
-}
-
 static void measure_button(FluxAppBarItemState *d) {
 	float w    = isnan(d->user_w) ? FLUX_ABB_W : d->user_w;
 	d->label_h = FLUX_ABB_LABEL_LINE;
 	d->width   = d->view == FLUX_APPBAR_VIEW_RIGHT ? right_width(d) : w;
-	if (d->view == FLUX_APPBAR_VIEW_FULL) measure_full(d, w);
+	if (d->view == FLUX_APPBAR_VIEW_FULL) {
+		float lh   = ceilf(text_size(d->text, d->label, FLUX_ABB_LABEL_SIZE, w - 2.0f * FLUX_ABB_LABEL_PAD_H, true).h);
+		d->label_h = lh > 0.0f ? lh : FLUX_ABB_LABEL_LINE;
+		d->height  = fmaxf(
+		  FLUX_APPBAR_MIN_H,
+		  FLUX_ABB_ICON_TOP + FLUX_ABB_ICON + FLUX_ABB_ICON_BOTTOM + d->label_h + FLUX_ABB_LABEL_PAD_BOTTOM
+		);
+	}
 	else d->height = d->view == FLUX_APPBAR_VIEW_COMPACT ? FLUX_APPBAR_MIN_H : FLUX_APPBAR_COMPACT_H;
 }
 
@@ -238,19 +235,6 @@ static void flag_run(PrimaryList *l, int k, int ns, int dir, float *pw) {
 	for (; (ns - k) * dir > 1; k += dir) flag(l, k, pw);
 }
 
-static void seps_backward(PrimaryList *l, int i, float *pw) {
-	if (list_sep(l, i - 1)) flag_run(l, i - 1, nonsep(l, i - 1, -1), -1, pw);
-}
-
-static void seps_forward(PrimaryList *l, int i, float *pw) {
-	if (!list_sep(l, i + 1)) return;
-	int  ns   = nonsep(l, i + 1, 1);
-	bool left = i > 0 && list_sep(l, i - 1);
-	flag_run(l, i + 1, ns, 1, pw);
-	if (i == 0 || left) flag(l, i + 1, pw);
-	if (left && ns < 0) flag(l, i - 1, pw);
-}
-
 static int next_order(PrimaryList const *l, int prev) {
 	int first = 0;
 	for (int i = 0; i < l->count; i++)
@@ -263,8 +247,16 @@ static bool move_order_set(PrimaryList *l, int order, float avail, float *pw) {
 	for (int i = 0; i < l->count; i++) {
 		if (l->order [i] != order) continue;
 		flag(l, i, pw);
-		if (i > 0) seps_backward(l, i, pw);
-		if (i < l->count - 1) seps_forward(l, i, pw);
+		if (i > 0)
+			if (list_sep(l, i - 1)) flag_run(l, i - 1, nonsep(l, i - 1, -1), -1, pw);
+		if (i < l->count - 1)
+			if (list_sep(l, i + 1)) {
+				int  ns   = nonsep(l, i + 1, 1);
+				bool left = i > 0 && list_sep(l, i - 1);
+				flag_run(l, i + 1, ns, 1, pw);
+				if (i == 0 || left) flag(l, i + 1, pw);
+				if (left && ns < 0) flag(l, i - 1, pw);
+			}
 		fits |= *pw < avail;
 	}
 	return fits;
@@ -339,14 +331,6 @@ static bool overflow_announced(FluxCmdBarState *b, int32_t action) {
 	return false;
 }
 
-static bool restorable(FluxCmdBarState const *b, float width, float desired) {
-	return desired <= width
-	    && width > b->last_avail
-	    && b->nmoved > 0
-	    && b->restore_min >= 0.0f
-	    && width - desired > b->restore_min * ( float ) restore_count(b);
-}
-
 static bool sync_overflow(FluxCmdBarState *b, float width) {
 	b->overflow_pending = false;
 	if (!b->dynamic) {
@@ -360,7 +344,12 @@ static bool sync_overflow(FluxCmdBarState *b, float width) {
 	float content = content_natural(b);
 	float desired = content + l.total + more;
 	bool  changed = false;
-	if (restorable(b, width, desired)) {
+	if (desired <= width
+	    && width > b->last_avail
+	    && b->nmoved > 0
+	    && b->restore_min >= 0.0f
+	    && width - desired > b->restore_min * ( float ) restore_count(b))
+	{
 		if (!overflow_announced(b, XTK_OVERFLOW_REMOVING)) return false;
 		b->nmoved = 0;
 		changed   = true;

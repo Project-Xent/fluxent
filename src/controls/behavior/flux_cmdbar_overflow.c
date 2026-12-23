@@ -230,8 +230,6 @@ static bool row_check(XentDlBuilder *db, RowDraw const *rd, FluxColor c) {
 	return flux_rec_glyphwc(db, &r, OVF_CHECK_GLYPH, FLUX_CMDBAR_OVF_CHECK_GLYPH, c);
 }
 
-static bool row_hot(RowDraw const *rd) { return rd->state && rd->state->hovered && rd->d->enabled; }
-
 typedef struct RowColors {
 	FluxColor fill, stroke, text, icon, keys;
 } RowColors;
@@ -256,7 +254,7 @@ static RowColors row_contrast(RowDraw const *rd, bool hot, bool pressed) {
 }
 
 static RowColors row_colors(RowDraw const *rd) {
-	bool hot     = row_hot(rd);
+	bool hot     = rd->state && rd->state->hovered && rd->d->enabled;
 	bool pressed = hot && rd->state->pressed;
 	if (rd->t->contrast.active) return row_contrast(rd, hot, pressed);
 	FluxThemeColors const *t = rd->t;
@@ -367,11 +365,6 @@ static void ovf_activate(FluxCmdBarState *b, int i) {
 	flux_cmdbar_executeat(d, hwnd, anchor_row, FLUX_PLACEMENT_RIGHT_EDGE_TOP, b->keyboard);
 }
 
-static void ovf_scroll(FluxCmdBarState *b, float dy) {
-	float max   = b->ovf_h - b->ovf_view;
-	b->scroll_y = fminf(fmaxf(b->scroll_y - dy, 0.0f), fmaxf(max, 0.0f));
-}
-
 static void ovf_row_click(void *ctx) {
 	FluxCmdBarOvfRow const *r = ( FluxCmdBarOvfRow const * ) ctx;
 	ovf_activate(r->bar, r->index);
@@ -389,7 +382,9 @@ bool flux_cmdovf_wheel(FluxStore *store, XentNodeId node, float delta, float *re
 	FluxNodeRec     *nd = flux_store_find(store, node);
 	FluxCmdBarState *b  = nd ? ( FluxCmdBarState * ) nd->component_data : NULL;
 	if (!b || b->ovf_h <= b->ovf_view) return false;
-	ovf_scroll(b, delta * FLUX_SCROLLBAR_SMALL_CHANGE);
+	float dy    = delta * FLUX_SCROLLBAR_SMALL_CHANGE;
+	float max   = b->ovf_h - b->ovf_view;
+	b->scroll_y = fminf(fmaxf(b->scroll_y - dy, 0.0f), fmaxf(max, 0.0f));
 	ovf_rows_layout(b);
 	flux_cmdbar_repaint(b);
 	return true;

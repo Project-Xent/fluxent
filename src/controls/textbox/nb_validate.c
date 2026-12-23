@@ -343,10 +343,6 @@ static char *nb_trimmed(FluxTextBoxInputState *tb) {
 	return out;
 }
 
-static bool nb_parse_text(FluxTextBoxInputState *tb, char const *text, double *out) {
-	return tb->nb->accepts_expression ? nb_expr_compute(text, nb_parse, out) : nb_parse(text, out);
-}
-
 static bool nb_apply_input(FluxTextBoxInputState *tb, double *applied) {
 	char *text = tb->buffer ? nb_trimmed(tb) : NULL;
 	if (!text || !text [0]) {
@@ -355,7 +351,7 @@ static bool nb_apply_input(FluxTextBoxInputState *tb, double *applied) {
 	}
 
 	double parsed;
-	bool   ok = nb_parse_text(tb, text, &parsed);
+	bool   ok = tb->nb->accepts_expression ? nb_expr_compute(text, nb_parse, &parsed) : nb_parse(text, &parsed);
 	free(text);
 	if (!ok) {
 		if (tb->nb->validation == 0) nb_update_text_to_value(tb);

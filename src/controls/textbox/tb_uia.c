@@ -88,11 +88,9 @@ static FluxTextBoxInputState *nb_uia_data(FluxStore *store, XentNodeId node) {
 	return tb && tb->nb ? tb : NULL;
 }
 
-static bool nb_uia_spin(FluxStore *store, XentNodeId node) { return xent_sem_expanded(flux_store_ctx(store), node); }
-
-int         flux_number_uiaheads(FluxStore *store, XentNodeId node) {
+int flux_number_uiaheads(FluxStore *store, XentNodeId node) {
 	if (!nb_uia_data(store, node)) return 0;
-	return nb_uia_spin(store, node) ? 3 : 1;
+	return xent_sem_expanded(flux_store_ctx(store), node) ? 3 : 1;
 }
 
 int flux_number_uiakind(FluxStore *store, XentNodeId node, int sub, unsigned *patterns) {

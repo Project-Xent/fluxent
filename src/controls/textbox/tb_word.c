@@ -16,18 +16,9 @@ typedef enum TbWordClass
 	TB_WC_PUNCT = 2,
 } TbWordClass;
 
-static bool tb_is_word_joiner(uint32_t cp) { return cp == 0x200cu || cp == 0x200du || cp == 0x0640u; }
-
 static bool tb_is_combining_mark(wchar_t w) {
 	WORD ct3 = 0;
 	return GetStringTypeW(CT_CTYPE3, &w, 1, &ct3) && (ct3 & (C3_NONSPACING | C3_DIACRITIC | C3_VOWELMARK)) != 0;
-}
-
-static TbWordClass tb_classify_ascii(uint32_t cp) {
-	if (cp >= 'a' && cp <= 'z') return TB_WC_WORD;
-	if (cp >= 'A' && cp <= 'Z') return TB_WC_WORD;
-	if ((cp >= '0' && cp <= '9') || cp == '_') return TB_WC_WORD;
-	return TB_WC_PUNCT;
 }
 
 static TbWordClass tb_classify_wide(wchar_t w) {
@@ -40,8 +31,13 @@ static TbWordClass tb_classify_wide(wchar_t w) {
 
 static TbWordClass tb_classify_codepoint(uint32_t cp) {
 	if (cp == ' ' || cp == '\t' || cp == '\r' || cp == '\n' || cp == 0x0bu || cp == 0x0cu) return TB_WC_SPACE;
-	if (cp < 0x80u) return tb_classify_ascii(cp);
-	if (tb_is_word_joiner(cp) || cp >= 0x10000u) return TB_WC_WORD;
+	if (cp < 0x80u) {
+		if (cp >= 'a' && cp <= 'z') return TB_WC_WORD;
+		if (cp >= 'A' && cp <= 'Z') return TB_WC_WORD;
+		if ((cp >= '0' && cp <= '9') || cp == '_') return TB_WC_WORD;
+		return TB_WC_PUNCT;
+	}
+	if ((cp == 0x200cu || cp == 0x200du || cp == 0x0640u) || cp >= 0x10000u) return TB_WC_WORD;
 	return tb_classify_wide(( wchar_t ) cp);
 }
 

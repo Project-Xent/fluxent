@@ -43,12 +43,6 @@ static uint32_t text_select_offset_at(FluxTextState *td, float local_x, float lo
 	return flux_utf16_toutf8offset(td->content, len, ( uint32_t ) flux_text_hittest(&query));
 }
 
-static void text_select_clear(FluxTextState *td) {
-	td->selection_start = 0u;
-	td->selection_end   = 0u;
-	td->dragging        = false;
-}
-
 static void text_select_pointer_down(void *ctx, float x, float y, int click_count) {
 	FluxTextState *td = ( FluxTextState * ) ctx;
 	if (!text_select_ready(td)) return;
@@ -80,18 +74,17 @@ static void text_select_pointer_finish(void *ctx) {
 	if (td) td->dragging = false;
 }
 
-static void text_select_copy(FluxTextState *td) {
-	uint32_t a = td->selection_start < td->selection_end ? td->selection_start : td->selection_end;
-	uint32_t e = td->selection_start > td->selection_end ? td->selection_start : td->selection_end;
-	if (e > a) ( void ) flux_clipboard_settext(td->content + a, e - a);
-}
-
 static bool text_select_key(void *ctx, FluxKey key, bool down) {
 	FluxTextState *td = ( FluxTextState * ) ctx;
 	if (!down || !text_select_ready(td) || !flux_key_held(FLUX_KEY_CONTROL)) return false;
 
 	switch (key) {
-	case FLUX_KEY_C : text_select_copy(td); return true;
+	case FLUX_KEY_C : {
+		uint32_t a = td->selection_start < td->selection_end ? td->selection_start : td->selection_end;
+		uint32_t e = td->selection_start > td->selection_end ? td->selection_start : td->selection_end;
+		if (e > a) ( void ) flux_clipboard_settext(td->content + a, e - a);
+	}
+		return true;
 	case FLUX_KEY_A :
 		td->selection_start = 0u;
 		td->selection_end   = ( uint32_t ) strlen(td->content);
@@ -102,7 +95,11 @@ static bool text_select_key(void *ctx, FluxKey key, bool down) {
 
 static void text_select_blur(void *ctx) {
 	FluxTextState *td = ( FluxTextState * ) ctx;
-	if (td) text_select_clear(td);
+	if (td) {
+		td->selection_start = 0u;
+		td->selection_end   = 0u;
+		td->dragging        = false;
+	}
 }
 
 void flux_text_selectwire(FluxNodeRec *nd, FluxTextState *td, bool selectable) {

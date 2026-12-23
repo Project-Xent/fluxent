@@ -130,11 +130,6 @@ static void tb_move_horizontal(FluxTextBoxInputState *tb, bool forward, bool ctr
 	tb_update_scroll(tb);
 }
 
-static void tb_move_to_edge(FluxTextBoxInputState *tb, bool end, bool shift) {
-	tb_set_cursor(tb, end ? tb->buf_len : 0, shift);
-	tb_update_scroll(tb);
-}
-
 static bool tb_caret_geometry(FluxTextBoxInputState *tb, FluxRect *out) {
 	FluxText *tr = tb->app ? flux_app_text(tb->app) : NULL;
 	if (!tr) return false;
@@ -335,14 +330,6 @@ static void tb_apply_pointer_position(FluxTextBoxInputState *tb, uint32_t byte_p
 	tb_set_cursor(tb, byte_pos, false);
 }
 
-static void tb_clear_text(FluxTextBoxInputState *tb) {
-	tb_push_undo(tb);
-	tb->last_op_was_typing = false;
-	tb_replace_text(tb, "");
-	tb_clamp_scroll(tb);
-	tb_notify_change(tb);
-}
-
 static bool tb_handle_delete_button(FluxTextBoxInputState *tb, FluxControlType ct, float local_x) {
 	if (ct != FLUX_CONTROL_TEXT_INPUT && ct != FLUX_CONTROL_NUMBER_BOX) return false;
 	if (ct == FLUX_CONTROL_TEXT_INPUT && tb->base.multiline) return false;
@@ -359,7 +346,11 @@ static bool tb_handle_delete_button(FluxTextBoxInputState *tb, FluxControlType c
 	xent_layout_rect(tb->ctx, tb->node, &rect);
 	if (!tb_clear_button_hit(local_x, rect.w, del_w, del_right_offset)) return false;
 
-	tb_clear_text(tb);
+	tb_push_undo(tb);
+	tb->last_op_was_typing = false;
+	tb_replace_text(tb, "");
+	tb_clamp_scroll(tb);
+	tb_notify_change(tb);
 	return true;
 }
 
@@ -475,14 +466,15 @@ static void tb_apply_click_selection(FluxTextBoxInputState *tb, uint32_t byte_po
 }
 
 static void tb_handle_home_end(FluxTextBoxInputState *tb, bool end, bool shift, bool ctrl) {
-	if (ctrl || !tb->base.multiline) tb_move_to_edge(tb, end, shift);
+	if (ctrl || !tb->base.multiline) {
+		tb_set_cursor(tb, end ? tb->buf_len : 0, shift);
+		tb_update_scroll(tb);
+	}
 	else tb_move_line_edge(tb, end, shift);
 }
 
-static bool tb_owns_vertical_keys(FluxTextBoxInputState *tb) { return tb->base.multiline && !nb_is_number_box(tb); }
-
 static bool tb_handle_vertical_key(FluxTextBoxInputState *tb, FluxKey key, bool shift) {
-	if (!tb_owns_vertical_keys(tb)) return false;
+	if (!(tb->base.multiline && !nb_is_number_box(tb))) return false;
 
 	switch (key) {
 	case FLUX_KEY_UP        : tb_move_vertical(tb, false, 0.0f, shift); return true;
@@ -521,10 +513,6 @@ static bool tb_is_submit_key(FluxKey key) {
 	return false;
 }
 
-static void tb_submit_if_needed(FluxTextBoxInputState *tb, FluxKey key) {
-	if (key == FLUX_KEY_ENTER && tb->base.on_submit) tb->base.on_submit(tb->base.on_submit_ctx);
-}
-
 static bool tb_insert_newline(FluxTextBoxInputState *tb) {
 	if (!tb->base.accepts_return || tb->base.readonly) return false;
 	if (!tb_fits(tb, "\n", 1u)) return true;
@@ -548,7 +536,7 @@ static bool tb_handle_submit_key(FluxTextBoxInputState *tb, FluxKey key) {
 	if (nb_is_number_box(tb)) return false;
 	if (key == FLUX_KEY_PAGE_UP || key == FLUX_KEY_PAGE_DOWN) return false;
 	if (key == FLUX_KEY_ENTER && tb_insert_newline(tb)) return true;
-	tb_submit_if_needed(tb, key);
+	if (key == FLUX_KEY_ENTER && tb->base.on_submit) tb->base.on_submit(tb->base.on_submit_ctx);
 	return true;
 }
 
@@ -733,12 +721,6 @@ static void tb_context_add_items(FluxTextBoxInputState *tb, HMENU menu) {
 	AppendMenuW(menu, MF_STRING, TB_CM_SELALL, L"Select All\tCtrl+A");
 }
 
-static int tb_context_track(HWND hwnd, HMENU menu) {
-	POINT pt;
-	GetCursorPos(&pt);
-	return ( int ) TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY, pt.x, pt.y, 0, hwnd, NULL);
-}
-
 static void tb_select_all(FluxTextBoxInputState *tb) {
 	tb->base.selection_start = 0;
 	tb->base.selection_end   = tb->buf_len;
@@ -774,7 +756,10 @@ void tb_on_context_menu(void *ctx, float x, float y) {
 	if (!menu) return;
 
 	tb_context_add_items(tb, menu);
-	int cmd = tb_context_track(flux_window_hwnd(window), menu);
+	HWND  hwnd = flux_window_hwnd(window);
+	POINT pt;
+	GetCursorPos(&pt);
+	int cmd = ( int ) TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY, pt.x, pt.y, 0, hwnd, NULL);
 	DestroyMenu(menu);
 	tb_context_dispatch(tb, cmd);
 }

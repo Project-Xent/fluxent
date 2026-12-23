@@ -468,12 +468,6 @@ static AsbRoom asb_room(FluxAsbRuntime const *rt) {
 	return room;
 }
 
-static void asb_popup_show(FluxAsbRuntime *rt, AsbRoom const *room) {
-	FluxRect edge = {room->box.x, room->above ? room->box.y : room->box.y + room->box.h, 0.0f, 0.0f};
-	flux_popup_setrtl(rt->popup, xent_resolved_dir(rt->ctx, rt->root) == XENT_DIRECTION_RTL);
-	flux_popup_show(rt->popup, edge, room->above ? FLUX_PLACEMENT_TOP : FLUX_PLACEMENT_BOTTOM);
-}
-
 static void asb_open_ex(FluxAsbRuntime *rt, bool notify) {
 	if (!rt->popup || !rt->focused || rt->count <= 0) {
 		asb_close_ex(rt, notify);
@@ -509,8 +503,10 @@ static void asb_open_ex(FluxAsbRuntime *rt, bool notify) {
 		return;
 	}
 
-	rt->open = true;
-	asb_popup_show(rt, &room);
+	rt->open      = true;
+	FluxRect edge = {room.box.x, room.above ? room.box.y : room.box.y + room.box.h, 0.0f, 0.0f};
+	flux_popup_setrtl(rt->popup, xent_resolved_dir(rt->ctx, rt->root) == XENT_DIRECTION_RTL);
+	flux_popup_show(rt->popup, edge, room.above ? FLUX_PLACEMENT_TOP : FLUX_PLACEMENT_BOTTOM);
 	if (notify) asb_notify_open(rt, true);
 }
 

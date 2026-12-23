@@ -79,18 +79,15 @@ static char *looping_dup(char const *text) {
 	return out;
 }
 
-static void looping_free_partial(char **copy, int filled) {
-	while (filled-- > 0) free(copy [filled]);
-	free(copy);
-}
-
 static char **looping_dup_items(char const *const *items, int count) {
 	char **copy = ( char ** ) calloc(( size_t ) count, sizeof(*copy));
 	if (!copy) return NULL;
 	for (int i = 0; i < count; i++) {
 		copy [i] = looping_dup(items [i] ? items [i] : "");
 		if (copy [i]) continue;
-		looping_free_partial(copy, i);
+		int filled = i;
+		while (filled-- > 0) free(copy [filled]);
+		free(copy);
 		return NULL;
 	}
 	return copy;
@@ -333,14 +330,11 @@ static bool looping_bounds(FluxLoopingState const *ld, FluxRect *out) {
 	return true;
 }
 
-static bool looping_buttons_shown(FluxLoopingState const *ld) {
-	return ld->enabled && ld->pointer_inside && !ld->pointer_touch;
-}
-
 static bool looping_chrome_hit(void *ctx, float x, float y) {
 	FluxLoopingRuntime *rt  = ( FluxLoopingRuntime * ) ctx;
 	FluxRect            bar = {0};
-	if (!looping_buttons_shown(&rt->base) || !looping_bounds(&rt->base, &bar)) return false;
+	if (!(rt->base.enabled && rt->base.pointer_inside && !rt->base.pointer_touch) || !looping_bounds(&rt->base, &bar))
+		return false;
 	FluxRect up = flux_looping_uprect(&bar), down = flux_looping_downrect(&bar);
 	return flux_rect_contains(&up, x, y) || flux_rect_contains(&down, x, y);
 }

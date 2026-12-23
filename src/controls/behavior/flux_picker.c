@@ -159,14 +159,6 @@ void        flux_picker_sync(XentNodeId node, FluxNodeRec *nd) {
 	if (pd->open) flux_pflyout_refresh(pd->flyout);
 }
 
-static void picker_set_label(FluxPickerState *pd) {
-	xent_sem_setlabel(pd->ctx, pd->root, pd->header ? pd->header : "");
-	flux_uia_partplace(
-	  pd->ctx, pd->button, (XentRect) {0.0f, pd->header_h, pd->measured_width, pd->button_h}, (XentPoint) {0}
-	);
-	flux_uia_partlabel(pd->ctx, pd->button, NULL, pd->enabled);
-}
-
 static float picker_text_height(FluxPickerState const *pd, char const *text, float width, bool wrap) {
 	XentTextMeasureReq request = {
 	  .text             = text,
@@ -189,7 +181,11 @@ void flux_picker_refresh(FluxPickerState *pd) {
 	if (pd->header && pd->header [0]) pd->header_h = picker_text_height(pd, pd->header, width, true) + 4.0f;
 	pd->button_h = picker_text_height(pd, "Ag", 0.0f, false) + 11.0f;
 	xent_seth(pd->ctx, pd->root, pd->button_h + pd->header_h);
-	picker_set_label(pd);
+	xent_sem_setlabel(pd->ctx, pd->root, pd->header ? pd->header : "");
+	flux_uia_partplace(
+	  pd->ctx, pd->button, (XentRect) {0.0f, pd->header_h, pd->measured_width, pd->button_h}, (XentPoint) {0}
+	);
+	flux_uia_partlabel(pd->ctx, pd->button, NULL, pd->enabled);
 }
 
 bool flux_picker_setup(

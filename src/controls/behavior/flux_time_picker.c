@@ -242,21 +242,17 @@ void flux_timepicker_settime(FluxStore *store, XentNodeId id, int minutes) {
 	flux_picker_refresh(&td->base);
 }
 
-static void time_reset_flyout(FluxTimePickerState *td) {
-	flux_picker_close(td->base.store, td->base.root);
-	flux_pflyout_destroy(td->base.flyout);
-	td->base.flyout = NULL;
-	time_face(&td->base);
-	flux_picker_refresh(&td->base);
-}
-
 void flux_timepicker_setclock(FluxStore *store, XentNodeId id, int clock) {
 	FluxTimePickerState *td = time_data(store, id);
 	if (!td || td->clock == clock) return;
 	td->clock = clock;
 	td->h12   = time_resolve_h12(clock);
 	time_resolve_order(td);
-	time_reset_flyout(td);
+	flux_picker_close(td->base.store, td->base.root);
+	flux_pflyout_destroy(td->base.flyout);
+	td->base.flyout = NULL;
+	time_face(&td->base);
+	flux_picker_refresh(&td->base);
 }
 
 void flux_timepicker_setstep(FluxStore *store, XentNodeId id, int step) {

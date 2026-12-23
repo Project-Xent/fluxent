@@ -212,21 +212,6 @@ static bool cp_field_valid(ColorPickerData const *d, int index, char const *text
 	return ( int ) v >= lo && ( int ) v <= hi;
 }
 
-static void cp_rgb_changed(ColorPickerData *d) {
-	FluxColor rgb = flux_color_rgba(
-	  ( uint8_t ) atoi(cp_text(d, CP_RED)), ( uint8_t ) atoi(cp_text(d, CP_GREEN)),
-	  ( uint8_t ) atoi(cp_text(d, CP_BLUE)), 255
-	);
-	cp_set_rgb(d, rgb, CP_KEEP_RGB);
-}
-
-static void cp_hsv_changed(ColorPickerData *d) {
-	cp_set_hsv(
-	  d, ( float ) atoi(cp_text(d, CP_HUE)), atoi(cp_text(d, CP_SATURATION)) / 100.0f,
-	  atoi(cp_text(d, CP_VALUE)) / 100.0f, CP_KEEP_HSV
-	);
-}
-
 static void cp_alpha_text(ColorPickerData *d) {
 	FluxTextBoxState *td = cp_textbox(d, CP_ALPHA);
 	char              text [16];
@@ -278,8 +263,18 @@ static void cp_field_changed(void *ctx, char const *text) {
 	}
 	d->valid = cp_field_valid(d, field->index, text);
 	if (!d->valid) return;
-	if (field->index < CP_HUE) cp_rgb_changed(d);
-	else cp_hsv_changed(d);
+	if (field->index < CP_HUE) {
+		FluxColor rgb = flux_color_rgba(
+		  ( uint8_t ) atoi(cp_text(d, CP_RED)), ( uint8_t ) atoi(cp_text(d, CP_GREEN)),
+		  ( uint8_t ) atoi(cp_text(d, CP_BLUE)), 255
+		);
+		cp_set_rgb(d, rgb, CP_KEEP_RGB);
+	}
+	else
+		cp_set_hsv(
+		  d, ( float ) atoi(cp_text(d, CP_HUE)), atoi(cp_text(d, CP_SATURATION)) / 100.0f,
+		  atoi(cp_text(d, CP_VALUE)) / 100.0f, CP_KEEP_HSV
+		);
 }
 
 static void cp_field_focus(void *ctx) {
@@ -333,10 +328,6 @@ static bool cp_alpha_key(void *ctx, FluxKey key, bool down) {
 static char const *cp_name(FluxColor color) {
 	uint32_t v = color.rgba;
 	return flux_color_name(( uint8_t ) (v >> 24), ( uint8_t ) (v >> 16 & 255u), ( uint8_t ) (v >> 8 & 255u));
-}
-
-static char const *cp_hsv_name(double const *hsv) {
-	return cp_name(flux_color_fromhsv(( float ) hsv [0], ( float ) hsv [1], ( float ) hsv [2], 1.0f));
 }
 
 static void cp_named(double *hsv, int c, bool lower, bool wrap) {
@@ -468,7 +459,10 @@ static void cp_third_text(ColorPickerData *d, char *text, size_t cap) {
 	float                    value      = sd ? sd->current_value : 0.0f;
 	double                   hsv [3]    = {d->visual.hue, d->visual.saturation, d->visual.value};
 	hsv [c]                             = c == 0 ? value : value / 100.0;
-	snprintf(text, cap, "%s %ld (%s)", labels [c], lroundf(value), cp_hsv_name(hsv));
+	snprintf(
+	  text, cap, "%s %ld (%s)", labels [c], lroundf(value),
+	  cp_name(flux_color_fromhsv(( float ) hsv [0], ( float ) hsv [1], ( float ) hsv [2], 1.0f))
+	);
 }
 
 static void cp_alpha_tip_text(ColorPickerData *d, char *text, size_t cap) {

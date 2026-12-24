@@ -788,7 +788,7 @@ static_assert(sizeof(FluxRenderSnap) < SNAP_IMAGE_STR, "image flag overlaps the 
 
 static uint64_t snap_hash_strings_at(uint64_t h, FluxRenderSnap const *snap) {
 #define STR_OFF(field) (( uint16_t ) (offsetof(FluxRenderSnap, u.field) + 1u))
-#define IMG_OFF(field) (( uint16_t ) (STR_OFF(field) | SNAP_IMAGE_STR))
+#define IMG_OFF(field) (( uint16_t ) (offsetof(FluxRenderSnap, u.field) + 1u + SNAP_IMAGE_STR))
 	static uint16_t const kStrOff [XTK_CTRL_TYPE_COUNT][7] = {
 	  [FLUX_CONTROL_TEXT]            = {STR_OFF(text.text_content), STR_OFF(text.font_family)},
 	  [FLUX_CONTROL_FONT_ICON]       = {STR_OFF(font_icon.glyph), STR_OFF(font_icon.font_family)},

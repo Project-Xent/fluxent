@@ -382,10 +382,10 @@ void flux_toggle_applymetrics(XentCtx *ctx, XentNodeId node, FluxControlType typ
     });
 }
 
-static float constexpr SWITCH_TAP_MOUSE = 4.0f;
-static float constexpr SWITCH_TAP_TOUCH = 10.0f;
+static float const SWITCH_TAP_MOUSE = 4.0f;
+static float const SWITCH_TAP_TOUCH = 10.0f;
 
-static void switch_pointer_down(void *ctx, float x, float y, int click_count) {
+static void        switch_pointer_down(void *ctx, float x, float y, int click_count) {
 	( void ) click_count;
 	FluxCheckboxState *cd = ( FluxCheckboxState * ) ctx;
 	cd->dragging          = true;

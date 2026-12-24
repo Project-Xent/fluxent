@@ -83,9 +83,9 @@ void flux_scroll_request(FluxStore *store, XentNodeId node, float x, float y) {
 	if (cx || cy) flux_scroll_offsetchanged(sd);
 }
 
-static float constexpr SCROLL_EDGE_TOLERANCE = 0.1f;
+static float const SCROLL_EDGE_TOLERANCE = 0.1f;
 
-static XentRect scroll_content_bounds(FluxScrollState const *sd, XentRect const *viewport, XentRect const *r) {
+static XentRect    scroll_content_bounds(FluxScrollState const *sd, XentRect const *viewport, XentRect const *r) {
 	return (XentRect) {flux_scroll_start(sd, r, viewport), r->y - viewport->y, r->w, r->h};
 }
 

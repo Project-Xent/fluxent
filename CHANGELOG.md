@@ -2,6 +2,48 @@
 
 Entries start at 0.3.1; earlier releases are described by their tags.
 
+## 0.4.4
+
+- added the Community Toolkit `Segmented`, `SettingsCard`, and
+  `SettingsExpander` controls, with *Segmented* and *SettingsCard & Expander*
+  pages in all galleries (#26);
+- brought the existing controls closer to WinUI: text input headers,
+  descriptions, and selection; `NumberBox` expressions and spin button placement;
+  `ToggleSwitch` on / off content; `RadioButton` groups; `Slider` headers and
+  thumb tooltips; scroll bar visibility and scroll modes; `CalendarView` density
+  bars and blackout dates; the `ColorPicker` ring spectrum; `NavigationView`
+  badges and pane events; and `TabView` width and close button modes;
+- added flyout placement and show modes, submenus, toggle and radio menu items,
+  and opening / opened / closing / closed events for flyouts, menus, dialogs, and
+  teaching tips;
+- system, tray, and `TextBox` context menus now follow the dark theme on Windows
+  10 1903 and later (#23, #24);
+- added multi-column `TreeView` rows, header rows, and custom row content, and
+  the `xentaskmgr` task manager example;
+- added image resources from raw pixels (`flux_image_respixels`,
+  `flux_image_resupdate`, `flux_image_resfree`);
+- fixed pages freezing after the node table grew while a control was being
+  created: node records now keep a stable address (#27, #28);
+- fixed overlay closing, and exposed slot content to UI Automation;
+- gallery samples now keep separate state for each control;
+- control event subscriptions are indexed, node teardown sweeps properties once,
+  and the render cache is smaller;
+- mingw release builds no longer carry unwind tables, which makes the executables
+  smaller. Configure with `--unwind=y` to keep them;
+- the Go binding has a redesigned declarative API, and all five bindings and
+  their galleries cover the new controls.
+
+### Breaking changes
+
+| Change | Migration |
+| --- | --- |
+| `NumberBox` spin buttons are hidden by default and `hide_spin` is replaced by `spin` | Set `.spin = XTK_SPIN_INLINE` to keep them visible |
+| `ToggleSwitch` shows `On` / `Off` beside the track by default | Set `.on_content` and `.off_content` to `""` to hide the text |
+| `flux_tooltip_hover` is replaced by `flux_tooltip_request` / `flux_tooltip_leave`; `FLUX_TOOLTIP_DELAY_MS` and `FLUX_TOOLTIP_OFFSET` are removed | Fill a `FluxTooltipRequest`; the delay now follows the system hover time |
+| `FLUX_MENU_MAX_ITEMS` is removed | Drop the constant; menus have no fixed item limit |
+| `flux_menu_dismiss` and `flux_menu_dismissall` return `bool` | Check for `false` when a closing callback can keep the menu open |
+| The Go binding has a new declarative API | Port views to the element structs; see the Go examples |
+
 ## 0.4.3
 
 - implemented Direct2D `ID2D1PathGeometry` (`ID2D1GeometrySink`) and
